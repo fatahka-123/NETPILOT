@@ -14,7 +14,10 @@ FROM caddy:2.8 AS caddy
 FROM python:3.13-slim-bookworm
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HOME=/home/netpilot XDG_DATA_HOME=/home/netpilot/.local/share XDG_CONFIG_HOME=/home/netpilot/.config
 COPY --from=web /usr/local/bin/node /usr/local/bin/node
-COPY --from=caddy /usr/bin/caddy /usr/local/bin/caddy
+COPY --from=caddy /usr/bin/caddy /tmp/caddy
+# The upstream binary carries a cap_net_bind_service file capability, which hosts like Render refuse for non-root
+# users ("Operation not permitted"). A plain copy drops it; we listen on an unprivileged port anyway.
+RUN cp /tmp/caddy /usr/local/bin/caddy && rm /tmp/caddy && chmod 755 /usr/local/bin/caddy
 WORKDIR /app/backend
 COPY backend/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
