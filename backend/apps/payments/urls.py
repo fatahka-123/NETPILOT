@@ -1,7 +1,7 @@
 from django.urls import path
 from rest_framework.routers import DefaultRouter
 
-from . import mpesa_settings, views
+from . import mpesa_dashboard, mpesa_settings, views
 
 router = DefaultRouter()
 router.register("payments", views.PaymentViewSet)
@@ -18,6 +18,7 @@ urlpatterns = [
     path("mpesa/callback/<str:kind>/<str:token>/", views.MpesaCallbackView.as_view(), name="mpesa-callback"),
     path("paybill/", views.PaybillInfoView.as_view()),
     path("mpesa-settings/", mpesa_settings.MpesaSettingsView.as_view()),
+    path("mpesa-overview/", mpesa_dashboard.MpesaOverviewView.as_view()),
     path("mpesa-settings/<slug:action>/", mpesa_settings.MpesaSettingsTestView.as_view()),
     path("paybill/simulate/", views.PaybillSimulateView.as_view()),
     path("summary/", views.FinanceSummaryView.as_view()),

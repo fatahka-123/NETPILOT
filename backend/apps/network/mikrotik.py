@@ -38,6 +38,7 @@ class BaseRouterClient:
     def upsert_ppp_secret(self, username, password, profile, remote_address=None, disabled=False, comment=""): ...
     def set_ppp_secret_disabled(self, username, disabled): ...
     def remove_ppp_secret(self, username): ...
+    def get_ppp_secret(self, username): ...
     def kick_active_session(self, username): ...
     def ensure_hotspot_profile(self, name, rate_limit, shared_users=1): ...
     def upsert_hotspot_user(self, username, password, profile, limit_uptime=None, comment=""): ...
@@ -158,6 +159,13 @@ class RouterOSClient(BaseRouterClient):
         if existing:
             path.remove(existing[".id"])
         return {"removed": bool(existing)}
+
+    def get_ppp_secret(self, username):
+        row = self._find(self._path("ppp", "secret"), name=username)
+        if not row:
+            return None
+        return {"profile": row.get("profile"), "disabled": str(row.get("disabled")).lower() in ("true", "yes"),
+                "remote_address": row.get("remote-address")}
 
     def kick_active_session(self, username):
         path = self._path("ppp", "active")
@@ -294,6 +302,10 @@ class DemoRouterClient(BaseRouterClient):
         removed = st["ppp_secrets"].pop(username, None) is not None
         self._save(st)
         return {"removed": removed, "simulated": True}
+
+    def get_ppp_secret(self, username):
+        row = self._state()["ppp_secrets"].get(username)
+        return {**row, "simulated": True} if row else None
 
     def kick_active_session(self, username):
         return {"kicked": True, "simulated": True}

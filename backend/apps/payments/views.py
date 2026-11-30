@@ -1,4 +1,4 @@
-import hmac
+from decimal import Decimal
 
 from django.conf import settings
 from django.shortcuts import get_object_or_404
@@ -53,12 +53,29 @@ class PaymentViewSet(NetPilotViewSet):
     owner_actions = {"list", "retrieve", "pay", "status", "simulate"}
     http_method_names = ["get", "post", "head", "options"]
     audit_category = "payment"
-    filterset_fields = ["status", "method", "purpose", "customer", "is_demo"]
-    search_fields = ["reference", "mpesa_receipt", "phone", "customer__account_number"]
+    filterset_fields = {"status": ["exact", "in"], "method": ["exact"], "purpose": ["exact"], "customer": ["exact"],
+                        "is_demo": ["exact"], "environment": ["exact"], "provisioning_status": ["exact"],
+                        "created_at": ["gte", "lte", "date"]}
+    search_fields = ["reference", "mpesa_receipt", "phone", "payer_phone", "customer__account_number",
+                     "customer__user__first_name", "customer__user__last_name", "checkout_request_id"]
     ordering_fields = ["created_at", "amount"]
 
     def create(self, request, *args, **kwargs):
         raise ValidationError("Use the pay action or a subscription/hotspot purchase to start a payment.")
+
+    def _network_staff(self, user):
+        return self.action == "retry_activation" and user.is_authenticated and user.has_code("network.provision")
+
+    def is_allowed(self, action, user):
+        return self._network_staff(user) or super().is_allowed(action, user)
+
+    def is_allowed_object(self, action, user, obj):
+        return self._network_staff(user) or super().is_allowed_object(action, user, obj)
+
+    def get_queryset(self):
+        if self._network_staff(self.request.user):
+            return self.queryset.all()
+        return super().get_queryset()
 
     @decorators.action(detail=False, methods=["post"], throttle_classes=[PaymentThrottle])
     def pay(self, request):
@@ -72,11 +89,17 @@ class PaymentViewSet(NetPilotViewSet):
         invoice = None
         if d["purpose"] == "invoice":
             invoice = get_object_or_404(Invoice, pk=d.get("invoice"), customer=customer)
+            if invoice.status in ("paid", "void", "draft"):
+                raise ValidationError({"invoice": "This invoice can't be paid."})
             amount = d.get("amount") or invoice.balance
+            if not 0 < Decimal(amount) <= Decimal(invoice.balance):
+                raise ValidationError({"amount": f"Pay between KES 1 and the balance of KES {invoice.balance}."})
         else:
             amount = d.get("amount")
             if not amount:
                 raise ValidationError({"amount": "Amount is required."})
+        if not Decimal(1) <= Decimal(amount) <= Decimal(250000):
+            raise ValidationError({"amount": "M-Pesa takes KES 1 to 250,000 per payment."})
         pay = services.initiate_payment(customer=customer, purpose=d["purpose"], amount=amount, invoice=invoice,
                                         phone=d["phone"], initiated_by=request.user, idempotency_key=d.get("idempotency_key"))
         return response.Response(PaymentSerializer(pay).data, status=201)
@@ -84,8 +107,15 @@ class PaymentViewSet(NetPilotViewSet):
     @decorators.action(detail=True, methods=["get"])
     def status(self, request, pk=None):
         p = self.get_object()
-        return response.Response({"id": p.id, "status": p.status, "receipt": p.mpesa_receipt, "result": p.result_description,
-                                  "fulfilled": bool(p.fulfilled_at), "demo": p.is_demo})
+        r = getattr(p, "receipt", None)
+        return response.Response({"id": p.id, "status": p.status, "status_label": p.get_status_display(),
+                                  "receipt": p.mpesa_receipt, "result": p.result_description,
+                                  "fulfilled": bool(p.fulfilled_at), "demo": p.is_demo, "environment": p.environment,
+                                  "reference": p.reference, "amount": str(p.amount),
+                                  "account_number": p.customer.account_number if p.customer else None,
+                                  "provisioning_status": p.provisioning_status,
+                                  "unconfirmed_request": p.fulfilment_error == "unconfirmed_request",
+                                  "receipt_id": r.id if r else None, "receipt_number": r.number if r else None})
 
     @decorators.action(detail=True, methods=["post"])
     def simulate(self, request, pk=None):
@@ -96,6 +126,31 @@ class PaymentViewSet(NetPilotViewSet):
         ok, result = services.simulate_demo_callback(p, success=request.data.get("success", True) is not False)
         p.refresh_from_db()
         return response.Response({"result": result, "payment": PaymentSerializer(p).data})
+
+    @decorators.action(detail=True, methods=["post"])
+    def retry_activation(self, request, pk=None):
+        """Manual recovery: run the router step again for a paid payment whose internet activation failed."""
+        if not (request.user.has_code("network.provision") or request.user.has_code("payments.manage")):
+            raise PermissionDenied("You don't have access to retry activations.")
+        p = self.get_object()
+        if p.status != "completed" or not p.fulfilled_at:
+            raise ValidationError("Only paid and fulfilled payments can be activated.")
+        from .provisioning_state import retry
+
+        status = retry(p, actor=request.user)
+        p.refresh_from_db()
+        return response.Response({"provisioning_status": status, "payment": PaymentSerializer(p).data})
+
+    @decorators.action(detail=True, methods=["get"])
+    def callbacks(self, request, pk=None):
+        """Every message Safaricom sent about this payment (for investigating failures)."""
+        self.require("payments.manage")
+        p = self.get_object()
+        return response.Response([{"id": c.id, "kind": c.kind, "received_at": c.received_at, "token_valid": c.token_valid,
+                                   "processed": c.processed, "is_duplicate": c.is_duplicate,
+                                   "processing_error": c.processing_error,
+                                   "result": _redact((c.payload or {}).get("Body", {}).get("stkCallback", c.payload))}
+                                  for c in p.callbacks.order_by("received_at")])
 
     @decorators.action(detail=True, methods=["post"])
     def verify(self, request, pk=None):
@@ -135,9 +190,11 @@ class PaymentViewSet(NetPilotViewSet):
         self.require("payments.view")
         qs = self.filter_queryset(self.get_queryset())[:20000]
         return export(request, "payments", "Payments",
-                      ["Date", "Reference", "Receipt", "Account", "Phone", "Purpose", "Method", "Amount", "Status"],
+                      ["Date", "Reference", "M-Pesa receipt", "Account", "Phone", "Purpose", "Method", "Environment",
+                       "Amount", "Status", "Activation", "Paid at", "Verified by"],
                       ((p.created_at, p.reference, p.mpesa_receipt, getattr(p.customer, "account_number", ""), p.phone,
-                        p.purpose, p.method, p.amount, p.status) for p in qs))
+                        p.purpose, p.method, p.environment, p.amount, p.get_status_display(),
+                        p.get_provisioning_status_display(), p.paid_at, p.verification_method) for p in qs))
 
 
 class PaymentCallbackViewSet(NetPilotViewSet):
@@ -149,17 +206,29 @@ class PaymentCallbackViewSet(NetPilotViewSet):
     filterset_fields = ["kind", "processed", "is_duplicate", "token_valid"]
 
 
-def _callback_checks(request, token):
-    expected = settings.MPESA["CALLBACK_TOKEN"]
-    from .mpesa_settings import mpesa_config
+def _redact(data):
+    """Payload for display with phone numbers masked to their last 3 digits (numbers or text, at any depth)."""
+    import re
 
-    cfg = mpesa_config()
-    if cfg and cfg.secrets.get("callback_token"):
-        expected = cfg.secrets["callback_token"]
-    token_valid = bool(expected) and hmac.compare_digest(str(token), str(expected))
+    phone = re.compile(r"^(?:254|0)\d{9}$")
+    if isinstance(data, dict):
+        return {k: _redact(v) for k, v in data.items()}
+    if isinstance(data, list):
+        return [_redact(v) for v in data]
+    if isinstance(data, (int, str)) and phone.match(str(data)):
+        s = str(data)
+        return s[:3] + "******" + s[-3:]
+    return data
+
+
+def _callback_checks(request, token):
+    """Which M-Pesa configuration issued this callback URL (None = unknown token), and the source-IP check."""
+    from .mpesa_config import config_for_callback_token
+
+    cfg = config_for_callback_token(token)
     ip = client_ip(request)
     allowed = settings.MPESA["ALLOWED_CALLBACK_IPS"]
-    return token_valid, (not allowed or ip in allowed), ip
+    return cfg, (not allowed or ip in allowed), ip
 
 
 class MpesaCallbackView(views.APIView):
@@ -170,9 +239,11 @@ class MpesaCallbackView(views.APIView):
     throttle_classes = []
 
     def post(self, request, kind, token):
-        token_valid, ip_ok, ip = _callback_checks(request, token)
+        cfg, ip_ok, ip = _callback_checks(request, token)
+        token_valid = cfg is not None
         if kind == "stk":
-            ok, _ = services.process_stk_callback(request.data, source_ip=ip, token_valid=token_valid, ip_allowed=ip_ok)
+            ok, _ = services.process_stk_callback(request.data, source_ip=ip, token_valid=token_valid, ip_allowed=ip_ok,
+                                                  config=cfg)
             if not ok:
                 return response.Response({"ResultCode": 1, "ResultDesc": "Rejected"}, status=403)
             return response.Response({"ResultCode": 0, "ResultDesc": "Accepted"})
@@ -445,15 +516,17 @@ class PaybillInfoView(views.APIView):
         biz = business_number()
         cfg = mpesa_config()
         return response.Response({
-            "business_number": biz or None, "account_name": (cfg and cfg.config.get("account_name")) or "NetPilot",
-            "payment_type": "Till" if cfg and cfg.config.get("transaction_type") == "CustomerBuyGoodsOnline" else "Paybill", "account_number": c.account_number, "mode": mode,
+            "business_number": biz or None, "account_name": (cfg and cfg.config.get("account_name")) or settings.MPESA.get("ACCOUNT_NAME") or "NetPilot",
+            "payment_type": "Till" if ((cfg and cfg.config.get("transaction_type")) or settings.MPESA["TRANSACTION_TYPE"])
+            == "CustomerBuyGoodsOnline" else "Paybill", "account_number": c.account_number, "mode": mode,
             "account_balance": str(c.account_balance), "subscription": sub and {
                 "id": sub.id, "package": sub.package.name, "price": str(price), "status": sub.status, "expires_at": sub.expires_at},
             "amount_to_renew": str(max(0, (price or 0) - c.account_balance)) if sub else None,
             "steps": (["Open M-Pesa → Lipa na M-Pesa → Buy Goods and Services", f"Till number: {biz}",
                        "Enter the amount and your PIN",
                        "Then tell support your M-Pesa code so it can be added to your account"]
-                      if cfg and cfg.config.get("transaction_type") == "CustomerBuyGoodsOnline" and biz else
+                      if ((cfg and cfg.config.get("transaction_type")) or settings.MPESA["TRANSACTION_TYPE"])
+                      == "CustomerBuyGoodsOnline" and biz else
                       ["Open M-Pesa → Lipa na M-Pesa → Pay Bill",
                        f"Business number: {biz}" if biz else "Business number: shown here once NetPilot's Paybill is connected",
                        f"Account number: {c.account_number}", "Enter the amount and your PIN"]),

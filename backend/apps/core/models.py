@@ -98,6 +98,8 @@ class IntegrationConfig(TimeStampedModel):
 
     kind = models.CharField(max_length=30, choices=KIND_CHOICES)
     name = models.CharField(max_length=100)
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, null=True, blank=True, related_name="integrations",
+                               help_text="ISP this configuration belongs to; empty = the platform default")
     mode = models.CharField(max_length=10, choices=MODE_CHOICES, default="demo")
     status = models.CharField(max_length=15, choices=STATUS_CHOICES, default="unconfigured")
     config = models.JSONField(default=dict, blank=True, help_text="Non-secret settings")

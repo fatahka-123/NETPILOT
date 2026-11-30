@@ -8,10 +8,13 @@ logger = logging.getLogger("netpilot")
 class IntegrationError(Exception):
     """Raised when an external integration (router, M-Pesa, SMS…) fails."""
 
-    def __init__(self, message, *, kind="", retryable=True):
+    def __init__(self, message, *, kind="", retryable=True, ambiguous=False):
         super().__init__(message)
         self.kind = kind
         self.retryable = retryable
+        # True when the request may have been accepted even though we got no answer (e.g. a timeout): the caller must
+        # not treat it as failed, and must never resend it automatically.
+        self.ambiguous = ambiguous
 
 
 def netpilot_exception_handler(exc, context):

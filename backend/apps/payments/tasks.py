@@ -6,15 +6,22 @@ from django.utils import timezone
 
 @shared_task
 def reconcile_pending_payments():
-    """Re-verify STK payments stuck in 'processing' and time out stale ones."""
+    """Re-verify STK payments still awaiting confirmation once the prompt has had time to finish, and close the ones
+    Safaricom never answered for. Uses each payment's own environment and the configured timeout."""
     from .models import Payment
+    from .mpesa_config import resolve
     from .services import verify_pending
 
     now = timezone.now()
+    wait = timedelta(minutes=resolve("live")["timeout_minutes"])
     results = {}
-    for pay in Payment.objects.filter(status="processing", created_at__lte=now - timedelta(minutes=2),
-                                      created_at__gte=now - timedelta(days=2)):
+    for pay in Payment.objects.filter(status="processing", checkout_request_id__isnull=False,
+                                      created_at__lte=now - wait, created_at__gte=now - timedelta(days=2)):
         results[pay.reference] = verify_pending(pay)
+    # A request Safaricom never acknowledged and no confirmation matched within 30 minutes: no prompt was paid.
+    Payment.objects.filter(status="processing", fulfilment_error="unconfirmed_request",
+                           created_at__lt=now - timedelta(minutes=30)).update(
+        status="timeout", result_description="No confirmation from M-Pesa")
     Payment.objects.filter(status__in=["processing", "pending"], created_at__lt=now - timedelta(days=2)).update(status="timeout")
     return results
 
@@ -49,3 +56,11 @@ def issue_recurring_invoices():
         inv.save(update_fields=["next_issue_date"])
         created += 1
     return created
+
+
+@shared_task
+def retry_payment_provisioning():
+    """Activation retries for paid payments whose router step failed (growing gaps; admins alerted)."""
+    from .provisioning_state import retry_due
+
+    return retry_due()

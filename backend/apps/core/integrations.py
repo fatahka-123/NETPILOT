@@ -13,10 +13,17 @@ SETTINGS_MAP = {"mpesa": "MPESA", "mikrotik": "MIKROTIK", "freeradius": "RADIUS"
 
 def integration_mode(kind: str) -> str:
     """DB configuration wins over environment so admins can switch modes from the dashboard."""
+    if kind == "mpesa":
+        from apps.payments.mpesa_config import active_environment
+
+        return active_environment()
     cfg = IntegrationConfig.objects.filter(kind=kind).order_by("-updated_at").first()
-    if cfg:
-        return cfg.mode
     conf = getattr(settings, SETTINGS_MAP.get(kind, ""), None) or {}
+    # The placeholder row created at install (never configured) defers to the server environment, so values kept
+    # there survive a restart on hosts whose database is reset.
+    untouched = cfg is not None and not cfg.config and not cfg._secrets and cfg.status == "unconfigured"
+    if cfg and not (untouched and conf.get("MODE")):
+        return cfg.mode
     return conf.get("MODE", "demo")
 
 

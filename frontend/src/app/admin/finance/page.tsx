@@ -1,5 +1,6 @@
 "use client";
 import { Lines, Bars } from "@/components/Charts";
+import MpesaDashboard from "@/components/MpesaDashboard";
 import MpesaSettings from "@/components/MpesaSettings";
 import ResourcePage, { dateCol, statusCol } from "@/components/ResourcePage";
 import TabbedPage from "@/components/TabbedPage";
@@ -37,6 +38,7 @@ export default function Finance() {
   const { can } = useAuth();
   return <TabbedPage title="NetPilot Pay & finance" tabs={[
     { value: "overview", label: "Overview", render: () => <Overview /> },
+    ...(can("payments.view") ? [{ value: "mpesa-dashboard", label: "M-Pesa", render: () => <MpesaDashboard /> }] : []),
     { value: "payments", label: "Payments", render: () => <ResourcePage title="Payments" endpoint="/payments/payments/" exportPath="/payments/payments/export/"
       filters={[{ name: "status", label: "Status", options: ["pending", "processing", "completed", "failed", "cancelled", "timeout", "refunded", "unmatched"] }, { name: "method", label: "Method", options: ["mpesa_stk", "mpesa_c2b", "wallet", "cash", "bank"] }, { name: "purpose", label: "Purpose", options: ["subscription", "renewal", "hotspot", "installation", "invoice", "marketplace", "academy", "topup"] }]}
       columns={[dateCol("created_at", "Date"), { key: "reference", label: "Reference", render: (p: any) => <span className="font-mono text-xs">{p.reference}</span> }, { key: "mpesa_receipt", label: "M-Pesa", render: (p: any) => <span className="font-mono text-xs">{p.mpesa_receipt || "—"}</span> },

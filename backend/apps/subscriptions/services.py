@@ -33,15 +33,19 @@ def _network(sub, action):
     from apps.core.exceptions import IntegrationError
     from apps.network import provisioning
 
+    from django.conf import settings
+
     try:
         return getattr(provisioning, action)(sub)
-    except IntegrationError as exc:
+    except Exception as exc:  # noqa: BLE001 - a router problem must never undo billing state
+        retryable = getattr(exc, "retryable", True) if isinstance(exc, IntegrationError) else True
         logger.warning("provisioning %s failed for sub %s: %s — queued for retry", action, sub.pk, exc)
-        log(sub, f"network_{action}_failed", error=str(exc))
-        if exc.retryable:
+        log(sub, f"network_{action}_failed", error=str(exc)[:255], retryable=retryable)
+        if retryable and not getattr(settings, "CELERY_TASK_ALWAYS_EAGER", False):
             from apps.network.tasks import provisioning_task
 
             transaction.on_commit(lambda: provisioning_task.apply_async((sub.pk, action), countdown=60))
+        # Without a background worker, payments' activation is retried by the scheduler (payments.provisioning_state).
         return None
 
 

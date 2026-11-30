@@ -35017,6 +35017,21 @@ paths:
               schema:
                 $ref: '#/components/schemas/Invoice'
           description: ''
+  /api/v1/payments/mpesa-overview/:
+    get:
+      operationId: v1_payments_mpesa_overview_retrieve
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
   /api/v1/payments/mpesa-settings/:
     get:
       operationId: v1_payments_mpesa_settings_retrieve
@@ -35063,8 +35078,8 @@ paths:
   /api/v1/payments/mpesa-settings/{action}/:
     post:
       operationId: v1_payments_mpesa_settings_create
-      description: Check the credentials with Safaricom (fetch an access token), or
-        register the Paybill confirmation URLs.
+      description: 'Actions: test (OAuth token), stk-test, register-urls, sandbox-defaults,
+        disable, rotate-callback-token.'
       parameters:
       - in: path
         name: action
@@ -35204,9 +35219,36 @@ paths:
         audit_category      audit log category.
       parameters:
       - in: query
+        name: created_at__date
+        schema:
+          type: string
+          format: date
+      - in: query
+        name: created_at__gte
+        schema:
+          type: string
+          format: date-time
+      - in: query
+        name: created_at__lte
+        schema:
+          type: string
+          format: date-time
+      - in: query
         name: customer
         schema:
           type: integer
+      - in: query
+        name: environment
+        schema:
+          type: string
+          enum:
+          - demo
+          - live
+          - sandbox
+        description: |-
+          * `demo` - Demo
+          * `sandbox` - Sandbox
+          * `live` - Live
       - in: query
         name: is_demo
         schema:
@@ -35245,6 +35287,24 @@ paths:
         description: Number of results to return per page.
         schema:
           type: integer
+      - in: query
+        name: provisioning_status
+        schema:
+          type: string
+          enum:
+          - ''
+          - failed
+          - pending
+          - retrying
+          - simulated
+          - succeeded
+        description: |-
+          * `` - Not applicable
+          * `pending` - Pending
+          * `succeeded` - Activated
+          * `simulated` - Activated (demo)
+          * `retrying` - Retrying
+          * `failed` - Needs attention
       - in: query
         name: purpose
         schema:
@@ -35293,6 +35353,7 @@ paths:
           - pending
           - processing
           - refunded
+          - review
           - timeout
           - unmatched
         description: |-
@@ -35305,6 +35366,16 @@ paths:
           * `refunded` - Refunded
           * `partially_refunded` - Partially refunded
           * `unmatched` - Unmatched C2B
+          * `review` - Reconciliation required
+      - in: query
+        name: status__in
+        schema:
+          type: array
+          items:
+            type: string
+        description: Multiple values may be separated by commas.
+        explode: false
+        style: form
       tags:
       - v1
       security:
@@ -35370,11 +35441,57 @@ paths:
               schema:
                 $ref: '#/components/schemas/Payment'
           description: ''
+  /api/v1/payments/payments/{id}/callbacks/:
+    get:
+      operationId: v1_payments_payments_callbacks_retrieve
+      description: Every message Safaricom sent about this payment (for investigating
+        failures).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this payment.
+        required: true
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Payment'
+          description: ''
   /api/v1/payments/payments/{id}/refulfil/:
     post:
       operationId: v1_payments_payments_refulfil_create
       description: Retry fulfilment for a verified payment whose fulfilment failed
         (e.g. router offline).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this payment.
+        required: true
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Payment'
+          description: ''
+  /api/v1/payments/payments/{id}/retry_activation/:
+    post:
+      operationId: v1_payments_payments_retry_activation_create
+      description: 'Manual recovery: run the router step again for a paid payment
+        whose internet activation failed.'
       parameters:
       - in: path
         name: id
@@ -50827,6 +50944,16 @@ components:
         * `active` - Active
         * `completed` - Completed
         * `cancelled` - Cancelled
+    EnvironmentEnum:
+      enum:
+      - demo
+      - sandbox
+      - live
+      type: string
+      description: |-
+        * `demo` - Demo
+        * `sandbox` - Sandbox
+        * `live` - Live
     EquipmentTypeEnum:
       enum:
       - router
@@ -52814,6 +52941,10 @@ components:
           readOnly: true
         setup_instructions:
           type: string
+        tenant:
+          type: integer
+          nullable: true
+          description: ISP this configuration belongs to; empty = the platform default
       required:
       - created_at
       - has_secrets
@@ -52880,6 +53011,10 @@ components:
           description: Non-secret settings
         setup_instructions:
           type: string
+        tenant:
+          type: integer
+          nullable: true
+          description: ISP this configuration belongs to; empty = the platform default
       required:
       - kind
       - name
@@ -61869,6 +62004,10 @@ components:
           description: Non-secret settings
         setup_instructions:
           type: string
+        tenant:
+          type: integer
+          nullable: true
+          description: ISP this configuration belongs to; empty = the platform default
     PatchedInternetScheduleRequest:
       type: object
       properties:
@@ -64021,6 +64160,36 @@ components:
           format: decimal
           pattern: ^-?\d{0,10}(?:\.\d{0,2})?$
           readOnly: true
+        environment:
+          allOf:
+          - $ref: '#/components/schemas/EnvironmentEnum'
+          readOnly: true
+        payer_phone:
+          type: string
+          readOnly: true
+          description: Phone M-Pesa reports as the payer
+        paid_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+          description: M-Pesa transaction time
+        provisioning_status:
+          readOnly: true
+          oneOf:
+          - $ref: '#/components/schemas/ProvisioningStatusEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        provisioning_attempts:
+          type: integer
+          readOnly: true
+        provisioning_next_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        provisioning_error:
+          type: string
+          readOnly: true
         customer:
           type: integer
           readOnly: true
@@ -64057,6 +64226,7 @@ components:
       - customer
       - customer_account
       - discount_amount
+      - environment
       - extra_days
       - fulfilled_at
       - fulfilment_error
@@ -64070,10 +64240,16 @@ components:
       - merchant_request_id
       - method
       - mpesa_receipt
+      - paid_at
       - payer_name
+      - payer_phone
       - phone
       - product
       - promo_code
+      - provisioning_attempts
+      - provisioning_error
+      - provisioning_next_at
+      - provisioning_status
       - public_id
       - purpose
       - purpose_label
@@ -64110,6 +64286,10 @@ components:
         processing_error:
           type: string
           maxLength: 255
+        payload_hash:
+          type: string
+          description: SHA-256 of the body, for replays
+          maxLength: 64
         received_at:
           type: string
           format: date-time
@@ -64189,6 +64369,7 @@ components:
       - refunded
       - partially_refunded
       - unmatched
+      - review
       type: string
       description: |-
         * `pending` - Pending
@@ -64200,6 +64381,7 @@ components:
         * `refunded` - Refunded
         * `partially_refunded` - Partially refunded
         * `unmatched` - Unmatched C2B
+        * `review` - Reconciliation required
     PermissionEnum:
       enum:
       - view
@@ -65238,6 +65420,21 @@ components:
       description: |-
         * `radius` - RADIUS (recommended)
         * `api` - Local PPP secrets via API
+    ProvisioningStatusEnum:
+      enum:
+      - pending
+      - succeeded
+      - simulated
+      - retrying
+      - failed
+      type: string
+      description: |-
+        * `` - Not applicable
+        * `pending` - Pending
+        * `succeeded` - Activated
+        * `simulated` - Activated (demo)
+        * `retrying` - Retrying
+        * `failed` - Needs attention
     PublicProduct:
       type: object
       properties:

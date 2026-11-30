@@ -82,7 +82,8 @@ def test_unknown_reference_ignored(pending):
 def test_amount_mismatch_rejected(pending):
     post_cb(stk_callback(pending, amount=1))
     pending.refresh_from_db()
-    assert pending.status == "failed" and "mismatch" in pending.fulfilment_error
+    # Money moved but not the amount asked for: held for finance to reconcile, nothing activated.
+    assert pending.status == "review" and "mismatch" in pending.fulfilment_error and not pending.fulfilled_at
 
 
 @pytest.mark.django_db
@@ -113,7 +114,7 @@ def test_live_mode_requires_stk_query_confirmation(pending):
     with mock.patch("apps.payments.mpesa.DarajaClient.stk_query", return_value={"ResultCode": "1", "ResultDesc": "not paid"}):
         process_stk_callback(stk_callback(pending), token_valid=True)
     pending.refresh_from_db()
-    assert pending.status == "failed"
+    assert pending.status == "review" and not pending.fulfilled_at  # disagreement → reconciliation required
 
 
 @pytest.mark.django_db

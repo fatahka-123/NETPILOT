@@ -126,6 +126,10 @@ DATABASES = {
         conn_max_age=60,
     )
 }
+if DATABASES["default"]["ENGINE"].endswith("sqlite3"):
+    # The web server and the in-process scheduler share the file: wait for a lock instead of failing at once.
+    DATABASES["default"].setdefault("OPTIONS", {})["timeout"] = 20
+    DATABASES["default"]["CONN_MAX_AGE"] = 0
 
 AUTH_USER_MODEL = "accounts.User"
 AUTH_PASSWORD_VALIDATORS = [
@@ -248,7 +252,8 @@ CELERY_BEAT_SCHEDULE = {
     "renewal-reminders": {"task": "apps.subscriptions.tasks.send_renewal_reminders", "schedule": 3600.0},
     "poll-routers": {"task": "apps.network.tasks.poll_all_routers", "schedule": 60.0},
     "poll-starlink": {"task": "apps.network.tasks.poll_starlink_terminals", "schedule": 60.0},
-    "reconcile-payments": {"task": "apps.payments.tasks.reconcile_pending_payments", "schedule": 600.0},
+    "reconcile-payments": {"task": "apps.payments.tasks.reconcile_pending_payments", "schedule": 120.0},
+    "retry-payment-activation": {"task": "apps.payments.tasks.retry_payment_provisioning", "schedule": 60.0},
     "expire-hotspot-sessions": {"task": "apps.hotspot.tasks.expire_sessions", "schedule": 60.0},
     "expire-credits": {"task": "apps.payments.tasks.expire_wallet_credits", "schedule": 86400.0},
     "dispatch-notifications": {"task": "apps.notifications.tasks.dispatch_pending", "schedule": 30.0},
@@ -271,7 +276,28 @@ MPESA = {
     "CALLBACK_TOKEN": env("MPESA_CALLBACK_TOKEN", ""),
     "ALLOWED_CALLBACK_IPS": env_list("MPESA_ALLOWED_CALLBACK_IPS", ""),
     "TRANSACTION_TYPE": env("MPESA_TRANSACTION_TYPE", "CustomerPayBillOnline"),
+    "STORE_NUMBER": env("MPESA_STORE_NUMBER", ""),
+    "ACCOUNT_NAME": env("MPESA_ACCOUNT_NAME", ""),
+    "SECURITY_CREDENTIAL": env("MPESA_SECURITY_CREDENTIAL", ""),
+    "INITIATOR_NAME": env("MPESA_INITIATOR_NAME", ""),
 }
+# Separate credential sets per Daraja environment, so sandbox and live can never be mixed up.
+MPESA_ENVIRONMENTS = {
+    env_name: {
+        "CONSUMER_KEY": env(f"MPESA_{env_name.upper()}_CONSUMER_KEY", ""),
+        "CONSUMER_SECRET": env(f"MPESA_{env_name.upper()}_CONSUMER_SECRET", ""),
+        "PASSKEY": env(f"MPESA_{env_name.upper()}_PASSKEY", ""),
+        "SECURITY_CREDENTIAL": env(f"MPESA_{env_name.upper()}_SECURITY_CREDENTIAL", ""),
+        "INITIATOR_NAME": env(f"MPESA_{env_name.upper()}_INITIATOR_NAME", ""),
+        "SHORTCODE": env(f"MPESA_{env_name.upper()}_SHORTCODE", ""),
+        "STORE_NUMBER": env(f"MPESA_{env_name.upper()}_STORE_NUMBER", ""),
+        "TRANSACTION_TYPE": env(f"MPESA_{env_name.upper()}_TRANSACTION_TYPE", ""),
+    } for env_name in ("sandbox", "live")
+}
+MPESA["MODE"] = env("MPESA_ENVIRONMENT", MPESA["MODE"])  # MPESA_ENVIRONMENT is the documented name; MPESA_MODE still works
+MPESA["ACCOUNT_REFERENCE"] = env("MPESA_ACCOUNT_REFERENCE", "account_number")
+MPESA["TRANSACTION_DESCRIPTION"] = env("MPESA_TRANSACTION_DESCRIPTION", "NetPilot")
+MPESA["TIMEOUT_MINUTES"] = int(env("MPESA_TIMEOUT_MINUTES", "3"))
 MIKROTIK = {
     "MODE": env("MIKROTIK_MODE", "demo"),
     "DEFAULT_PORT": int(env("MIKROTIK_API_PORT", "8729")),

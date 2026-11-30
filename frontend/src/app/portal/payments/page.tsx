@@ -36,7 +36,13 @@ export default function Payments() {
         {tab === "payments" && <Table rows={pays.data?.results ?? []} columns={[
           { key: "created_at", label: "Date", render: (p: any) => dt(p.created_at) }, { key: "purpose_label", label: "For" },
           { key: "amount", label: "Amount", render: (p: any) => kes(p.amount) }, { key: "mpesa_receipt", label: "M-Pesa ref", render: (p: any) => <span className="font-mono">{p.mpesa_receipt || "—"}</span> },
-          { key: "status", label: "Status", render: (p: any) => <span className="flex gap-1"><Badge>{p.status}</Badge>{p.is_demo && <Badge tone="violet">demo</Badge>}</span> }]} />}
+          { key: "status", label: "Status", render: (p: any) => <span className="flex flex-wrap gap-1"><Badge tone={({ completed: "green", review: "amber", failed: "red" } as any)[p.status]}>{p.status === "review" ? "being checked" : p.status === "processing" ? "awaiting PIN" : p.status}</Badge>
+            {p.status === "completed" && p.provisioning_status === "retrying" && <Badge tone="amber">switching on…</Badge>}
+            {(p.is_demo || p.environment === "sandbox") && <Badge tone="violet">{p.environment === "sandbox" ? "test" : "demo"}</Badge>}</span> },
+          { key: "receipt_number", label: "Receipt", render: (p: any) => p.receipt_number ? <Button size="sm" variant="ghost" onClick={() => {
+            const r = (receipts.data?.results ?? []).find((x: any) => x.number === p.receipt_number);
+            if (r) download(`/payments/receipts/${r.id}/pdf/`, `${r.number}.pdf`);
+          }}><Download className="h-4 w-4" /></Button> : "—" }]} />}
         {tab === "receipts" && <Table rows={receipts.data?.results ?? []} columns={[
           { key: "number", label: "Receipt" }, { key: "created_at", label: "Date", render: (r: any) => dt(r.created_at) }, { key: "description", label: "Description" },
           { key: "amount", label: "Amount", render: (r: any) => kes(r.amount) },

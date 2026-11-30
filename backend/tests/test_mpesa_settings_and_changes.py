@@ -22,7 +22,7 @@ def test_paybill_setting_reaches_every_customer_immediately(seeded):
     body = r.json()
     assert body["paybill_number"] == "4123456"
     assert "ck-123456789" not in r.content.decode()  # secrets never come back
-    assert body["secrets"]["consumer_key"]["set"] is True
+    assert body["environments"]["live"]["secrets"]["consumer_key"]["set"] is True
     for who in ("john", "business"):
         info = login(f"{who}@demo.netpilot.co.ke").get("/api/v1/payments/paybill/").json()
         assert info["business_number"] == "4123456"
@@ -122,3 +122,111 @@ def test_demo_mode_saves_with_the_sites_own_address(seeded, settings):
     r = fin.put("/api/v1/payments/mpesa-settings/", {"mode": "sandbox", "consumer_key": "k", "consumer_secret": "s",
                                                     "passkey": "p"}, format="json")
     assert r.status_code == 400 and "https" in r.content.decode()
+
+
+class _Resp:
+    def __init__(self, data, status=200):
+        self._d, self.status_code, self.text = data, status, str(data)
+
+    def json(self):
+        return self._d
+
+
+def _fake_daraja(monkeypatch, calls):
+    import requests
+
+    def fake_get(url, auth=None, timeout=None, **kw):
+        calls.append(("GET", url, None))
+        return _Resp({"access_token": "tok", "expires_in": "3599"})
+
+    def fake_post(url, json=None, timeout=None, headers=None, **kw):
+        calls.append(("POST", url, json))
+        if url.endswith("/stkpushquery/v1/query"):
+            return _Resp({"ResponseCode": "0", "ResultCode": "0", "ResultDesc": "The service request is processed successfully."})
+        return _Resp({"MerchantRequestID": "m1", "CheckoutRequestID": "ws_CO_TEST1", "ResponseCode": "0",
+                      "ResponseDescription": "Success. Request accepted for processing", "CustomerMessage": "Success"})
+
+    monkeypatch.setattr(requests, "get", fake_get)
+    monkeypatch.setattr(requests, "post", fake_post)
+
+
+def test_sandbox_setup_and_test_stk_push(seeded, monkeypatch, settings):
+    import base64
+
+    settings.PUBLIC_SITE_URL = "https://netpilot-test.onrender.com"
+    calls = []
+    _fake_daraja(monkeypatch, calls)
+    fin = login("finance@demo.netpilot.co.ke")
+    r = fin.post("/api/v1/payments/mpesa-settings/sandbox-defaults/")
+    assert r.status_code == 200 and r.json()["settings"]["environments"]["sandbox"]["shortcode"] == "174379"
+    r = fin.put("/api/v1/payments/mpesa-settings/", {"mode": "sandbox", "consumer_key": "sandbox-key-123",
+                                                    "consumer_secret": "sandbox-secret-456"}, format="json")
+    assert r.status_code == 200, r.content
+    assert fin.post("/api/v1/payments/mpesa-settings/test/").json()["ok"]
+    r = fin.post("/api/v1/payments/mpesa-settings/stk-test/", {"phone": "0708374149", "amount": 1}, format="json")
+    assert r.status_code == 200, r.content
+    pay = r.json()["payment"]
+    assert pay["status"] == "processing" and not pay["is_demo"]
+    stk = [c for c in calls if c[0] == "POST" and c[1].endswith("/mpesa/stkpush/v1/processrequest")][-1]
+    assert stk[1].startswith("https://sandbox.safaricom.co.ke")
+    body = stk[2]
+    assert body["BusinessShortCode"] == "174379" and body["PartyB"] == "174379"
+    assert body["TransactionType"] == "CustomerPayBillOnline" and body["Amount"] == 1 and body["PartyA"] == "254708374149"
+    assert body["CallBackURL"].startswith("https://netpilot-test.onrender.com/api/v1/payments/mpesa/callback/stk/")
+    assert len(body["Timestamp"]) == 14
+    from apps.payments.mpesa_settings import SANDBOX
+    assert base64.b64decode(body["Password"]).decode() == f"174379{SANDBOX['passkey']}{body['Timestamp']}"
+    # Safaricom's callback completes the test payment
+    from apps.payments.mpesa_settings import mpesa_config
+
+    token = mpesa_config().secrets["callback_token"]
+    cb = {"Body": {"stkCallback": {"MerchantRequestID": "m1", "CheckoutRequestID": "ws_CO_TEST1", "ResultCode": 0,
+                                   "ResultDesc": "The service request is processed successfully.",
+                                   "CallbackMetadata": {"Item": [{"Name": "Amount", "Value": 1},
+                                                                 {"Name": "MpesaReceiptNumber", "Value": "TKT123ABC"},
+                                                                 {"Name": "PhoneNumber", "Value": 254708374149}]}}}}
+    assert APIClient().post(f"/api/v1/payments/mpesa/callback/stk/{token}/", cb, format="json").status_code == 200
+    st = fin.get(f"/api/v1/payments/payments/{pay['id']}/status/").json()
+    assert st["status"] == "completed" and st["receipt"] == "TKT123ABC", st
+
+
+def test_till_prompts_use_store_number(seeded, monkeypatch, settings):
+    settings.PUBLIC_SITE_URL = "https://netpilot-test.onrender.com"
+    calls = []
+    _fake_daraja(monkeypatch, calls)
+    fin = login("finance@demo.netpilot.co.ke")
+    r = fin.put("/api/v1/payments/mpesa-settings/", {"mode": "live", "transaction_type": "CustomerBuyGoodsOnline",
+                                                    "paybill_number": "5123456", "store_number": "7123456",
+                                                    "consumer_key": "k", "consumer_secret": "s", "passkey": "p"}, format="json")
+    assert r.status_code == 200, r.content
+    fin.post("/api/v1/payments/mpesa-settings/stk-test/", {"phone": "0712345678", "amount": 2}, format="json")
+    body = [c for c in calls if c[0] == "POST" and "stkpush" in c[1]][-1][2]
+    assert body["BusinessShortCode"] == "7123456" and body["PartyB"] == "5123456"
+    assert body["TransactionType"] == "CustomerBuyGoodsOnline"
+    assert [c for c in calls if "stkpush" in c[1]][-1][1].startswith("https://api.safaricom.co.ke")
+
+
+def test_saved_settings_are_copied_to_render(seeded, monkeypatch):
+    import requests
+
+    monkeypatch.setenv("RENDER_API_KEY", "rnd_test")
+    monkeypatch.setenv("RENDER_SERVICE_ID", "srv-test")
+    puts = []
+    monkeypatch.setattr(requests, "put", lambda url, json=None, timeout=None, headers=None: (puts.append((url, json)), _Resp({}))[1])
+    fin = login("finance@demo.netpilot.co.ke")
+    r = fin.put("/api/v1/payments/mpesa-settings/", {"paybill_number": "4123456", "passkey": "pk-1"}, format="json")
+    assert r.json()["persisted"]["ok"]
+    sent = {u.rsplit("/", 1)[-1]: j["value"] for u, j in puts}
+    assert sent["MPESA_LIVE_SHORTCODE"] == "4123456" and sent["MPESA_LIVE_PASSKEY"] == "pk-1"
+    assert "MPESA_SANDBOX_PASSKEY" not in sent  # nothing saved for sandbox, so nothing sent
+    assert all(u.startswith("https://api.render.com/v1/services/srv-test/env-vars/") for u, _ in puts)
+
+
+def test_environment_values_apply_after_a_reset(seeded, settings):
+    """After a restart the database only has the empty placeholder row: the server environment wins."""
+    settings.MPESA = {**settings.MPESA, "MODE": "sandbox", "SHORTCODE": "174379", "ACCOUNT_NAME": "NETPILOT LTD"}
+    from apps.core.integrations import integration_mode
+
+    assert integration_mode("mpesa") == "sandbox"
+    info = login("john@demo.netpilot.co.ke").get("/api/v1/payments/paybill/").json()
+    assert info["business_number"] == "174379" and info["account_name"] == "NETPILOT LTD" and info["mode"] == "sandbox"

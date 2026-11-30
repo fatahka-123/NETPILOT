@@ -106,6 +106,15 @@ def provision(subscription):
                                                                     pkg.profile_name, acct.remote_address, False,
                                                                     f"NetPilot {subscription.customer.account_number}"),
                      undo=lambda: mikrotik.call(router, "remove_ppp_secret", acct.username))
+
+            def verify():
+                # Read back what the router now holds: the subscriber exists, is enabled and has the paid profile.
+                row = mikrotik.call(router, "get_ppp_secret", acct.username)
+                if not row or row.get("disabled") or row.get("profile") != pkg.profile_name:
+                    raise IntegrationError(f"Router did not confirm the change for {acct.username}: {row}", kind="mikrotik")
+                return {"verified": True, **({"simulated": True} if row.get("simulated") else {})}
+
+            job.step("router.verify", verify)
     except Exception as exc:
         job.fail(exc)
         acct.sync_status, acct.last_sync_error = "failed", str(exc)[:255]

@@ -103,12 +103,30 @@ DEFAULTS = {
         "en": ("Installation update", "Your installation request {number} is now {status}. {message}"),
         "sw": ("Taarifa ya ufungaji", "Ombi lako la ufungaji {number} sasa liko {status}. {message}"),
     },
+    "provisioning_delayed": {
+        "en": ("Activation needs attention", "Payment {reference} (account {account_number}) is paid, but the router step "
+               "failed: {error}. Status: {status}. See NetPilot Pay & finance → M-Pesa → Activation."),
+        "sw": ("Uwashaji unahitaji kushughulikiwa", "Malipo {reference} (akaunti {account_number}) yamelipwa, lakini "
+               "kuwasha kwenye router kumeshindikana: {error}. Hali: {status}."),
+    },
+    "provisioning_delayed_customer": {
+        "en": ("Payment received — connecting you", "Your payment {reference} is received. Your internet is taking a little "
+               "longer to switch on; we're retrying automatically and will tell you when it's on."),
+        "sw": ("Malipo yamepokelewa — tunakuunganisha", "Malipo yako {reference} yamepokelewa. Intaneti inachelewa kidogo "
+               "kuwaka; tunajaribu tena na tutakujulisha ikiwaka."),
+    },
+    "payment_review": {
+        "en": ("M-Pesa payment needs review", "Payment {reference}: {reason}. Nothing was activated. Review it under "
+               "NetPilot Pay & finance → M-Pesa."),
+        "sw": ("Malipo ya M-Pesa yanahitaji ukaguzi", "Malipo {reference}: {reason}. Hakuna kilichowashwa."),
+    },
     "generic": {"en": ("{title}", "{body}"), "sw": ("{title}", "{body}")},
 }
 
 CATEGORY = {
     "renewal_reminder": "billing", "payment_confirmation": "billing", "payment_failed": "billing", "invoice_issued": "billing",
-    "package_changed": "billing", "balance_received": "billing",
+    "package_changed": "billing", "balance_received": "billing", "provisioning_delayed": "service",
+    "provisioning_delayed_customer": "billing", "payment_review": "billing",
     "service_interruption": "service", "network_restored": "service", "incident_update": "service",
     "maintenance_scheduled": "service", "new_offer": "marketing", "referral_reward": "rewards",
     "ticket_update": "support", "technician_appointment": "support", "security_alert": "security",

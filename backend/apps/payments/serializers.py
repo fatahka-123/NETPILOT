@@ -10,6 +10,7 @@ class PaymentSerializer(serializers.ModelSerializer):
     customer_account = serializers.CharField(source="customer.account_number", read_only=True, default=None)
     purpose_label = serializers.CharField(source="get_purpose_display", read_only=True)
     receipt_number = serializers.SerializerMethodField()
+    receipt_id = serializers.SerializerMethodField()
 
     class Meta:
         model = Payment
@@ -19,6 +20,10 @@ class PaymentSerializer(serializers.ModelSerializer):
     def get_receipt_number(self, obj):
         r = getattr(obj, "receipt", None)
         return r.number if r else None
+
+    def get_receipt_id(self, obj):
+        r = getattr(obj, "receipt", None)
+        return r.id if r else None
 
 
 PaymentCallbackSerializer = model_serializer(PaymentCallback)

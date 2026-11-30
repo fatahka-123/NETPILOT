@@ -9,7 +9,7 @@ from apps.core.models import TimeStampedModel
 class Payment(TimeStampedModel):
     STATUS_CHOICES = [("pending", "Pending"), ("processing", "Awaiting customer"), ("completed", "Completed"),
                       ("failed", "Failed"), ("cancelled", "Cancelled by customer"), ("timeout", "Timed out"),
-                      ("refunded", "Refunded"), ("partially_refunded", "Partially refunded"), ("unmatched", "Unmatched C2B")]
+                      ("refunded", "Refunded"), ("partially_refunded", "Partially refunded"), ("unmatched", "Unmatched C2B"), ("review", "Reconciliation required")]
     METHOD_CHOICES = [("mpesa_stk", "M-Pesa STK Push"), ("mpesa_c2b", "M-Pesa Paybill/Till"), ("wallet", "NetPilot credit"),
                       ("cash", "Cash (recorded by staff)"), ("bank", "Bank transfer")]
     PURPOSE_CHOICES = [("subscription", "New subscription"), ("renewal", "Renewal"), ("hotspot", "Hotspot access"),
@@ -47,6 +47,18 @@ class Payment(TimeStampedModel):
     fulfilment_error = models.CharField(max_length=255, blank=True)
     initiated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     refunded_amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    # Which Daraja environment handled this payment, so later checks always use the same environment's keys.
+    environment = models.CharField(max_length=8, blank=True, choices=[("demo", "Demo"), ("sandbox", "Sandbox"),
+                                                                     ("live", "Live")], db_index=True)
+    payer_phone = models.CharField(max_length=15, blank=True, help_text="Phone M-Pesa reports as the payer")
+    paid_at = models.DateTimeField(null=True, blank=True, help_text="M-Pesa transaction time")
+    # Internet activation is tracked separately from the money: a paid payment can still be waiting on a router.
+    PROVISIONING_CHOICES = [("", "Not applicable"), ("pending", "Pending"), ("succeeded", "Activated"),
+                            ("simulated", "Activated (demo)"), ("retrying", "Retrying"), ("failed", "Needs attention")]
+    provisioning_status = models.CharField(max_length=10, blank=True, choices=PROVISIONING_CHOICES, db_index=True)
+    provisioning_attempts = models.PositiveSmallIntegerField(default=0)
+    provisioning_next_at = models.DateTimeField(null=True, blank=True)
+    provisioning_error = models.CharField(max_length=255, blank=True)
 
     class Meta:
         ordering = ["-created_at"]
@@ -70,6 +82,7 @@ class PaymentCallback(models.Model):
     is_duplicate = models.BooleanField(default=False)
     processed = models.BooleanField(default=False)
     processing_error = models.CharField(max_length=255, blank=True)
+    payload_hash = models.CharField(max_length=64, blank=True, db_index=True, help_text="SHA-256 of the body, for replays")
     received_at = models.DateTimeField(auto_now_add=True, db_index=True)
 
     class Meta:

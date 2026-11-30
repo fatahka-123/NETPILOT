@@ -36,7 +36,7 @@ def new_reference(prefix="NP"):
 @transaction.atomic
 def initiate_payment(*, customer=None, purpose, amount=None, product=None, subscription=None, phone, promo_code="",
                      invoice=None, hotspot_purchase=None, market_order=None, initiated_by=None, idempotency_key=None,
-                     description="NetPilot"):
+                     description=None, tenant=None):
     """Create a Payment and send an STK Push. Returns the Payment (status=processing on success)."""
     from django.core.exceptions import ValidationError as DjangoValidationError
 
@@ -64,10 +64,23 @@ def initiate_payment(*, customer=None, purpose, amount=None, product=None, subsc
         discount_amount=discount, promo_code=promo_code or "", extra_days=extra_days, phone=phone,
         reference=new_reference(), initiated_by=initiated_by if getattr(initiated_by, "pk", None) else None,
         idempotency_key=idempotency_key or secrets.token_hex(16), method="mpesa_stk")
-    client = DarajaClient.from_settings()
+    client = DarajaClient.from_settings(tenant=tenant if tenant is not None else getattr(customer, "tenant", None))
+    pay.environment = client.mode if client.mode in ("demo", "sandbox", "live") else ""
+    conf = getattr(client, "settings", {}) or {}
+    # What the customer sees on the prompt and statement: their account number (default) or our payment reference.
+    account_ref = customer.account_number if (customer and conf.get("account_reference", "account_number") ==
+                                              "account_number") else pay.reference
     try:
-        resp = client.stk_push(phone=phone, amount=amount, reference=pay.reference, description=description)
+        resp = client.stk_push(phone=phone, amount=amount, reference=account_ref,
+                               description=description or conf.get("transaction_description") or "NetPilot")
     except IntegrationError as exc:
+        if getattr(exc, "ambiguous", False):
+            # No answer from Safaricom: the prompt may still have gone out. Never resend; wait for M-Pesa to confirm.
+            pay.status, pay.fulfilment_error = "processing", "unconfirmed_request"
+            pay.result_description = "Safaricom didn't answer in time. If a prompt appears, complete it — it will be recorded."
+            pay.save()
+            audit("payment.stk_unconfirmed", category="payment", target=pay, metadata={"error": str(exc)})
+            return pay
         pay.status, pay.result_description = "failed", str(exc)[:255]
         pay.save()
         audit("payment.stk_failed", category="payment", target=pay, metadata={"error": str(exc)})
@@ -76,6 +89,8 @@ def initiate_payment(*, customer=None, purpose, amount=None, product=None, subsc
     pay.checkout_request_id = resp.get("CheckoutRequestID")
     pay.status = "processing"
     pay.is_demo = bool(resp.get("simulated"))
+    if pay.is_demo:
+        pay.environment = "demo"
     pay.result_description = resp.get("CustomerMessage") or resp.get("ResponseDescription", "")
     pay.save()
     audit("payment.initiated", category="payment", target=pay, metadata={"amount": str(amount), "purpose": purpose,
@@ -87,15 +102,63 @@ def _items(callback_metadata):
     return {i.get("Name"): i.get("Value") for i in (callback_metadata or {}).get("Item", [])}
 
 
-def process_stk_callback(payload, *, source_ip=None, token_valid=False, ip_allowed=True, kind="stk"):
-    """Handle Daraja STK callback. Returns (http_ok: bool, message)."""
+def _payload_hash(payload):
+    import hashlib
+    import json
+
+    return hashlib.sha256(json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def _mpesa_time(value):
+    """M-Pesa TransactionDate (YYYYMMDDHHMMSS, Kenyan time) → aware datetime."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    try:
+        return datetime.strptime(str(value), "%Y%m%d%H%M%S").replace(tzinfo=ZoneInfo("Africa/Nairobi"))
+    except (TypeError, ValueError):
+        return None
+
+
+def _match_unconfirmed(checkout_id, items):
+    """A prompt whose request timed out on our side has no CheckoutRequestID. Match its confirmation by phone and amount
+    within the last 30 minutes — only when exactly one such payment exists, never by guessing."""
+    from apps.accounts.validators import normalize_ke_phone
+
+    phone = normalize_ke_phone(str(items.get("PhoneNumber", "")))
+    amount = items.get("Amount")
+    if not phone or amount is None:
+        return None
+    cands = list(Payment.objects.select_for_update().filter(
+        status="processing", fulfilment_error="unconfirmed_request", checkout_request_id__isnull=True, phone=phone,
+        amount=Decimal(str(amount)), created_at__gte=timezone.now() - timedelta(minutes=30)))
+    if len(cands) != 1:
+        return None
+    pay = cands[0]
+    pay.checkout_request_id, pay.fulfilment_error = checkout_id, ""
+    return pay
+
+
+def process_stk_callback(payload, *, source_ip=None, token_valid=False, ip_allowed=True, kind="stk", config=None):
+    """Handle Daraja STK callback. Returns (http_ok: bool, message).
+
+    Order of checks: callback URL token (identifies the issuing configuration) → source IP → replay → structure →
+    matching payment (CheckoutRequestID, then MerchantRequestID) → tenant → result → amount → independent STK query
+    against the same environment → completion (atomic, unique receipt) → fulfilment once."""
+    digest = _payload_hash(payload)
     cb = PaymentCallback.objects.create(kind=kind, payload=payload, source_ip=source_ip, token_valid=token_valid,
-                                        ip_allowed=ip_allowed)
+                                        ip_allowed=ip_allowed, payload_hash=digest)
     if not token_valid or not ip_allowed:
         cb.processing_error = "Rejected: invalid callback token or source IP"
         cb.save()
         logger.warning("Rejected M-Pesa callback from %s (token_valid=%s ip_allowed=%s)", source_ip, token_valid, ip_allowed)
         return False, "rejected"
+    prior = PaymentCallback.objects.filter(payload_hash=digest, processed=True).exclude(pk=cb.pk).first()
+    if prior:
+        cb.is_duplicate, cb.processed, cb.processing_error = True, True, "Replay of an already processed callback"
+        cb.payment_id = prior.payment_id
+        cb.save()
+        return True, "duplicate"
     try:
         body = payload["Body"]["stkCallback"]
         checkout_id = body["CheckoutRequestID"]
@@ -107,11 +170,28 @@ def process_stk_callback(payload, *, source_ip=None, token_valid=False, ip_allow
 
     with transaction.atomic():
         pay = Payment.objects.select_for_update().filter(checkout_request_id=checkout_id).first()
+        if not pay and result_code == "0":
+            pay = _match_unconfirmed(checkout_id, _items(body.get("CallbackMetadata")))
+            if pay:
+                pay.merchant_request_id = str(body.get("MerchantRequestID", ""))[:64]
+                pay.save(update_fields=["checkout_request_id", "fulfilment_error", "merchant_request_id"])
         cb.payment = pay
         if not pay:
             cb.processing_error = "No matching payment"
             cb.save()
             return True, "unknown"
+        merchant = str(body.get("MerchantRequestID", ""))
+        if pay.merchant_request_id and merchant and merchant != pay.merchant_request_id:
+            cb.processing_error = "MerchantRequestID does not match the payment"
+            cb.save()
+            logger.warning("M-Pesa callback merchant id mismatch for %s", pay.reference)
+            return True, "mismatch"
+        if config is not None and config.pk and config.tenant_id and \
+                (not pay.customer_id or pay.customer.tenant_id != config.tenant_id):
+            cb.processing_error = "Callback URL belongs to a different ISP"
+            cb.save()
+            logger.warning("Cross-tenant M-Pesa callback refused for %s", pay.reference)
+            return False, "rejected"
         if pay.status in ("completed", "refunded", "partially_refunded"):
             cb.is_duplicate = True
             cb.processed = True
@@ -130,8 +210,12 @@ def process_stk_callback(payload, *, source_ip=None, token_valid=False, ip_allow
         items = _items(body.get("CallbackMetadata"))
         receipt = str(items.get("MpesaReceiptNumber", ""))
         paid_amount = Decimal(str(items.get("Amount", "0")))
+        pay.payer_phone = str(items.get("PhoneNumber", ""))[:15]
+        pay.paid_at = _mpesa_time(items.get("TransactionDate"))
         if paid_amount != Decimal(pay.amount).quantize(Decimal("1")) and paid_amount != pay.amount:
-            pay.status = "failed"
+            pay.status = "review"  # money moved but not the amount asked for: finance decides, nothing is activated
+            pay.mpesa_receipt = receipt or None
+            _alert_review(pay, f"paid KES {paid_amount}, expected KES {pay.amount}")
             pay.fulfilment_error = f"Amount mismatch: expected {pay.amount}, callback {paid_amount}"
             pay.save()
             cb.processing_error = pay.fulfilment_error
@@ -142,10 +226,11 @@ def process_stk_callback(payload, *, source_ip=None, token_valid=False, ip_allow
         # Second, independent verification against Daraja (skipped only in demo mode).
         if not pay.is_demo:
             try:
-                q = DarajaClient.from_settings().stk_query(checkout_id)
+                q = DarajaClient.for_payment(pay).stk_query(checkout_id)
                 if str(q.get("ResultCode")) != "0":
-                    pay.status = "failed"
-                    pay.fulfilment_error = f"STK query did not confirm payment: {q.get('ResultDesc')}"
+                    pay.status = "review"  # the callback and Safaricom's own record disagree: never activate on this
+                    pay.fulfilment_error = f"STK query did not confirm payment: {q.get('ResultDesc')}"[:255]
+                    _alert_review(pay, "Safaricom's records did not confirm the payment the callback reported")
                     pay.save()
                     cb.processing_error = pay.fulfilment_error
                     cb.save()
@@ -179,6 +264,14 @@ def process_stk_callback(payload, *, source_ip=None, token_valid=False, ip_allow
         audit("payment.verified", category="payment", target=pay, metadata={"receipt": receipt, "method": pay.verification_method})
         transaction.on_commit(lambda: fulfil_payment(pay.pk))
     return True, "completed"
+
+
+def _alert_review(pay, reason):
+    from apps.notifications.services import notify_staff
+
+    ref = pay.reference
+    transaction.on_commit(lambda: notify_staff("payments.manage", "payment_review", {"reference": ref, "reason": reason},
+                                               channels=("in_app", "email")))
 
 
 def _notify_failure(pay):
@@ -249,7 +342,13 @@ def fulfil_payment(payment_id):
         issue_receipt(pay)
         pay.fulfilled_at = timezone.now()
         pay.fulfilment_error = ""
-        pay.save(update_fields=["fulfilled_at", "fulfilment_error"])
+        from .provisioning_state import INTERNET_PURPOSES, needs_network, settle
+
+        if pay.purpose in INTERNET_PURPOSES and needs_network(pay):
+            pay.provisioning_status = "pending"
+        pay.save(update_fields=["fulfilled_at", "fulfilment_error", "provisioning_status"])
+        pid = pay.pk
+        transaction.on_commit(lambda: settle(pid))  # after the router step (also on_commit) has run
     except Exception as exc:  # noqa: BLE001
         logger.exception("Fulfilment failed for payment %s", pay.pk)
         Payment.objects.filter(pk=pay.pk).update(fulfilment_error=str(exc)[:255])
@@ -276,8 +375,8 @@ def issue_receipt(pay):
     company = CompanyProfile.objects.first()
     vat = Decimal(company.vat_rate if company else 16)
     tax = (pay.amount * vat / (100 + vat)).quantize(Decimal("0.01")) if (not company or company.prices_include_vat) else Decimal(0)
-    n = Receipt.objects.count() + 1
-    return Receipt.objects.create(number=f"RCT{timezone.now():%y%m}{n:06d}", payment=pay, customer=pay.customer,
+    # Numbered from the payment id: unique without counting rows (no clash when two payments complete at once).
+    return Receipt.objects.create(number=f"RCT{timezone.now():%y%m}{pay.pk:06d}", payment=pay, customer=pay.customer,
                                   amount=pay.amount, tax_amount=tax,
                                   description=f"{pay.get_purpose_display()} — {pay.product.name if pay.product else pay.reference}")
 
@@ -363,23 +462,37 @@ def simulate_demo_callback(pay, success=True):
 
 
 def verify_pending(pay):
-    """Used by reconciliation: re-query Daraja for payments stuck in processing."""
-    if pay.is_demo or not pay.checkout_request_id:
+    """Reconciliation: ask Daraja (in the payment's own environment) about a payment still awaiting confirmation.
+
+    If Safaricom's confirmation never reached us but Safaricom's record says it was paid, the payment completes
+    ("missing callback"); the receipt number is added when it arrives or from the M-Pesa statement."""
+    if pay.is_demo or pay.environment == "demo" or not pay.checkout_request_id or pay.status not in ("processing", "pending"):
         return pay.status
     try:
-        q = DarajaClient.from_settings().stk_query(pay.checkout_request_id)
-    except IntegrationError:
+        q = DarajaClient.for_payment(pay).stk_query(pay.checkout_request_id)
+    except IntegrationError as exc:
+        # e.g. "The transaction is being processed" — still waiting; try again on the next run.
+        pay.result_description = str(exc)[:255]
+        pay.save(update_fields=["result_description", "updated_at"])
         return pay.status
     code = str(q.get("ResultCode", ""))
-    if code == "0" and pay.mpesa_receipt:
+    if code == "0":
         with transaction.atomic():
-            pay.status, pay.verified_at, pay.verification_method = "completed", timezone.now(), "stk_query"
-            pay.save()
-            transaction.on_commit(lambda: fulfil_payment(pay.pk))
-    elif code and code != "0":
-        pay.status = {"1032": "cancelled", "1037": "timeout"}.get(code, "failed")
+            locked = Payment.objects.select_for_update().get(pk=pay.pk)
+            if locked.status in ("processing", "pending"):
+                locked.status, locked.verified_at = "completed", timezone.now()
+                locked.verification_method = "stk_query" if locked.mpesa_receipt else "stk_query_missing_callback"
+                locked.result_description = str(q.get("ResultDesc", ""))[:255]
+                locked.save()
+                audit("payment.verified", category="payment", target=locked,
+                      metadata={"method": locked.verification_method})
+                transaction.on_commit(lambda: fulfil_payment(locked.pk))
+            pay.refresh_from_db()
+    elif code:
+        pay.status = {"1032": "cancelled", "1037": "timeout", "2001": "failed"}.get(code, "failed")
         pay.result_description = str(q.get("ResultDesc", ""))[:255]
         pay.save()
+        _notify_failure(pay)
     return pay.status
 
 

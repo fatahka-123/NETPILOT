@@ -1,142 +1,262 @@
 "use client";
-import { CheckCircle2, KeyRound, Link2, PlugZap, Smartphone } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Activity, CheckCircle2, FlaskConical, KeyRound, Link2, PlugZap, Power, RefreshCw, Send, Smartphone } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import clsx from "clsx";
 import { Alert, Badge, Button, Card, ErrorState, Field, Input, Loading, Select, useToast } from "@/components/ui";
 import { ApiError, api, post } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { dt } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 
-const SECRET_LABELS: Record<string, { label: string; hint: string }> = {
-  consumer_key: { label: "Consumer key", hint: "From your app on developer.safaricom.co.ke" },
-  consumer_secret: { label: "Consumer secret", hint: "From the same Daraja app" },
-  passkey: { label: "Lipa na M-Pesa passkey", hint: "Safaricom emails this when your Paybill goes live on Daraja" },
-  security_credential: { label: "Security credential (optional)", hint: "Only needed for M-Pesa reversals/refunds" },
-};
-const MODE_HELP: Record<string, string> = {
-  demo: "Practice mode. No real money moves; payments are simulated.",
-  sandbox: "Safaricom's test system with test credentials. No real money moves.",
-  live: "Real payments to your Paybill.",
-};
+const SECRETS: [string, string, string][] = [
+  ["consumer_key", "Consumer key", "From your app on developer.safaricom.co.ke"],
+  ["consumer_secret", "Consumer secret", "From the same Daraja app"],
+  ["passkey", "Lipa na M-Pesa passkey", "Sandbox: filled in for you. Live: Safaricom emails it after Go Live"],
+  ["security_credential", "Security credential (optional)", "Only for M-Pesa reversals/refunds"],
+];
+const ENV_LABEL: Record<string, string> = { sandbox: "Sandbox (test)", live: "Live (real money)" };
+const blankEnv = () => ({ shortcode: "", store_number: "", transaction_type: "CustomerPayBillOnline", initiator_name: "",
+  consumer_key: "", consumer_secret: "", passkey: "", security_credential: "" });
 
-/** NetPilot Pay & Finance → M-Pesa settings. One place to set the Paybill; every account uses it straight away. */
+/** NetPilot Pay & Finance → M-Pesa settings. Separate sandbox and live credentials; one active environment. */
 export default function MpesaSettings() {
   const toast = useToast();
   const { can } = useAuth();
   const editable = can("payments.manage");
   const { data, error, reload } = useApi<any>("/payments/mpesa-settings/");
   const [form, setForm] = useState<any>(null);
+  const [tab, setTab] = useState<"sandbox" | "live">("sandbox");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState("");
 
   useEffect(() => {
-    if (data) setForm({ mode: data.mode, paybill_number: data.paybill_number, transaction_type: data.transaction_type,
-      account_name: data.account_name, callback_base_url: data.callback_base_url, initiator_name: data.initiator_name,
-      consumer_key: "", consumer_secret: "", passkey: "", security_credential: "" });
+    if (!data) return;
+    const envs: any = {};
+    for (const e of ["sandbox", "live"]) {
+      const d = data.environments[e];
+      envs[e] = { ...blankEnv(), shortcode: d.shortcode, store_number: d.store_number, transaction_type: d.transaction_type, initiator_name: d.initiator_name };
+    }
+    setForm({ mode: data.mode, account_name: data.account_name, account_reference: data.account_reference,
+      transaction_description: data.transaction_description, timeout_minutes: data.timeout_minutes,
+      callback_base_url: data.callback_base_url, environments: envs });
+    if (data.mode === "live") setTab("live");
   }, [data]);
 
   if (error) return <ErrorState error={error} retry={reload} />;
   if (!data || !form) return <Loading />;
   const set = (k: string, v: any) => setForm((f: any) => ({ ...f, [k]: v }));
-  const isTill = form.transaction_type === "CustomerBuyGoodsOnline";
+  const setEnv = (e: string, k: string, v: any) => setForm((f: any) => ({ ...f, environments: { ...f.environments, [e]: { ...f.environments[e], [k]: v } } }));
+  const env = form.environments[tab];
+  const info = data.environments[tab];
+  const isTill = env.transaction_type === "CustomerBuyGoodsOnline";
+  const err = (k: string) => errors[`${tab}.${k}`] || errors[k];
 
-  const save = async (e: React.FormEvent) => {
-    e.preventDefault(); setBusy("save"); setErrors({});
+  const save = async (e?: React.FormEvent) => {
+    e?.preventDefault(); setBusy("save"); setErrors({});
     try {
-      await api("/payments/mpesa-settings/", { method: "PUT", json: form });
-      toast("M-Pesa settings saved. Every account now uses them.");
+      const r = await api<any>("/payments/mpesa-settings/", { method: "PUT", json: form });
+      toast(r.persisted?.available && !r.persisted.ok ? "Saved and in use now, but copying to the server settings failed — they may not survive a restart."
+        : `Saved. Every account now uses ${r.mode === "disabled" ? "no M-Pesa" : r.mode}.`);
       reload();
     } catch (x: any) {
       if (x instanceof ApiError && x.data && typeof x.data === "object") {
         const fe: Record<string, string> = {};
         for (const [k, v] of Object.entries(x.data)) fe[k] = Array.isArray(v) ? String(v[0]) : String(v);
         setErrors(fe);
+        const envErr = Object.keys(fe).find((k) => k.startsWith("live.") || k.startsWith("sandbox."));
+        if (envErr) setTab(envErr.split(".")[0] as any);
       }
       toast(x.message, "error");
     }
     setBusy("");
   };
-  const action = async (a: string) => {
+  const action = async (a: string, body: any = {}) => {
     setBusy(a);
-    try { const r = await post(`/payments/mpesa-settings/${a}/`); toast(r.message); reload(); }
+    try { const r = await post(`/payments/mpesa-settings/${a}/`, body); toast(r.message); reload(); }
     catch (x: any) { toast(x.data?.message || x.message, "error"); reload(); }
     setBusy("");
   };
+  const cb = data.callback_status;
 
   return (
+    <div className="space-y-6">
     <form onSubmit={save} className="space-y-6">
-      {data.storage_resets_on_restart && (
-        <Alert tone="warning">This server is on Render's free plan, which erases saved data whenever it restarts or sleeps — including these settings. Connect a permanent database before going live, or ask your developer to also store them as server environment values.</Alert>
+      {data.storage_resets_on_restart && !data.kept_after_restart && (
+        <Alert tone="warning"><b>These settings won't survive a restart yet.</b> This server is on Render's free plan, which erases its database when it restarts or sleeps. Fix: in Render open Account settings → API keys, create a key, and add it to the NetPilot service's Environment as <code>RENDER_API_KEY</code>. NetPilot then also keeps everything you save here in the server's settings.</Alert>
       )}
-      <div className="grid gap-4 md:grid-cols-3">
-        <StatusTile icon={Smartphone} label={isTill ? "Till number" : "Paybill number"} value={data.paybill_number || "Not set"} />
-        <StatusTile icon={PlugZap} label="Mode" value={<Badge tone={data.mode === "live" ? "green" : data.mode === "sandbox" ? "blue" : "amber"}>{data.mode}</Badge>}
-          hint={data.status === "error" ? <span className="text-red-600">{data.last_error}</span> : data.last_success_at ? `Last checked ${dt(data.last_success_at)}` : undefined} />
-        <StatusTile icon={Link2} label="Paybill confirmations" value={data.c2b_registered_at ? <span className="flex items-center gap-1 text-emerald-600"><CheckCircle2 className="h-4 w-4" />Registered</span> : "Not registered yet"}
-          hint={data.c2b_registered_at ? dt(data.c2b_registered_at) : "Register after saving live keys"} />
+      {data.storage_resets_on_restart && data.kept_after_restart && <Alert tone="success">Saved settings are also kept in the server's settings, so they come back after a restart.</Alert>}
+
+      <div className="grid gap-4 md:grid-cols-4">
+        <Tile icon={PlugZap} label="Active environment" value={<Badge tone={({ live: "green", sandbox: "blue", demo: "amber", disabled: "red" } as any)[data.mode]}>{data.mode === "disabled" ? "Off" : data.mode}</Badge>}
+          hint={data.status === "error" ? <span className="text-red-600">{data.last_error}</span> : data.last_success_at ? `Last check OK ${dt(data.last_success_at)}` : "Not checked yet"} />
+        <Tile icon={Smartphone} label={data.mode === "live" ? "Live Paybill/Till" : "Paybill in use"} value={data.paybill_number || "—"} />
+        <Tile icon={Activity} label="Confirmations from Safaricom (24h)" value={cb.last_24h}
+          hint={cb.last_received_at ? `Last ${dt(cb.last_received_at)}${cb.rejected_24h ? ` · ${cb.rejected_24h} rejected` : ""}` : "None received yet"} />
+        <Tile icon={Link2} label="Paybill confirmations" value={info.c2b_registered_at ? <span className="flex items-center gap-1 text-emerald-600"><CheckCircle2 className="h-4 w-4" />Registered</span> : "Not registered"}
+          hint={info.c2b_registered_at ? `${tab} · ${dt(info.c2b_registered_at)}` : `for ${tab}`} />
       </div>
 
-      <Card title="Paybill" subtitle="Customers pay here. Changing it updates every customer's payment instructions immediately.">
+      <Card title="Which M-Pesa to use" subtitle="Changing this switches every customer's payments at once. Sandbox and live keep separate keys, so they can never be mixed.">
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Mode" hint={MODE_HELP[form.mode]} error={errors.mode}>
-            <Select disabled={!editable} value={form.mode} onChange={(e) => set("mode", e.target.value)} options={[{ value: "demo", label: "Demo (simulated)" }, { value: "sandbox", label: "Sandbox (Safaricom test)" }, { value: "live", label: "Live (real money)" }]} />
+          <Field label="Active environment" error={errors.mode}>
+            <Select disabled={!editable} value={form.mode} onChange={(e) => set("mode", e.target.value)} options={data.modes} />
           </Field>
-          <Field label="Payment type" error={errors.transaction_type} hint={isTill ? "A Till can't take account numbers, so payments can't renew service automatically. Use a Paybill for that." : "Customers enter their NetPilot account number, and service renews automatically."}>
-            <Select disabled={!editable} value={form.transaction_type} onChange={(e) => set("transaction_type", e.target.value)} options={data.transaction_types} />
-          </Field>
-          <Field label={isTill ? "Till number" : "Paybill (business) number"} error={errors.paybill_number} hint="5–7 digits, as registered with Safaricom">
-            <Input disabled={!editable} inputMode="numeric" value={form.paybill_number} onChange={(e) => set("paybill_number", e.target.value)} placeholder="e.g. 4123456" />
-          </Field>
-          <Field label="Name customers see" error={errors.account_name} hint="Shown next to the number, e.g. NETPILOT LTD">
+          <Field label="Name customers see" hint="Shown with the Paybill number, e.g. NETPILOT LTD" error={errors.account_name}>
             <Input disabled={!editable} value={form.account_name} onChange={(e) => set("account_name", e.target.value)} placeholder="NetPilot" />
           </Field>
+          <Field label="Account reference on the prompt" error={errors.account_reference} hint="What the customer sees on the M-Pesa prompt and statement">
+            <Select disabled={!editable} value={form.account_reference} onChange={(e) => set("account_reference", e.target.value)}
+              options={[{ value: "account_number", label: "Customer's account number (recommended)" }, { value: "payment_reference", label: "NetPilot payment reference" }]} />
+          </Field>
+          <Field label="Transaction description" hint="Up to 13 characters" error={errors.transaction_description}>
+            <Input disabled={!editable} maxLength={13} value={form.transaction_description} onChange={(e) => set("transaction_description", e.target.value)} />
+          </Field>
+          <Field label="Payment timeout (minutes)" hint="After this, unanswered prompts are checked with Safaricom" error={errors.timeout_minutes}>
+            <Input disabled={!editable} type="number" min={1} max={30} value={form.timeout_minutes} onChange={(e) => set("timeout_minutes", e.target.value)} />
+          </Field>
+          <Field label="Currency"><Input disabled value="KES (Kenyan shilling)" /></Field>
         </div>
       </Card>
 
-      <Card title={<span className="flex items-center gap-2"><KeyRound className="h-5 w-5" />Daraja API keys</span>} subtitle="Needed for sandbox and live. Stored encrypted; leave a box empty to keep the saved value.">
+      <Card title={<span className="flex items-center gap-2"><KeyRound className="h-5 w-5" />Daraja credentials</span>}
+        subtitle="Stored encrypted on the server and never shown again. Leave a box empty to keep what's saved; type a new value to rotate it.">
+        <div className="mb-4 flex flex-wrap gap-2">
+          {(["sandbox", "live"] as const).map((e) => (
+            <button key={e} type="button" onClick={() => setTab(e)} aria-pressed={tab === e} className={clsx("rounded-xl border px-4 py-2 text-sm font-semibold",
+              tab === e ? "border-electric-500 bg-electric-50 text-electric-700 dark:bg-electric-500/10 dark:text-electric-300" : "border-slate-200 dark:border-white/10")}>
+              {ENV_LABEL[e]} {data.environments[e].missing.length === 0 ? "✓" : ""}
+            </button>
+          ))}
+        </div>
+        {tab === "sandbox" && info.using_public_sandbox_values && <Alert tone="info" className="mb-4">Using Safaricom's public sandbox test Paybill 174379 and its passkey. You only need the consumer key and secret from your own Daraja sandbox app.</Alert>}
         <div className="grid gap-4 sm:grid-cols-2">
-          {Object.entries(SECRET_LABELS).map(([k, m]) => (
-            <Field key={k} label={m.label} error={errors[k]} hint={data.secrets[k].set ? `Saved (${data.secrets[k].hint}). Type a new value to replace it.` : m.hint}>
-              <Input disabled={!editable} type="password" autoComplete="off" value={form[k]} onChange={(e) => set(k, e.target.value)} placeholder={data.secrets[k].set ? "•••••••• (saved)" : ""} />
+          <Field label="Payment type" error={err("transaction_type")} hint={isTill ? "A Till can't take account numbers, so Paybill payments can't renew service automatically." : "Customers can also pay by Paybill with their account number."}>
+            <Select disabled={!editable} value={env.transaction_type} onChange={(e) => setEnv(tab, "transaction_type", e.target.value)} options={data.transaction_types} />
+          </Field>
+          <Field label={isTill ? "Till number" : "Business shortcode (Paybill)"} error={err("shortcode")} hint={tab === "sandbox" ? "Sandbox test Paybill: 174379" : "Your live Paybill/Till from Safaricom"}>
+            <Input disabled={!editable} inputMode="numeric" value={env.shortcode} onChange={(e) => setEnv(tab, "shortcode", e.target.value)} />
+          </Field>
+          {isTill && <Field label="Store (head office) number" error={err("store_number")} hint="STK prompts for a Till are sent under this number">
+            <Input disabled={!editable} inputMode="numeric" value={env.store_number} onChange={(e) => setEnv(tab, "store_number", e.target.value)} />
+          </Field>}
+          {SECRETS.map(([k, label, hint]) => (
+            <Field key={k} label={label} error={err(k)} hint={info.secrets[k].set ? `${info.secrets[k].source === "server" ? "From server settings" : "Saved"} (${info.secrets[k].hint}). Type a new value to replace it.` : hint}>
+              <Input disabled={!editable} type="password" autoComplete="off" value={env[k]} onChange={(e) => setEnv(tab, k, e.target.value)} placeholder={info.secrets[k].set ? "•••••••• (saved)" : ""} />
             </Field>
           ))}
-          <Field label="Initiator name (optional)" error={errors.initiator_name} hint="Only needed for reversals/refunds">
-            <Input disabled={!editable} value={form.initiator_name} onChange={(e) => set("initiator_name", e.target.value)} />
-          </Field>
-          <Field label="Your website address" error={errors.callback_base_url} hint="Safaricom sends payment confirmations here. Use your own domain once you have it.">
-            <Input disabled={!editable} value={form.callback_base_url} onChange={(e) => set("callback_base_url", e.target.value)} placeholder="https://netpilot.co.ke" />
+          <Field label="Initiator name (optional)" error={err("initiator_name")} hint="Only for reversals/refunds">
+            <Input disabled={!editable} value={env.initiator_name} onChange={(e) => setEnv(tab, "initiator_name", e.target.value)} />
           </Field>
         </div>
-        {data.mode !== "demo" && data.missing_for_live.length > 0 && <Alert tone="warning" className="mt-4">Still needed: {data.missing_for_live.map((m: string) => m.replace(/_/g, " ")).join(", ")}.</Alert>}
+        {info.missing.length > 0 && <Alert tone="warning" className="mt-4">{ENV_LABEL[tab]} still needs: {info.missing.join(", ")}.</Alert>}
+        {editable && <div className="mt-4 flex flex-wrap gap-2">
+          <Button type="button" variant="outline" loading={busy === "test"} onClick={() => action("test", { environment: tab })}><PlugZap className="h-4 w-4" />Test {tab} connection</Button>
+          <Button type="button" variant="outline" loading={busy === "register-urls"} disabled={isTill} onClick={() => action("register-urls", { environment: tab })}><Link2 className="h-4 w-4" />Register Paybill confirmations ({tab})</Button>
+          {tab === "sandbox" && <Button type="button" variant="ghost" loading={busy === "sandbox-defaults"} onClick={() => action("sandbox-defaults")}><FlaskConical className="h-4 w-4" />Fill Safaricom sandbox test values</Button>}
+        </div>}
+      </Card>
+
+      <Card title="Where Safaricom sends confirmations" subtitle="Public https addresses with a secret code in them (hidden here). They use your website address below.">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Your website address" error={errors.callback_base_url} hint="Use your own domain once you have one, e.g. https://netpilot.co.ke">
+            <Input disabled={!editable} value={form.callback_base_url} onChange={(e) => set("callback_base_url", e.target.value)} />
+          </Field>
+          <div className="space-y-1 break-all text-xs text-slate-500">
+            <p>STK callback: <span className="font-mono">{data.callback_urls.stk}</span></p>
+            <p>Paybill confirmation: <span className="font-mono">{data.callback_urls["c2b-confirmation"]}</span></p>
+            <p>Paybill validation: <span className="font-mono">{data.callback_urls["c2b-validation"]}</span></p>
+          </div>
+        </div>
       </Card>
 
       {editable ? (
         <div className="flex flex-wrap gap-2">
           <Button type="submit" loading={busy === "save"}>Save settings</Button>
-          <Button type="button" variant="outline" loading={busy === "test"} onClick={() => action("test")}>Test connection</Button>
-          <Button type="button" variant="outline" loading={busy === "register-urls"} onClick={() => action("register-urls")} disabled={isTill}>Register Paybill confirmations</Button>
+          <Button type="button" variant="outline" loading={busy === "rotate-callback-token"} onClick={() => confirm("Create a new secret confirmation address? Re-register Paybill confirmations afterwards.") && action("rotate-callback-token")}><RefreshCw className="h-4 w-4" />Rotate confirmation address</Button>
+          {data.mode !== "disabled" && <Button type="button" variant="ghost" loading={busy === "disable"} onClick={() => confirm("Switch off M-Pesa payments for every customer?") && action("disable")}><Power className="h-4 w-4" />Switch off M-Pesa</Button>}
         </div>
       ) : <Alert tone="info">You can view these settings. Only finance managers and the owner can change them.</Alert>}
+    </form>
+
+      {editable && <StkTest mode={data.mode} testPhone={data.sandbox_test_phone} />}
 
       <Card title="Going live — checklist">
         <ol className="list-decimal space-y-1 pl-5 text-sm text-slate-600 dark:text-slate-300">
-          <li>Create an app on developer.safaricom.co.ke and request "Go Live" for your Paybill.</li>
-          <li>Enter the Paybill number, consumer key, consumer secret and passkey above, choose <b>Live</b>, and save.</li>
-          <li>Click <b>Test connection</b>. It should say your keys work.</li>
-          <li>Click <b>Register Paybill confirmations</b>, so payments with account numbers reach NetPilot and renew service.</li>
-          <li>Make a small real payment to your own account number and check it under Payments.</li>
+          <li><b>Sandbox first:</b> on developer.safaricom.co.ke create an app with "Lipa na M-Pesa Sandbox" and copy its consumer key and secret into the <b>Sandbox</b> tab. Click <b>Fill Safaricom sandbox test values</b>, choose <b>Sandbox</b> above, save, click <b>Test sandbox connection</b>, then <b>Send test STK push</b> to your phone.</li>
+          <li>Request <b>Go Live</b> on the Daraja portal. Safaricom gives you live keys and a live passkey for your own Paybill.</li>
+          <li>Enter them in the <b>Live</b> tab, click <b>Test live connection</b>, then <b>Register Paybill confirmations (live)</b>.</li>
+          <li>Choose <b>Live</b> above and save. Pay KES 1 to yourself with <b>Send test STK push</b> and check it appears under M-Pesa payments.</li>
         </ol>
+        <p className="mt-2 text-xs text-slate-500">Full guide: docs/MPESA_GUIDE.md in the NetPilot repository.</p>
       </Card>
-    </form>
+    </div>
   );
 }
 
-function StatusTile({ icon: Icon, label, value, hint }: { icon: any; label: string; value: React.ReactNode; hint?: React.ReactNode }) {
+function Tile({ icon: Icon, label, value, hint }: { icon: any; label: string; value: React.ReactNode; hint?: React.ReactNode }) {
   return (
     <div className="card p-4">
       <p className="flex items-center gap-2 text-xs text-slate-500"><Icon className="h-4 w-4" />{label}</p>
       <div className="mt-1 font-mono text-lg font-bold">{value}</div>
       {hint && <p className="mt-0.5 text-xs text-slate-500">{hint}</p>}
     </div>
+  );
+}
+
+/** Send a real (or simulated) STK prompt with the saved settings and follow it until M-Pesa answers. */
+function StkTest({ mode, testPhone }: { mode: string; testPhone: string }) {
+  const toast = useToast();
+  const [phone, setPhone] = useState("");
+  const [amount, setAmount] = useState("1");
+  const [pay, setPay] = useState<any>(null);
+  const [busy, setBusy] = useState(false);
+  const timer = useRef<any>(null);
+  useEffect(() => () => clearInterval(timer.current), []);
+  const follow = (id: number) => {
+    clearInterval(timer.current);
+    let n = 0;
+    timer.current = setInterval(async () => {
+      n += 1;
+      try {
+        const s = await api<any>(`/payments/payments/${id}/status/`);
+        setPay((p: any) => ({ ...p, ...s }));
+        if (!["processing", "pending"].includes(s.status) || n > 40) clearInterval(timer.current);
+      } catch { clearInterval(timer.current); }
+    }, 3000);
+  };
+  const send = async (e: React.FormEvent) => {
+    e.preventDefault(); setBusy(true); setPay(null);
+    try { const r = await post("/payments/mpesa-settings/stk-test/", { phone, amount }); setPay(r.payment); toast(r.message); follow(r.payment.id); }
+    catch (x: any) { toast(x.data?.message || x.message, "error"); }
+    setBusy(false);
+  };
+  if (mode === "disabled") return null;
+  const tone = pay?.status === "completed" ? "success" : ["failed", "cancelled", "timeout", "review"].includes(pay?.status) ? "error" : "info";
+  return (
+    <Card title={<span className="flex items-center gap-2"><Send className="h-5 w-5" />Send test STK push</span>}
+      subtitle={mode === "demo" ? "Demo mode: a simulated prompt so you can see the whole flow." : `Uses the ${mode} settings. A real M-Pesa prompt appears on the phone${mode === "live" ? " and real money moves" : " (sandbox: no real money)"}.`}>
+      <form onSubmit={send} className="grid gap-4 sm:grid-cols-[1fr_140px_auto]">
+        <Field label="Phone number" hint={mode === "sandbox" ? `Your Safaricom number, or the sandbox test number ${testPhone}` : "Safaricom number that will get the prompt"}>
+          <Input type="tel" required value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="0712 345 678" />
+        </Field>
+        <Field label="Amount (KES)"><Input type="number" min={1} max={1000} required value={amount} onChange={(e) => setAmount(e.target.value)} /></Field>
+        <Button type="submit" loading={busy} className="self-end">Send prompt</Button>
+      </form>
+      {pay && (
+        <Alert tone={tone as any} className="mt-4">
+          <b>{pay.status === "processing" ? "Waiting for the PIN…" : pay.status_label || pay.status}</b>
+          {pay.receipt || pay.mpesa_receipt ? <> · M-Pesa receipt <span className="font-mono">{pay.receipt || pay.mpesa_receipt}</span></> : null}
+          <span className="block text-xs">Reference {pay.reference}{pay.result || pay.result_description ? ` · ${pay.result || pay.result_description}` : ""}</span>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {(pay.demo || pay.is_demo) && pay.status === "processing" && (
+              <Button size="sm" variant="outline" onClick={async () => { await post(`/payments/payments/${pay.id}/simulate/`, { success: true }); follow(pay.id); }}>Simulate entering the PIN</Button>
+            )}
+            {!(pay.demo || pay.is_demo) && ["processing", "pending", "timeout"].includes(pay.status) && (
+              <Button size="sm" variant="outline" onClick={async () => { try { const r = await post(`/payments/payments/${pay.id}/verify/`); toast(`Safaricom says: ${r.status}`); follow(pay.id); } catch (x: any) { toast(x.message, "error"); } }}>Check with Safaricom</Button>
+            )}
+          </div>
+        </Alert>
+      )}
+    </Card>
   );
 }
