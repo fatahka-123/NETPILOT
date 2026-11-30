@@ -1,6 +1,11 @@
 # Render Blueprint: Dashboard → New → Blueprint → pick this repository.
-# Free plan: the service sleeps after ~15 min idle (first request then takes ~1 min) and the free database expires
-# after 30 days. Background schedules (Celery beat) and Redis are not included on this plan — see docs/DEPLOYMENT.md.
+# Free plan: the service sleeps after ~15 min idle (first request then takes ~1 min). Background schedules
+# (Celery beat) and Redis are not included on this plan — see docs/DEPLOYMENT.md.
+#
+# DATABASE: this demo uses SQLite inside the container because Render allows only one free PostgreSQL per workspace.
+# Data RESETS on every restart/redeploy/sleep (demo accounts are re-created automatically). For persistent data, add a
+# PostgreSQL database (Render → New → Postgres, e.g. Basic-256MB) and set DATABASE_URL on the service to its
+# Internal Database URL — or uncomment the `databases:` block and the DATABASE_URL entry below.
 services:
   - type: web
     name: netpilot
@@ -17,10 +22,10 @@ services:
         generateValue: true
       - key: NETPILOT_FIELD_ENCRYPTION_KEY
         generateValue: true
-      - key: DATABASE_URL
-        fromDatabase:
-          name: netpilot-db
-          property: connectionString
+      # - key: DATABASE_URL
+      #   fromDatabase:
+      #     name: netpilot-db
+      #     property: connectionString
       - key: SEED_DEMO
         value: "true"
       - key: NETPILOT_DEMO_PASSWORD
@@ -36,8 +41,8 @@ services:
       - key: AI_MODE
         value: demo
 
-databases:
-  - name: netpilot-db
-    plan: free
-    databaseName: netpilot
-    user: netpilot
+# databases:
+#   - name: netpilot-db
+#     plan: basic-256mb
+#     databaseName: netpilot
+#     user: netpilot

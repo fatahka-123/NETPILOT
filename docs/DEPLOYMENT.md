@@ -3,7 +3,9 @@
 ## Option A — Render (quickest demo/staging)
 
 `render.yaml` is a Render Blueprint: one Docker web service (`deploy/render/Dockerfile` — Caddy + Django/uvicorn + Next.js
-in one container) and a PostgreSQL database.
+in one container). As shipped it uses SQLite inside the container (Render allows one free PostgreSQL per workspace), so
+**data resets on every restart, redeploy or sleep** and demo data is re-seeded. For persistent data create a PostgreSQL
+database and set `DATABASE_URL` (see the comments in `render.yaml`).
 
 1. Render Dashboard → **New → Blueprint** → connect this GitHub repository → Render reads `render.yaml`.
 2. When asked, enter `NETPILOT_DEMO_PASSWORD` (the password for the demo accounts). Secret key and encryption key are generated.
@@ -11,8 +13,7 @@ in one container) and a PostgreSQL database.
 
 On first start the container runs migrations, seeds roles/config and (with `SEED_DEMO=true`) the labelled demo data once.
 
-Free-plan limits: the service sleeps after ~15 min without traffic (next visit takes ~1 min to wake), the free database
-expires after 30 days, uploaded files are lost on redeploy (no persistent disk), and there is no Redis, so background
+Free-plan limits: the service sleeps after ~15 min without traffic (next visit takes ~1 min to wake), uploaded files are lost on redeploy (no persistent disk), and there is no Redis, so background
 schedules (expiry/renewal reminders, router polling) don't run — tasks triggered by user actions run inline. For a real pilot
 use a paid instance + Render Key Value (set `REDIS_URL`) + a background worker running Celery, or Option B.
 
