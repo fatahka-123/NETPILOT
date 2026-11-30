@@ -63711,6 +63711,11 @@ components:
           $ref: '#/components/schemas/BillingTypeEnum'
         billing_period:
           $ref: '#/components/schemas/BillingPeriodEnum'
+        duration_minutes:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+          description: Service time granted per purchase; 0 = derive from period
         price:
           type: string
           format: decimal
@@ -66245,6 +66250,11 @@ components:
           $ref: '#/components/schemas/BillingTypeEnum'
         billing_period:
           $ref: '#/components/schemas/BillingPeriodEnum'
+        duration_minutes:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+          description: Service time granted per purchase; 0 = derive from period
         price:
           type: string
           format: decimal
@@ -66342,6 +66352,11 @@ components:
           $ref: '#/components/schemas/BillingTypeEnum'
         billing_period:
           $ref: '#/components/schemas/BillingPeriodEnum'
+        duration_minutes:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+          description: Service time granted per purchase; 0 = derive from period
         price:
           type: string
           format: decimal

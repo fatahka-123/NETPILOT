@@ -251,3 +251,24 @@ def test_vendor_sees_own_draft_listings_only_with_mine(seeded, as_user):
     mine = v.get("/api/v1/market/listings/?mine=1").json()["results"]
     public = APIClient().get("/api/v1/market/listings/").json()["results"]
     assert len(mine) >= 1 and all(l["status"] == "approved" for l in public)
+
+
+def test_portal_otp_shows_code_only_in_demo_mode(seeded, settings):
+    from apps.accounts.services import verify_otp
+
+    c = APIClient()
+    r = c.post("/api/v1/hotspot/portal/otp/", {"phone": "0711000999", "accept_terms": True}, format="json").json()
+    assert r["demo_code"] and verify_otp("254711000999", "hotspot_login", r["demo_code"])
+    settings.SMS = {**settings.SMS, "MODE": "sandbox"}
+    from apps.core import integrations
+    orig = integrations.integration_mode
+    try:
+        integrations.integration_mode = lambda kind: "sandbox" if kind == "sms" else orig(kind)
+        import apps.notifications.providers as prov
+        prov_orig = prov.send_sms
+        prov.send_sms = lambda to, text: {"status": "sent"}
+        r2 = c.post("/api/v1/hotspot/portal/otp/", {"phone": "0711000998", "accept_terms": True}, format="json").json()
+        assert "demo_code" not in r2
+    finally:
+        integrations.integration_mode = orig
+        prov.send_sms = prov_orig

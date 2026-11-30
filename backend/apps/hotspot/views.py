@@ -183,6 +183,11 @@ class PortalOTPView(views.APIView):
 
         code = issue_otp(phone, "hotspot_login", ttl_minutes=5)
         send_sms(phone, f"Your NetPilot Wi-Fi code is {code}")
+        from apps.core.integrations import integration_mode
+
+        if integration_mode("sms") == "demo":
+            # Demo mode sends no real SMS, so show the code on screen (clearly labelled) — never in sandbox/live.
+            return response.Response({"detail": "Demo mode: no SMS was sent.", "demo_code": code})
         return response.Response({"detail": "Code sent."})
 
 

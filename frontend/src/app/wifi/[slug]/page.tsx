@@ -13,6 +13,15 @@ import { get, post } from "@/lib/api";
 import { kes, validKePhone } from "@/lib/format";
 import { usePoll } from "@/lib/hooks";
 
+/** "30 min", "1 hour", "24 hours", "7 days" — from the package's purchased time. */
+function duration(p: any) {
+  const m = +p.duration_minutes || ({ hour: 60, day: 1440, week: 10080, month: 43200 } as Record<string, number>)[p.billing_period] || 0;
+  if (!m) return p.billing_period;
+  if (m < 60) return `${m} min`;
+  if (m < 1440 || m % 1440) return `${m / 60} hour${m === 60 ? "" : "s"}`;
+  return `${m / 1440} day${m === 1440 ? "" : "s"}`;
+}
+
 type Creds = { username: string; password: string; expires_at?: string; login_url?: string };
 
 function RouterLogin({ creds, loginUrl }: { creds: Creds; loginUrl?: string }) {
@@ -50,6 +59,7 @@ function Portal() {
   const [creds, setCreds] = useState<Creds | null>(null);
   const [busy, setBusy] = useState(false);
   const [intent, setIntent] = useState<"free" | "buy">("buy");
+  const [demoCode, setDemoCode] = useState("");
 
   useEffect(() => { get(`/hotspot/portal/${slug}/`).then(setLoc).catch((e) => setErr(e.message)); }, [slug]);
 
@@ -76,7 +86,7 @@ function Portal() {
           {loc.portal_logo ? <img src={loc.portal_logo} alt="" className="mx-auto h-14" /> : <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl text-white" style={{ background: color }}><Wifi className="h-7 w-7" /></div>}
           <h1 className="mt-3 text-2xl font-bold">{loc.portal_title || `${loc.name} Wi-Fi`}</h1>
           <p className="text-sm text-slate-500">{loc.portal_welcome || "Fast Wi-Fi powered by NetPilot"}</p>
-          {loc.status !== "active" && <Alert tone="warning" className="mt-3">This hotspot is currently {loc.status}. Service may be unavailable.</Alert>}
+          {["offline", "maintenance"].includes(loc.status) && <Alert tone="warning" className="mt-3">This hotspot is currently {loc.status === "offline" ? "offline" : "under maintenance"}. Service may be unavailable.</Alert>}
         </div>
         <div className="card p-6">
           {err && <Alert tone="error" className="mb-4">{err}</Alert>}
@@ -85,7 +95,7 @@ function Portal() {
             <h2 className="font-semibold">Choose a package</h2>
             {loc.packages.map((p: any) => (
               <button key={p.id} onClick={() => { setPkg(p); setIntent("buy"); setStep(guest ? "pay" : "phone"); }} className="flex w-full items-center justify-between rounded-xl border border-slate-200 p-4 text-left hover:border-electric-500 dark:border-white/10">
-                <span><span className="block font-semibold">{p.name}</span><span className="flex items-center gap-1 text-xs text-slate-500"><Clock className="h-3 w-3" />{p.internet ? `${p.internet.download_mbps} Mbps · ` : ""}{p.billing_period}{p.description ? ` · ${p.description}` : ""}</span></span>
+                <span><span className="block font-semibold">{p.name}</span><span className="flex items-center gap-1 text-xs text-slate-500"><Clock className="h-3 w-3" />{duration(p)}{p.internet ? ` · up to ${+p.internet.download_mbps} Mbps` : ""}</span></span>
                 <span className="text-lg font-bold" style={{ color }}>{kes(p.price)}</span>
               </button>))}
             {!loc.packages.length && <p className="text-sm text-slate-500">No packages configured for this location.</p>}
@@ -93,7 +103,7 @@ function Portal() {
             <Button variant="ghost" className="w-full" onClick={() => setStep("voucher")}><KeyRound className="h-4 w-4" />I have a voucher code</Button>
           </div>}
 
-          {step === "phone" && <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (!validKePhone(phone)) return setErr("Enter a valid phone number, e.g. 0712345678."); run(async () => { await post("/hotspot/portal/otp/", { phone, accept_terms: terms }); setStep("otp"); }); }}>
+          {step === "phone" && <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (!validKePhone(phone)) return setErr("Enter a valid phone number, e.g. 0712345678."); run(async () => { const r = await post("/hotspot/portal/otp/", { phone, accept_terms: terms }); setDemoCode(r.demo_code || ""); setStep("otp"); }); }}>
             <h2 className="font-semibold">Verify your phone</h2>
             <Field label="Phone number"><Input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="0712 345 678" autoComplete="tel" required /></Field>
             <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={terms} onChange={(e) => setTerms(e.target.checked)} required /><span>I accept the <a className="link" href={loc.terms_url || "/privacy"} target="_blank">terms of use</a> and privacy notice.</span></label>
@@ -109,6 +119,7 @@ function Portal() {
             if (intent === "free") { setCreds(await post("/hotspot/portal/free/", { location: slug, guest_token: token, mac })); setStep("done"); } else setStep("pay");
           }); }}>
             <h2 className="font-semibold">{guest ? "Confirm free access" : "Enter the code we sent by SMS"}</h2>
+            {!guest && demoCode && <Alert tone="warning"><b>Demo mode</b> — no SMS was sent. Your code is <b className="font-mono">{demoCode}</b>.</Alert>}
             {!guest && <Field label="6-digit code"><Input inputMode="numeric" maxLength={6} value={code} onChange={(e) => setCode(e.target.value)} required /></Field>}
             <Button type="submit" className="w-full" loading={busy}>{intent === "free" ? "Get free access" : "Continue"}</Button>
           </form>}
