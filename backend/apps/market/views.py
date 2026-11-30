@@ -9,14 +9,38 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from apps.core.api import NetPilotViewSet
 from apps.core.audit import audit
+from apps.core.numbers import to_int
 
 from . import services
-from .models import (Advertisement, Dispute, Favorite, Inquiry, InquiryMessage, Listing, MarketCategory, Order, QuoteRequest,
-                     Review, Vendor, VendorPayout)
-from .serializers import (AdvertisementSerializer, DisputeSerializer, FavoriteSerializer, InquiryMessageSerializer,
-                          InquirySerializer, ListingSerializer, MarketCategorySerializer, OrderSerializer,
-                          PublicVendorSerializer, QuoteRequestSerializer, ReviewSerializer, VendorPayoutSerializer,
-                          VendorSerializer)
+from .models import (
+    Advertisement,
+    Dispute,
+    Favorite,
+    Inquiry,
+    InquiryMessage,
+    Listing,
+    MarketCategory,
+    Order,
+    QuoteRequest,
+    Review,
+    Vendor,
+    VendorPayout,
+)
+from .serializers import (
+    AdvertisementSerializer,
+    DisputeSerializer,
+    FavoriteSerializer,
+    InquiryMessageSerializer,
+    InquirySerializer,
+    ListingSerializer,
+    MarketCategorySerializer,
+    OrderSerializer,
+    PublicVendorSerializer,
+    QuoteRequestSerializer,
+    ReviewSerializer,
+    VendorPayoutSerializer,
+    VendorSerializer,
+)
 
 VENDOR_TERMS = ("Vendors must list only genuine goods/services they are authorised to sell, honour published prices, "
                 "deliver within stated times, accept returns for faulty or misdescribed items within 7 days, respond to "
@@ -184,7 +208,7 @@ class ListingViewSet(NetPilotViewSet):
         if request.data.get("feature_days"):
             from datetime import timedelta
 
-            l.is_featured, l.featured_until = True, timezone.now() + timedelta(days=int(request.data["feature_days"]))
+            l.is_featured, l.featured_until = True, timezone.now() + timedelta(days=max(1, to_int(request.data.get("feature_days"), 7)))
         l.save()
         audit("market.listing_moderated", target=l, metadata={"status": l.status})
         return response.Response(ListingSerializer(l).data)

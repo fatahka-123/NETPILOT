@@ -2,15 +2,21 @@ from django.utils.text import slugify
 from rest_framework import decorators, permissions, response, throttling, views
 from rest_framework.exceptions import PermissionDenied
 
-from apps.core.api import HasCode, NetPilotViewSet
+from apps.core.api import NetPilotViewSet
+from apps.core.numbers import to_int
 
 from . import predictive
 from .assistants import chat
 from .feedback import feedback_insights
 from .knowledge import index_document, search
 from .models import AIConversation, AIToolExecution, Forecast, KnowledgeDocument
-from .serializers import (AIConversationSerializer, AIToolExecutionSerializer, ChatSerializer, ForecastSerializer,
-                          KnowledgeDocumentSerializer)
+from .serializers import (
+    AIConversationSerializer,
+    AIToolExecutionSerializer,
+    ChatSerializer,
+    ForecastSerializer,
+    KnowledgeDocumentSerializer,
+)
 
 ASSISTANT_PERMS = {"customer": None, "learning": None, "career": None, "network": "ai.network", "business": "ai.business",
                    "technician": "ai.use_staff", "marketing": "notifications.manage"}
@@ -114,7 +120,7 @@ class PredictiveView(views.APIView):
         if kind in ("churn", "growth", "feedback") and not u.has_code("ai.business"):
             raise PermissionDenied()
         if kind == "bandwidth":
-            return response.Response(predictive.bandwidth_forecast(int(request.query_params.get("days", 30))))
+            return response.Response(predictive.bandwidth_forecast(to_int(request.query_params.get("days"), 30)))
         if kind == "anomalies":
             return response.Response(predictive.network_anomalies())
         if kind == "churn":

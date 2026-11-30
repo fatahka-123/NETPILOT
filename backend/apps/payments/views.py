@@ -8,15 +8,36 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from apps.core.api import HasCode, NetPilotViewSet
 from apps.core.audit import audit
 from apps.core.middleware import client_ip
+from apps.core.numbers import to_int
 from apps.core.reports import export, pdf_response
 
 from . import services
 from .analytics import cash_flow, financial_summary
-from .models import (Expense, Invoice, Payment, PaymentCallback, ReconciliationRun, Receipt, Refund, Supplier,
-                     WalletTransaction)
-from .serializers import (ExpenseSerializer, InvoiceSerializer, ManualPaymentSerializer, PayInitSerializer,
-                          PaymentCallbackSerializer, PaymentSerializer, ReconciliationRunSerializer, ReceiptSerializer,
-                          RefundSerializer, SupplierSerializer, WalletAdjustSerializer, WalletTransactionSerializer)
+from .models import (
+    Expense,
+    Invoice,
+    Payment,
+    PaymentCallback,
+    Receipt,
+    ReconciliationRun,
+    Refund,
+    Supplier,
+    WalletTransaction,
+)
+from .serializers import (
+    ExpenseSerializer,
+    InvoiceSerializer,
+    ManualPaymentSerializer,
+    PayInitSerializer,
+    PaymentCallbackSerializer,
+    PaymentSerializer,
+    ReceiptSerializer,
+    ReconciliationRunSerializer,
+    RefundSerializer,
+    SupplierSerializer,
+    WalletAdjustSerializer,
+    WalletTransactionSerializer,
+)
 from .wallet import add_credit, wallet_balance
 
 
@@ -356,7 +377,7 @@ class ReconciliationViewSet(NetPilotViewSet):
         self.require("payments.manage")
         from .reconciliation import run_reconciliation
 
-        run = run_reconciliation(request.user, request.FILES.get("statement"), days=int(request.data.get("days", 2)))
+        run = run_reconciliation(request.user, request.FILES.get("statement"), days=to_int(request.data.get("days"), 2))
         return response.Response(ReconciliationRunSerializer(run).data, status=201)
 
 
@@ -364,14 +385,14 @@ class FinanceSummaryView(views.APIView):
     permission_classes = [HasCode.of("finance.view", "payments.view", "dashboard.view")]
 
     def get(self, request):
-        return response.Response(financial_summary(int(request.query_params.get("days", 30))))
+        return response.Response(financial_summary(to_int(request.query_params.get("days"), 30)))
 
 
 class CashFlowView(views.APIView):
     permission_classes = [HasCode.of("finance.view")]
 
     def get(self, request):
-        data = cash_flow(int(request.query_params.get("months", 12)))
+        data = cash_flow(to_int(request.query_params.get("months"), 12))
         if request.query_params.get("export"):
             return export(request, "cash-flow", "Cash flow", ["Month", "Inflow", "Outflow", "Net"],
                           ((r["month"], r["inflow"], r["outflow"], r["net"]) for r in data))
@@ -384,7 +405,7 @@ class FinancialStatementView(views.APIView):
     permission_classes = [HasCode.of("finance.view")]
 
     def get(self, request):
-        s = financial_summary(int(request.query_params.get("days", 30)))
+        s = financial_summary(to_int(request.query_params.get("days"), 30))
         rows = [("Revenue", s["revenue"]), ("Refunds", -s["refunds"])]
         rows += [(f"Expense: {e['category']}", -e["total"]) for e in s["expenses_by_category"]]
         rows += [("Net operating income", s["net_operating_income"]), ("MRR", s["monthly_recurring_revenue"])]
@@ -449,7 +470,7 @@ class PaybillSimulateView(views.APIView):
             raise PermissionDenied("Paybill simulation is only available in demo mode.")
         c = _customer_from(request, request.data.get("account_number"))
         try:
-            amount = Decimal(str(request.data.get("amount", ""))).quantize(Decimal("1"))
+            amount = Decimal(str(request.data.get("amount", ""))).quantize(Decimal(1))
         except (InvalidOperation, ValueError):
             raise ValidationError({"amount": "Enter an amount in KES."})
         if amount < 1 or amount > 150000:

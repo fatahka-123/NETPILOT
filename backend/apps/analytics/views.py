@@ -1,6 +1,7 @@
 from rest_framework import response, views
 
 from apps.core.api import HasCode
+from apps.core.numbers import to_int
 from apps.core.reports import export
 
 from .services import business_intelligence, executive_dashboard
@@ -38,7 +39,7 @@ class BusinessIntelligenceView(views.APIView):
     permission_classes = [HasCode.of("ai.business", "finance.view")]
 
     def get(self, request):
-        return response.Response(business_intelligence(int(request.query_params.get("days", 90))))
+        return response.Response(business_intelligence(to_int(request.query_params.get("days"), 90)))
 
 
 class ReportView(views.APIView):

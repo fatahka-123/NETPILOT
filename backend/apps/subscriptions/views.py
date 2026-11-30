@@ -6,12 +6,18 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from apps.catalog.models import Product
 from apps.core.api import NetPilotViewSet
 from apps.core.audit import audit
+from apps.core.numbers import to_int
 from apps.core.reports import export
 
 from . import services
 from .models import CancellationRequest, ScheduledChange, Subscription
-from .serializers import (CancellationRequestSerializer, ScheduledChangeSerializer, SubscribeSerializer,
-                          SubscriptionEventSerializer, SubscriptionSerializer)
+from .serializers import (
+    CancellationRequestSerializer,
+    ScheduledChangeSerializer,
+    SubscribeSerializer,
+    SubscriptionEventSerializer,
+    SubscriptionSerializer,
+)
 
 
 class SubscriptionViewSet(NetPilotViewSet):
@@ -193,7 +199,7 @@ class SubscriptionViewSet(NetPilotViewSet):
         reason = request.data.get("reason", "").strip()
         if not reason:
             raise ValidationError({"reason": "A reason is required for manual activation."})
-        days = int(request.data.get("days", 0)) or None
+        days = to_int(request.data.get("days"), 0) or None
         sub = services.activate_or_extend(self.get_object(), minutes=days * 1440 if days else None, actor=request.user)
         audit("subscription.manual_activate", category="payment", target=sub, metadata={"reason": reason, "days": days})
         return response.Response(SubscriptionSerializer(sub).data)

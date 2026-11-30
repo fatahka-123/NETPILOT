@@ -67,3 +67,11 @@ class CustomerCreateSerializer(serializers.Serializer):
         if User.objects.filter(email__iexact=v).exists():
             raise serializers.ValidationError("Email already registered.")
         return v.lower()
+
+    def validate_phone(self, v):
+        from apps.accounts.validators import normalize_ke_phone
+
+        v = normalize_ke_phone(v)
+        if User.objects.filter(phone=v).exists():
+            raise serializers.ValidationError("This phone number is already registered to another account.")
+        return v

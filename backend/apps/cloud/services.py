@@ -9,7 +9,14 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from apps.core.crypto import _fernet
 from apps.core.middleware import client_ip, get_request
 
-from .models import CloudAccessLog, FileVersion, StorageAccount, StoragePlan, StoredFile, TeamMember
+from .models import (
+    CloudAccessLog,
+    FileVersion,
+    StorageAccount,
+    StoragePlan,
+    StoredFile,
+    TeamMember,
+)
 
 
 def account_for(user, create=True):
@@ -22,7 +29,14 @@ def account_for(user, create=True):
     if not create:
         return None
     free = StoragePlan.objects.filter(is_free_tier=True).first() or StoragePlan.objects.create(name="Free", quota_gb=5, is_free_tier=True)
-    return StorageAccount.objects.create(owner=user, plan=free)
+    # The Cloud page loads several panels at once, so two requests can race to create the account: let one win.
+    from django.db import IntegrityError, transaction
+
+    try:
+        with transaction.atomic():
+            return StorageAccount.objects.create(owner=user, plan=free)
+    except IntegrityError:
+        return StorageAccount.objects.get(owner=user)
 
 
 def role_in(user, account):

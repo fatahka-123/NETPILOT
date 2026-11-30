@@ -1,10 +1,18 @@
 from django.contrib.auth.password_validation import validate_password
-from django.utils import timezone
 from rest_framework import serializers
 
 from apps.core.api import model_serializer
 
-from .models import Department, EmployeeProfile, LoginEvent, Role, Shift, StaffActivity, User, UserSession
+from .models import (
+    Department,
+    EmployeeProfile,
+    LoginEvent,
+    Role,
+    Shift,
+    StaffActivity,
+    User,
+    UserSession,
+)
 from .rbac import CUSTOMER_ROLES
 from .validators import validate_ke_phone
 
@@ -74,13 +82,26 @@ class RegisterSerializer(serializers.Serializer):
             raise serializers.ValidationError("An account with this email already exists.")
         return v.lower()
 
+    def validate_phone(self, v):
+        from .validators import normalize_ke_phone
+
+        v = normalize_ke_phone(v)
+        if User.objects.filter(phone=v).exists():
+            raise serializers.ValidationError("This phone number is already registered. Sign in, or use a different number.")
+        return v
+
     def validate_accept_privacy(self, v):
         if not v:
             raise serializers.ValidationError("You must accept the privacy notice to register.")
         return v
 
     def validate(self, data):
-        validate_password(data["password"], User(email=data["email"], first_name=data["first_name"]))
+        from django.core.exceptions import ValidationError as DjangoValidationError
+
+        try:
+            validate_password(data["password"], User(email=data["email"], first_name=data["first_name"], last_name=data["last_name"]))
+        except DjangoValidationError as e:
+            raise serializers.ValidationError({"password": list(e.messages)})
         return data
 
 

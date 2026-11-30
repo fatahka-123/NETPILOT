@@ -31,8 +31,17 @@ function JoinForm() {
       const pkg = sp.get("package");
       router.push(pkg ? `/portal/subscribe?package=${pkg}` : homeFor(u));
     } catch (err: any) {
-      if (err instanceof ApiError && typeof err.data === "object") setErrors(Object.fromEntries(Object.entries(err.data).map(([k, v]: any) => [k, Array.isArray(v) ? v[0] : String(v)])));
-      else setErrors({ general: err.message });
+      if (err instanceof ApiError && err.data && typeof err.data === "object") {
+        const known = new Set(["first_name", "last_name", "email", "phone", "password", "accept_privacy", "customer_type", "referral_code"]);
+        const fe: Record<string, string> = {};
+        const general: string[] = [];
+        for (const [k, v] of Object.entries(err.data) as [string, any][]) {
+          const msg = Array.isArray(v) ? v.join(" ") : typeof v === "object" ? JSON.stringify(v) : String(v);
+          if (known.has(k)) fe[k] = msg; else general.push(msg);
+        }
+        if (general.length) fe.general = general.join(" ");
+        setErrors(Object.keys(fe).length ? fe : { general: err.message });
+      } else setErrors({ general: err?.status === 429 ? "Too many attempts — please wait a minute and try again." : err.message || "Something went wrong. Please try again." });
     }
     setBusy(false);
   };
@@ -45,7 +54,7 @@ function JoinForm() {
         <Field label="Last name" error={errors.last_name}><Input required value={d.last_name} onChange={(e) => set("last_name", e.target.value)} autoComplete="family-name" /></Field>
         <Field label="Email" error={errors.email}><Input type="email" required value={d.email} onChange={(e) => set("email", e.target.value)} autoComplete="email" /></Field>
         <Field label="Phone (M-Pesa)" error={errors.phone}><Input type="tel" required value={d.phone} onChange={(e) => set("phone", e.target.value)} placeholder="0712 345 678" autoComplete="tel" /></Field>
-        <Field label="Password" error={errors.password} hint="At least 10 characters"><Input type="password" required value={d.password} onChange={(e) => set("password", e.target.value)} autoComplete="new-password" /></Field>
+        <Field label="Password" error={errors.password} hint="At least 10 characters, not a common password, not your name or email, and not only numbers"><Input type="password" required value={d.password} onChange={(e) => set("password", e.target.value)} autoComplete="new-password" /></Field>
         <Field label="Account type"><Select value={d.customer_type} onChange={(e) => set("customer_type", e.target.value)} options={[{ value: "residential", label: "Home / individual" }, { value: "business", label: "Business" }, { value: "institutional", label: "School / institution" }]} /></Field>
         <Field label="Referral code (optional)" error={errors.referral_code}><Input value={d.referral_code} onChange={(e) => set("referral_code", e.target.value.toUpperCase())} /></Field>
         <Field label="Language"><Select value={d.language} onChange={(e) => set("language", e.target.value)} options={[{ value: "en", label: "English" }, { value: "sw", label: "Kiswahili" }]} /></Field>

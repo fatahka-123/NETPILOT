@@ -2,15 +2,19 @@ import os
 
 from django.http import HttpResponse, StreamingHttpResponse
 from rest_framework import decorators, permissions, response, views
-from rest_framework.exceptions import ValidationError
 
 from apps.core.api import NetPilotViewSet
 from apps.core.middleware import client_ip
+from apps.core.numbers import to_int
 from apps.core.reports import export
 
 from . import services
 from .models import DiagnosticReport, SpeedTest, TestServer
-from .serializers import DiagnosticReportSerializer, SpeedTestSerializer, TestServerSerializer
+from .serializers import (
+    DiagnosticReportSerializer,
+    SpeedTestSerializer,
+    TestServerSerializer,
+)
 
 
 class TestServerViewSet(NetPilotViewSet):
@@ -75,20 +79,25 @@ def _my_subscription(request):
         return Subscription.objects.get(pk=sid)
     customer = getattr(request.user, "customer", None)
     sub = customer.subscriptions.filter(status__in=["active", "grace", "suspended", "expired"]).first() if customer else None
-    if not sub:
-        raise ValidationError("No subscription found.")
-    return sub
+    return sub  # None for customers who haven't subscribed yet
 
 
 class HealthScoreView(views.APIView):
     def get(self, request):
         sub = _my_subscription(request)
-        return response.Response({**services.health_score(sub), "recommendations": services.recommendations(sub)})
+        if not sub:
+            return response.Response({"score": None, "label": "No internet service yet", "components": {}, "missing": [],
+                                      "explanation": "Subscribe to a package to see your connection health here.",
+                                      "recommendations": [], "has_subscription": False})
+        return response.Response({**services.health_score(sub), "recommendations": services.recommendations(sub), "has_subscription": True})
 
 
 class PerformanceHistoryView(views.APIView):
     def get(self, request):
-        return response.Response(services.performance_history(_my_subscription(request), int(request.query_params.get("days", 30))))
+        sub = _my_subscription(request)
+        if not sub:
+            return response.Response({"tests": [], "interruptions": [], "has_subscription": False})
+        return response.Response(services.performance_history(sub, to_int(request.query_params.get("days"), 30)))
 
 
 class SpeedTestDownloadView(views.APIView):
@@ -98,7 +107,7 @@ class SpeedTestDownloadView(views.APIView):
     throttle_classes = []
 
     def get(self, request):
-        size = min(int(request.query_params.get("size", 10)), 100) * 1024 * 1024
+        size = min(to_int(request.query_params.get("size"), 10), 100) * 1024 * 1024
         chunk = os.urandom(256 * 1024)
 
         def gen():

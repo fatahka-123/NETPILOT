@@ -9,7 +9,7 @@ NetPilotViewSet enforces three things consistently:
 """
 from django.db import models
 from rest_framework import permissions, serializers, viewsets
-from rest_framework.exceptions import PermissionDenied
+from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from .audit import audit
 
@@ -153,13 +153,42 @@ class NetPilotViewSet(viewsets.ModelViewSet):
         extra = {}
         if user.is_authenticated and not user.has_code(self._manage_code()) and self.owner_field:
             extra = self.set_owner(serializer) or {}
-        instance = serializer.save(**extra)
+        elif user.is_authenticated and self.owner_field and "__" not in self.owner_field \
+                and self.owner_field not in serializer.validated_data:
+            # Staff creating a personal record (alert, instructor profile, chat…) without naming its owner: it's theirs.
+            from django.contrib.auth import get_user_model
+
+            try:
+                if self.queryset.model._meta.get_field(self.owner_field).related_model is get_user_model():
+                    extra = {self.owner_field: user}
+            except Exception:  # noqa: BLE001 - not a model field; leave as is
+                pass
+        instance = self._save_safely(serializer, **extra)
         audit(f"{self.module}.create", category=self.audit_category, target=instance)
         return instance
 
+    def _save_safely(self, serializer, **extra):
+        """Turn database constraint failures into clear 400 messages instead of server errors."""
+        from django.db import IntegrityError, transaction
+
+        try:
+            with transaction.atomic():
+                return serializer.save(**extra)
+        except IntegrityError as e:
+            msg = str(e)
+            if "NOT NULL" in msg or "null value" in msg:
+                import re
+
+                m = re.search(r'column "([^"]+)"', msg) or re.search(r"\.(\w+)\s*$", msg)
+                field = (m.group(1) if m else "non_field_errors").removesuffix("_id")
+                raise ValidationError({field: ["This field is required."]})
+            if "UNIQUE" in msg or "unique" in msg or "duplicate" in msg:
+                raise ValidationError({"non_field_errors": ["This already exists — you can only have one."]})
+            raise ValidationError({"non_field_errors": ["This couldn't be saved. Please check the details and try again."]})
+
     def perform_update(self, serializer):
         changed = {k: str(v)[:200] for k, v in serializer.validated_data.items()}
-        instance = serializer.save()
+        instance = self._save_safely(serializer)
         audit(f"{self.module}.update", category=self.audit_category, target=instance, changes=changed)
 
     def perform_destroy(self, instance):

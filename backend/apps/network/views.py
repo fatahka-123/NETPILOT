@@ -9,18 +9,51 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from apps.core.api import NetPilotViewSet
 from apps.core.audit import audit
+from apps.core.numbers import to_int
 from apps.core.reports import export
 
 from . import changes, mikrotik, monitoring
-from .models import (VLAN, AccessPoint, AgentToken, AlertRule, ConfigChange, ConnectionEvent, DistributionNode,
-                     IncidentUpdate, MetricSample, NetworkAlert, NetworkIncident, NetworkInterface, PPPoEAccount,
-                     ProvisioningJob, RadiusAccount, Router, StarlinkTerminal, Subnet, UsageRecord)
-from .serializers import (AccessPointSerializer, AgentTokenSerializer, AlertRuleSerializer, ConfigChangeSerializer,
-                          ConnectionEventSerializer, DistributionNodeSerializer, IncidentUpdateSerializer,
-                          MetricSampleSerializer, NetworkAlertSerializer, NetworkIncidentSerializer,
-                          NetworkInterfaceSerializer, PPPoEAccountSerializer, ProvisioningJobSerializer,
-                          PublicIncidentSerializer, RadiusAccountSerializer, RouterSerializer,
-                          StarlinkTerminalSerializer, SubnetSerializer, UsageRecordSerializer, VLANSerializer)
+from .models import (
+    VLAN,
+    AccessPoint,
+    AgentToken,
+    AlertRule,
+    ConfigChange,
+    ConnectionEvent,
+    DistributionNode,
+    MetricSample,
+    NetworkAlert,
+    NetworkIncident,
+    NetworkInterface,
+    PPPoEAccount,
+    ProvisioningJob,
+    RadiusAccount,
+    Router,
+    StarlinkTerminal,
+    Subnet,
+    UsageRecord,
+)
+from .serializers import (
+    AccessPointSerializer,
+    AgentTokenSerializer,
+    AlertRuleSerializer,
+    ConfigChangeSerializer,
+    ConnectionEventSerializer,
+    DistributionNodeSerializer,
+    IncidentUpdateSerializer,
+    NetworkAlertSerializer,
+    NetworkIncidentSerializer,
+    NetworkInterfaceSerializer,
+    PPPoEAccountSerializer,
+    ProvisioningJobSerializer,
+    PublicIncidentSerializer,
+    RadiusAccountSerializer,
+    RouterSerializer,
+    StarlinkTerminalSerializer,
+    SubnetSerializer,
+    UsageRecordSerializer,
+    VLANSerializer,
+)
 from .services import topology
 
 
@@ -43,7 +76,7 @@ class StarlinkTerminalViewSet(NetworkViewSet):
     @decorators.action(detail=True, methods=["get"])
     def history(self, request, pk=None):
         t = self.get_object()
-        hours = int(request.query_params.get("hours", 24))
+        hours = to_int(request.query_params.get("hours"), 24)
         qs = MetricSample.objects.filter(source_type="starlink", source_id=t.pk,
                                          recorded_at__gte=timezone.now() - timedelta(hours=hours)).order_by("recorded_at")
         series = {}
@@ -85,7 +118,7 @@ class RouterViewSet(NetworkViewSet):
     @decorators.action(detail=True, methods=["get"])
     def metrics(self, request, pk=None):
         router = self.get_object()
-        hours = int(request.query_params.get("hours", 24))
+        hours = to_int(request.query_params.get("hours"), 24)
         qs = MetricSample.objects.filter(source_type="router", source_id=router.pk,
                                          recorded_at__gte=timezone.now() - timedelta(hours=hours)).order_by("recorded_at")
         series = {}
@@ -138,6 +171,7 @@ class PPPoEAccountViewSet(NetworkViewSet):
     filterset_fields = ["router", "sync_status", "is_enabled"]
     search_fields = ["username", "subscription__customer__account_number"]
     owner_field = "subscription__customer__user"
+    owner_actions = {"list", "retrieve", "credentials"}
 
     @decorators.action(detail=True, methods=["get"])
     def credentials(self, request, pk=None):

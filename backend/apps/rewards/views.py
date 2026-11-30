@@ -7,12 +7,26 @@ from rest_framework.exceptions import ValidationError
 
 from apps.core.api import HasCode, NetPilotViewSet
 from apps.core.audit import audit
+from apps.core.numbers import to_int
 from apps.core.reports import export
 
 from . import services
-from .models import Campaign, PointsTransaction, Redemption, Referral, RewardItem, RewardRule
-from .serializers import (CampaignSerializer, PointsTransactionSerializer, RedemptionSerializer, ReferralSerializer,
-                          RewardItemSerializer, RewardRuleSerializer)
+from .models import (
+    Campaign,
+    PointsTransaction,
+    Redemption,
+    Referral,
+    RewardItem,
+    RewardRule,
+)
+from .serializers import (
+    CampaignSerializer,
+    PointsTransactionSerializer,
+    RedemptionSerializer,
+    ReferralSerializer,
+    RewardItemSerializer,
+    RewardRuleSerializer,
+)
 
 
 def _customer(request):
@@ -119,7 +133,7 @@ class PointsTransactionViewSet(NetPilotViewSet):
         c = get_object_or_404(Customer, pk=request.data.get("customer"))
         import secrets
 
-        tx = PointsTransaction.objects.create(customer=c, points=int(request.data.get("points", 0)),
+        tx = PointsTransaction.objects.create(customer=c, points=to_int(request.data.get("points"), 0),
                                               reason=request.data.get("reason", "Special reward")[:255], status="pending_approval",
                                               idempotency_key=f"manual:{secrets.token_hex(8)}")
         audit("rewards.special_requested", target=tx)

@@ -9,12 +9,29 @@ from rest_framework import decorators, parsers, permissions, response, views
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from apps.core.api import NetPilotViewSet
+from apps.core.numbers import to_int
 
 from . import services
-from .models import BackupJob, CloudAccessLog, Folder, Share, StorageAccount, StoragePlan, StoredFile, TeamMember
-from .serializers import (BackupJobSerializer, CloudAccessLogSerializer, FileVersionSerializer, FolderSerializer,
-                          ShareSerializer, StorageAccountSerializer, StoragePlanSerializer, StoredFileSerializer,
-                          TeamMemberSerializer)
+from .models import (
+    BackupJob,
+    CloudAccessLog,
+    Folder,
+    Share,
+    StoragePlan,
+    StoredFile,
+    TeamMember,
+)
+from .serializers import (
+    BackupJobSerializer,
+    CloudAccessLogSerializer,
+    FileVersionSerializer,
+    FolderSerializer,
+    ShareSerializer,
+    StorageAccountSerializer,
+    StoragePlanSerializer,
+    StoredFileSerializer,
+    TeamMemberSerializer,
+)
 
 
 class CloudBase(NetPilotViewSet):
@@ -101,7 +118,7 @@ class FileViewSet(CloudBase):
     @decorators.action(detail=True, methods=["get"])
     def download(self, request, pk=None):
         sf = self.get_object()
-        v = sf.versions.filter(version=int(request.query_params.get("version", sf.current_version))).first()
+        v = sf.versions.filter(version=to_int(request.query_params.get("version"), sf.current_version)).first()
         if not v:
             raise ValidationError("Version not found.")
         data = services.read_version(v)
@@ -118,7 +135,7 @@ class FileViewSet(CloudBase):
     def restore_version(self, request, pk=None):
         self.writable()
         sf = self.get_object()
-        v = get_object_or_404(sf.versions, version=int(request.data.get("version", 0)))
+        v = get_object_or_404(sf.versions, version=to_int(request.data.get("version"), 0))
         from django.core.files.uploadedfile import SimpleUploadedFile
 
         data = services.read_version(v)

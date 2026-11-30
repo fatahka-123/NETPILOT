@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { Logo } from "@/components/Logo";
 import ThemeSwitcher from "@/components/ThemeSwitcher";
 import { Alert, Button, Field, Input } from "@/components/ui";
@@ -18,6 +18,10 @@ function LoginForm() {
   const [needMfa, setNeedMfa] = useState(false);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  const [expired, setExpired] = useState(false);
+  useEffect(() => {
+    try { if (sessionStorage.getItem("netpilot.expired")) { setExpired(true); sessionStorage.removeItem("netpilot.expired"); } } catch { /* ignore */ }
+  }, []);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -35,6 +39,7 @@ function LoginForm() {
 
   return (
     <form onSubmit={submit} className="space-y-4">
+      {expired && !err && <Alert tone="info">Your session has ended. Please sign in again to continue.</Alert>}
       {err && <Alert tone="error">{err}</Alert>}
       <Field label="Email"><Input type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
       <Field label="Password"><Input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} /></Field>

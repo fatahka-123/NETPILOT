@@ -1,6 +1,6 @@
-from django.conf import settings
 import secrets
 
+from django.conf import settings
 from django.db.models import Avg, Count, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -10,17 +10,48 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from apps.core.api import NetPilotViewSet
 from apps.core.audit import audit
+from apps.core.numbers import to_int
 from apps.core.reports import export, pdf_response
 
 from . import services
-from .models import (Assignment, Certificate, ContentReport, Course, CourseCategory, DiscussionPost, DiscussionThread,
-                     Enrollment, InstitutionalLicense, InstructorEarning, InstructorProfile, LearningPath, Lesson, LiveClass,
-                     Question, Quiz, Submission)
-from .serializers import (AssignmentSerializer, CertificateSerializer, ContentReportSerializer, CourseCategorySerializer,
-                          CourseSerializer, DiscussionPostSerializer, DiscussionThreadSerializer, EnrollmentSerializer,
-                          InstitutionalLicenseSerializer, InstructorEarningSerializer, InstructorProfileSerializer,
-                          LearningPathSerializer, LessonSerializer, LiveClassSerializer, QuestionSerializer,
-                          QuizAttemptSerializer, QuizSerializer, SubmissionSerializer)
+from .models import (
+    Assignment,
+    Certificate,
+    ContentReport,
+    Course,
+    CourseCategory,
+    DiscussionPost,
+    DiscussionThread,
+    Enrollment,
+    InstitutionalLicense,
+    InstructorEarning,
+    InstructorProfile,
+    LearningPath,
+    Lesson,
+    LiveClass,
+    Question,
+    Quiz,
+    Submission,
+)
+from .serializers import (
+    AssignmentSerializer,
+    ContentReportSerializer,
+    CourseCategorySerializer,
+    CourseSerializer,
+    DiscussionPostSerializer,
+    DiscussionThreadSerializer,
+    EnrollmentSerializer,
+    InstitutionalLicenseSerializer,
+    InstructorEarningSerializer,
+    InstructorProfileSerializer,
+    LearningPathSerializer,
+    LessonSerializer,
+    LiveClassSerializer,
+    QuestionSerializer,
+    QuizAttemptSerializer,
+    QuizSerializer,
+    SubmissionSerializer,
+)
 
 
 class CourseCategoryViewSet(NetPilotViewSet):
@@ -252,7 +283,7 @@ class SubmissionViewSet(NetPilotViewSet):
     @decorators.action(detail=True, methods=["post"])
     def grade(self, request, pk=None):
         s = self.get_object()
-        score = int(request.data.get("score", -1))
+        score = to_int(request.data.get("score"), -1)
         if not 0 <= score <= s.assignment.max_score:
             raise ValidationError({"score": "Invalid score."})
         s.score, s.feedback, s.graded_by, s.graded_at = score, request.data.get("feedback", ""), request.user, timezone.now()
@@ -402,9 +433,12 @@ class DiscussionThreadViewSet(NetPilotViewSet):
     filterset_fields = ["course"]
 
     def get_queryset(self):
-        return self.queryset.all() if self.request.user.has_code("academy.manage") else \
-            self.queryset.filter(course__enrollments__student=self.request.user).distinct() | \
-            self.queryset.filter(course__instructor=self.request.user)
+        from django.db.models import Q
+
+        u = self.request.user
+        if u.has_code("academy.manage"):
+            return self.queryset.all()
+        return self.queryset.filter(Q(course__enrollments__student=u) | Q(course__instructor=u)).distinct()
 
     def is_allowed(self, action, user):
         return True

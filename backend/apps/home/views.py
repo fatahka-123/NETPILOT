@@ -6,11 +6,25 @@ from apps.core.api import NetPilotViewSet
 from apps.core.exceptions import IntegrationError
 
 from . import services
-from .models import (ContentFilterProfile, FamilyMember, GuestPass, HouseholdDevice, InternetSchedule, WiFiSettingsRequest,
-                     WiFiSurvey)
-from .serializers import (ContentFilterProfileSerializer, DeviceConnectionLogSerializer, FamilyMemberSerializer,
-                          GuestPassSerializer, HouseholdDeviceSerializer, InternetScheduleSerializer,
-                          WiFiSettingsRequestSerializer, WiFiSurveySerializer)
+from .models import (
+    ContentFilterProfile,
+    FamilyMember,
+    GuestPass,
+    HouseholdDevice,
+    InternetSchedule,
+    WiFiSettingsRequest,
+    WiFiSurvey,
+)
+from .serializers import (
+    ContentFilterProfileSerializer,
+    DeviceConnectionLogSerializer,
+    FamilyMemberSerializer,
+    GuestPassSerializer,
+    HouseholdDeviceSerializer,
+    InternetScheduleSerializer,
+    WiFiSettingsRequestSerializer,
+    WiFiSurveySerializer,
+)
 
 
 def household_customer(user):
@@ -19,6 +33,13 @@ def household_customer(user):
         return c
     m = FamilyMember.objects.filter(user=user, can_manage_devices=True).select_related("customer").first()
     return m.customer if m else None
+
+
+def require_household(user):
+    c = household_customer(user)
+    if c is None:
+        raise ValidationError({"customer": ["Home controls need a customer account. Staff: choose the customer this is for."]})
+    return c
 
 
 class HomeViewSet(NetPilotViewSet):
@@ -41,11 +62,11 @@ class HomeViewSet(NetPilotViewSet):
         return True  # queryset scoped to the household
 
     def set_owner(self, serializer):
-        return {"customer": household_customer(self.request.user)}
+        return {"customer": require_household(self.request.user)}
 
     def perform_create(self, serializer):
-        serializer.save(customer=household_customer(self.request.user) if not self.request.user.has_code("home.manage")
-                        else serializer.validated_data.get("customer") or household_customer(self.request.user))
+        serializer.save(customer=require_household(self.request.user) if not self.request.user.has_code("home.manage")
+                        else serializer.validated_data.get("customer") or require_household(self.request.user))
 
     def _apply(self):
         c = household_customer(self.request.user)
@@ -140,7 +161,7 @@ class GuestPassViewSet(HomeViewSet):
         d = serializer.validated_data
         if d["valid_until"] <= d["valid_from"]:
             raise ValidationError({"valid_until": "Must be after valid_from."})
-        serializer.save(customer=household_customer(self.request.user), access_code=GuestPass.new_code())
+        serializer.save(customer=require_household(self.request.user), access_code=GuestPass.new_code())
 
     @decorators.action(detail=True, methods=["post"])
     def revoke(self, request, pk=None):
@@ -156,7 +177,7 @@ class WiFiSettingsRequestViewSet(HomeViewSet):
     http_method_names = ["get", "post"]
 
     def perform_create(self, serializer):
-        c = household_customer(self.request.user)
+        c = require_household(self.request.user)
         pw = serializer.validated_data.pop("new_password", None)
         req = serializer.save(customer=c, requested_by=self.request.user, new_password_set=bool(pw))
         router = services.managed_cpe(c)
@@ -184,7 +205,7 @@ class WiFiSurveyViewSet(HomeViewSet):
     serializer_class = WiFiSurveySerializer
 
     def perform_create(self, serializer):
-        serializer.save(customer=household_customer(self.request.user),
+        serializer.save(customer=require_household(self.request.user),
                         analysis=services.wifi_analysis(serializer.validated_data.get("readings", [])))
 
 

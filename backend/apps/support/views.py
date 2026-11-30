@@ -5,14 +5,32 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from apps.core.api import HasCode, NetPilotViewSet
 from apps.core.audit import audit
+from apps.core.numbers import to_int
 from apps.core.reports import export
 
 from . import analytics, services
-from .models import (ChatMessage, ChatSession, InstallationRequest, MaintenanceSchedule, SLAPolicy, Ticket, WorkOrder,
-                     WorkOrderPhoto)
-from .serializers import (ChatMessageSerializer, ChatSessionSerializer, InstallationRequestSerializer,
-                          MaintenanceScheduleSerializer, SLAPolicySerializer, TicketCreateSerializer,
-                          TicketMessageSerializer, TicketSerializer, WorkOrderPhotoSerializer, WorkOrderSerializer)
+from .models import (
+    ChatMessage,
+    ChatSession,
+    InstallationRequest,
+    MaintenanceSchedule,
+    SLAPolicy,
+    Ticket,
+    WorkOrder,
+    WorkOrderPhoto,
+)
+from .serializers import (
+    ChatMessageSerializer,
+    ChatSessionSerializer,
+    InstallationRequestSerializer,
+    MaintenanceScheduleSerializer,
+    SLAPolicySerializer,
+    TicketCreateSerializer,
+    TicketMessageSerializer,
+    TicketSerializer,
+    WorkOrderPhotoSerializer,
+    WorkOrderSerializer,
+)
 
 
 class TicketViewSet(NetPilotViewSet):
@@ -108,7 +126,7 @@ class TicketViewSet(NetPilotViewSet):
         t = self.get_object()
         if t.status not in ("resolved", "closed"):
             raise ValidationError("You can rate a ticket after it is resolved.")
-        rating = int(request.data.get("rating", 0))
+        rating = to_int(request.data.get("rating"), 0)
         if not 1 <= rating <= 5:
             raise ValidationError({"rating": "Rating must be 1–5."})
         t.satisfaction_rating, t.satisfaction_comment, t.status = rating, request.data.get("comment", ""), "closed"
@@ -261,8 +279,9 @@ class InstallationRequestViewSet(NetPilotViewSet):
     def schedule(self, request, pk=None):
         """Allocate a technician & time → creates the installation (or survey) work order."""
         self.require("fieldops.manage")
-        from apps.accounts.models import User
         from django.utils.dateparse import parse_datetime
+
+        from apps.accounts.models import User
 
         req = self.get_object()
         tech = get_object_or_404(User, pk=request.data.get("technician"), role="field_technician", is_active=True)
@@ -390,8 +409,9 @@ class WorkOrderViewSet(NetPilotViewSet):
     @decorators.action(detail=True, methods=["post"])
     def assign(self, request, pk=None):
         self.require("fieldops.manage")
-        from apps.accounts.models import User
         from django.utils.dateparse import parse_datetime
+
+        from apps.accounts.models import User
 
         wo = self.get_object()
         wo.technician = get_object_or_404(User, pk=request.data.get("technician"), role="field_technician")
@@ -433,5 +453,5 @@ class SupportAnalyticsView(views.APIView):
     permission_classes = [HasCode.of("support.view", "fieldops.manage", "dashboard.view")]
 
     def get(self, request):
-        return response.Response({"support": analytics.support_summary(int(request.query_params.get("days", 30))),
+        return response.Response({"support": analytics.support_summary(to_int(request.query_params.get("days"), 30)),
                                   "technicians": analytics.technician_workload()})

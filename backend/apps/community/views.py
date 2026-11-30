@@ -4,18 +4,40 @@ from django.db.models import Avg, Count, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.text import slugify
-from rest_framework import decorators, permissions, response
-from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework import decorators, response
+from rest_framework.exceptions import ValidationError
 
 from apps.core.api import NetPilotViewSet
 from apps.core.audit import audit
+from apps.core.numbers import to_int
 
+from .models import (
+    BusinessReview,
+    Comment,
+    CommunityFeedback,
+    CommunityListing,
+    ContentFlag,
+    Event,
+    EventRegistration,
+    LocalBusiness,
+    Poll,
+    PollOption,
+    PollVote,
+    Post,
+)
 from .moderation import apply_flag, check_content
-from .models import (BusinessReview, Comment, CommunityFeedback, CommunityListing, ContentFlag, Event, EventRegistration,
-                     LocalBusiness, Poll, PollOption, PollVote, Post)
-from .serializers import (BusinessReviewSerializer, CommentSerializer, CommunityFeedbackSerializer,
-                          CommunityListingSerializer, ContentFlagSerializer, EventRegistrationSerializer, EventSerializer,
-                          LocalBusinessSerializer, PollSerializer, PostSerializer)
+from .serializers import (
+    BusinessReviewSerializer,
+    CommentSerializer,
+    CommunityFeedbackSerializer,
+    CommunityListingSerializer,
+    ContentFlagSerializer,
+    EventRegistrationSerializer,
+    EventSerializer,
+    LocalBusinessSerializer,
+    PollSerializer,
+    PostSerializer,
+)
 
 
 class CommunityViewSet(NetPilotViewSet):
@@ -136,7 +158,7 @@ class EventViewSet(CommunityViewSet):
     @decorators.action(detail=True, methods=["post"])
     def register(self, request, pk=None):
         e = self.get_object()
-        n = int(request.data.get("attendees", 1))
+        n = to_int(request.data.get("attendees"), 1)
         total = sum(e.registrations.values_list("attendees", flat=True))
         if e.capacity and total + n > e.capacity:
             raise ValidationError("Event is full.")

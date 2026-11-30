@@ -36,6 +36,15 @@ class CustomerViewSet(NetPilotViewSet):
             return CustomerSelfSerializer
         return CustomerSerializer
 
+    def get_queryset(self):
+        qs = super().get_queryset()
+        u = self.request.user
+        if u.is_authenticated and u.has_code("customers.create") and not (
+                self.is_staff_reader(u) or u.has_code("customers.manage")):
+            # Agents who register customers can follow up on the ones they signed up.
+            return (qs | self.base_queryset().filter(sales_agent=u)).distinct()
+        return qs
+
     def is_allowed(self, action, user):
         if action == "create" and user.has_code("customers.create"):
             return True

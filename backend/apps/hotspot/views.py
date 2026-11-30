@@ -9,12 +9,26 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from apps.accounts.validators import normalize_ke_phone, validate_ke_phone
 from apps.core.api import NetPilotViewSet
 from apps.core.middleware import client_ip
+from apps.core.numbers import to_int
 from apps.core.reports import export
 
 from . import services
-from .models import HotspotGuest, HotspotLocation, HotspotPurchase, HotspotSession, Voucher, VoucherBatch
-from .serializers import (HotspotLocationSerializer, HotspotPurchaseSerializer, HotspotSessionSerializer, NearbySerializer,
-                          PortalLocationSerializer, VoucherBatchSerializer, VoucherSerializer)
+from .models import (
+    HotspotGuest,
+    HotspotLocation,
+    HotspotPurchase,
+    HotspotSession,
+    Voucher,
+    VoucherBatch,
+)
+from .serializers import (
+    HotspotLocationSerializer,
+    HotspotSessionSerializer,
+    NearbySerializer,
+    PortalLocationSerializer,
+    VoucherBatchSerializer,
+    VoucherSerializer,
+)
 
 
 class PortalThrottle(throttling.AnonRateThrottle):
@@ -66,7 +80,7 @@ class HotspotLocationViewSet(NetPilotViewSet):
         from django.db.models import Count, Sum
 
         loc = self.get_object()
-        since = timezone.now() - timedelta(days=int(request.query_params.get("days", 30)))
+        since = timezone.now() - timedelta(days=to_int(request.query_params.get("days"), 30))
         purchases = loc.purchases.filter(status="paid", created_at__gte=since)
         return response.Response({
             "active_sessions": loc.sessions.filter(status="active").count(),
@@ -103,8 +117,8 @@ class VoucherBatchViewSet(NetPilotViewSet):
 
         product = get_object_or_404(Product, pk=request.data.get("product"))
         loc = HotspotLocation.objects.filter(pk=request.data.get("location")).first()
-        batch = services.generate_batch(product, int(request.data.get("quantity", 0)), request.user, loc,
-                                        int(request.data.get("valid_days", 90)), request.data.get("name", ""))
+        batch = services.generate_batch(product, to_int(request.data.get("quantity"), 0), request.user, loc,
+                                        to_int(request.data.get("valid_days"), 90), request.data.get("name", ""))
         return response.Response(VoucherBatchSerializer(batch).data, status=201)
 
     @decorators.action(detail=True, methods=["get"])

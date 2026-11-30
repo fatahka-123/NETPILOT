@@ -48,7 +48,12 @@ async function refresh(): Promise<boolean> {
   refreshing ??= fetch(`${API_BASE}/api/v1/accounts/refresh/`, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ refresh: t.refresh }),
   }).then(async (r) => {
-    if (!r.ok) { tokens.set(null); return false; }
+    if (!r.ok) {
+      tokens.set(null);
+      // Session ended (expired, signed out elsewhere, or the server was reset): tell the app to ask for a new sign-in.
+      if (typeof window !== "undefined") window.dispatchEvent(new Event("netpilot:session-expired"));
+      return false;
+    }
     tokens.set(await r.json());
     return true;
   }).finally(() => { refreshing = null; });

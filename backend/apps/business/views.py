@@ -1,14 +1,28 @@
-from rest_framework import decorators, response, views
+from rest_framework import decorators, response
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from apps.core.api import NetPilotViewSet
+from apps.core.numbers import to_int
 from apps.core.reports import export
 
-from .models import (Branch, BusinessAccount, BusinessAdmin, BusinessServiceRequest, EmployeeAccess, GuestNetwork,
-                     ProductivityService)
-from .serializers import (BranchSerializer, BusinessAccountSerializer, BusinessAdminSerializer,
-                          BusinessServiceRequestSerializer, EmployeeAccessSerializer, GuestNetworkSerializer,
-                          ProductivityServiceSerializer)
+from .models import (
+    Branch,
+    BusinessAccount,
+    BusinessAdmin,
+    BusinessServiceRequest,
+    EmployeeAccess,
+    GuestNetwork,
+    ProductivityService,
+)
+from .serializers import (
+    BranchSerializer,
+    BusinessAccountSerializer,
+    BusinessAdminSerializer,
+    BusinessServiceRequestSerializer,
+    EmployeeAccessSerializer,
+    GuestNetworkSerializer,
+    ProductivityServiceSerializer,
+)
 from .services import business_dashboard, business_for_user, sla_report
 
 
@@ -89,7 +103,7 @@ class BusinessAccountViewSet(BusinessScopedViewSet):
 
     @decorators.action(detail=True, methods=["get"])
     def sla(self, request, pk=None):
-        data = sla_report(self.get_object(), int(request.query_params.get("days", 30)))
+        data = sla_report(self.get_object(), to_int(request.query_params.get("days"), 30))
         if request.query_params.get("export"):
             return export(request, "sla-report", "Service level report", ["Metric", "Value"], list(data.items()))
         return response.Response(data)

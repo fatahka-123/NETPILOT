@@ -35,6 +35,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => { reload(); }, [reload]);
+  useEffect(() => {
+    const expired = () => { // AppShell then redirects to the login page, which explains why
+      try { sessionStorage.setItem("netpilot.expired", "1"); } catch { /* storage blocked */ }
+      setUser(null);
+    };
+    window.addEventListener("netpilot:session-expired", expired);
+    return () => window.removeEventListener("netpilot:session-expired", expired);
+  }, []);
 
   const login = async (email: string, password: string, mfa_code?: string) => {
     const r = await post("/accounts/login/", { email, password, mfa_code });
