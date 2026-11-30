@@ -189,7 +189,7 @@ def _notify_failure(pay):
 @transaction.atomic
 def fulfil_payment(payment_id):
     """Deliver what was paid for. Idempotent via fulfilled_at."""
-    pay = Payment.objects.select_for_update().select_related("customer__user", "subscription", "product").get(pk=payment_id)
+    pay = Payment.objects.select_for_update(of=("self",)).select_related("customer__user", "subscription", "product").get(pk=payment_id)
     if pay.status != "completed" or pay.fulfilled_at:
         return pay
     try:
