@@ -210,3 +210,30 @@ def test_ensure_admin_creates_real_owner_and_is_idempotent(seeded, monkeypatch):
     monkeypatch.setenv("NETPILOT_ADMIN_PASSWORD", "short")
     call_command("ensure_admin")  # refuses weak password, keeps the old one
     assert U.objects.get(email="boss@example.co.ke").check_password("Str0ng-Owner-Pass!")
+
+
+def test_ensure_accounts_links_each_portal_profile(seeded, monkeypatch):
+    import json
+
+    from django.core.management import call_command
+
+    roles = ["network_admin", "residential_customer", "business_customer", "business_partner", "marketplace_vendor", "academy_instructor"]
+    accts = [{"email": f"real+{r}@example.co.ke", "role": r, "password": "Real-Portal-Pass-1", "name": "Real User", "organisation": "Real Org"} for r in roles]
+    accts.append({"email": "weak@example.co.ke", "role": "support_agent", "password": "short"})
+    monkeypatch.setenv("NETPILOT_ACCOUNTS", json.dumps(accts))
+    call_command("ensure_accounts")
+    call_command("ensure_accounts")  # idempotent
+    from django.contrib.auth import get_user_model
+    U = get_user_model()
+    assert not U.objects.filter(email="weak@example.co.ke").exists()
+    for r in roles:
+        u = U.objects.get(email=f"real+{r}@example.co.ke")
+        assert u.role == r and not u.is_demo
+    assert U.objects.get(email="real+network_admin@example.co.ke").employee.department.name == "Network Operations"
+    assert U.objects.get(email="real+business_customer@example.co.ke").customer.business_account.company_name == "Real Org"
+    assert U.objects.get(email="real+business_partner@example.co.ke").partner.status == "active"
+    assert U.objects.get(email="real+marketplace_vendor@example.co.ke").vendor.status == "verified"
+    c = APIClient()
+    tok = c.post("/api/v1/accounts/login/", {"email": "real+business_customer@example.co.ke", "password": "Real-Portal-Pass-1"}, format="json").json()["access"]
+    c.credentials(HTTP_AUTHORIZATION=f"Bearer {tok}")
+    assert c.get("/api/v1/business/accounts/dashboard/").status_code == 200

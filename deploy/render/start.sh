@@ -16,6 +16,7 @@ if [ "$SEED_DEMO" = "true" ]; then
   fi
 fi
 python manage.py ensure_admin              # owner account from NETPILOT_ADMIN_* (recreated each boot)
+python manage.py ensure_accounts           # real portal accounts from NETPILOT_ACCOUNTS (recreated each boot)
 # Sign-in self-check (passwords never printed): confirms the accounts handed out actually work.
 python - <<'PY' || true
 import os, django
@@ -25,6 +26,14 @@ for label, email, pw in (("owner", os.environ.get("NETPILOT_ADMIN_EMAIL", ""), o
                          ("demo", "owner@demo.netpilot.co.ke", os.environ.get("NETPILOT_DEMO_PASSWORD", ""))):
     if email and pw:
         print(f"Sign-in self-check [{label}]: {'OK' if authenticate(email=email, password=pw) else 'FAILED'}")
+import json
+try:
+    accts = json.loads(os.environ.get("NETPILOT_ACCOUNTS") or "[]")
+except ValueError:
+    accts = []
+if accts:
+    bad = [a.get("email") for a in accts if not authenticate(email=str(a.get("email", "")).lower(), password=a.get("password", ""))]
+    print(f"Sign-in self-check [portal accounts]: {len(accts) - len(bad)}/{len(accts)} OK" + (f" — FAILED: {bad}" if bad else ""))
 PY
 uvicorn config.asgi:application --host 127.0.0.1 --port 8000 --workers 1 --proxy-headers --forwarded-allow-ips '*' &
 (cd "$APP/web" && PORT=3000 HOSTNAME=127.0.0.1 node server.js) &

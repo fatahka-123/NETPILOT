@@ -35,6 +35,9 @@ services:
         sync: false
       - key: NETPILOT_ADMIN_PASSWORD
         sync: false
+      # Real accounts for the other portals (JSON list; see apps/accounts/management/commands/ensure_accounts.py)
+      - key: NETPILOT_ACCOUNTS
+        sync: false
       - key: MPESA_MODE
         value: demo
       - key: MIKROTIK_MODE
