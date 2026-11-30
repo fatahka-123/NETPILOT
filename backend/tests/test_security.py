@@ -191,3 +191,22 @@ def test_metrics_endpoint_requires_token(seeded, settings):
     assert r.status_code == 200 and b"netpilot_subscriptions" in r.content
     settings.METRICS_TOKEN = ""
     assert c.get("/metrics/", HTTP_AUTHORIZATION="Bearer ").status_code == 401
+
+
+def test_ensure_admin_creates_real_owner_and_is_idempotent(seeded, monkeypatch):
+    from django.contrib.auth import get_user_model
+    from django.core.management import call_command
+
+    monkeypatch.setenv("NETPILOT_ADMIN_EMAIL", "Boss@Example.co.ke")
+    monkeypatch.setenv("NETPILOT_ADMIN_PASSWORD", "Str0ng-Owner-Pass!")
+    call_command("ensure_admin")
+    call_command("ensure_admin")
+    U = get_user_model()
+    u = U.objects.get(email="boss@example.co.ke")
+    assert u.role == "super_admin" and u.is_superuser and not u.is_demo and u.check_password("Str0ng-Owner-Pass!")
+    assert U.objects.filter(email="boss@example.co.ke").count() == 1
+    r = APIClient().post("/api/v1/accounts/login/", {"email": "boss@example.co.ke", "password": "Str0ng-Owner-Pass!"}, format="json")
+    assert r.status_code == 200 and "access" in r.json()
+    monkeypatch.setenv("NETPILOT_ADMIN_PASSWORD", "short")
+    call_command("ensure_admin")  # refuses weak password, keeps the old one
+    assert U.objects.get(email="boss@example.co.ke").check_password("Str0ng-Owner-Pass!")

@@ -30,6 +30,11 @@ services:
         value: "true"
       - key: NETPILOT_DEMO_PASSWORD
         sync: false        # you are asked for this when creating the Blueprint
+      # Your own (non-demo) owner account, recreated on every start: set these in the service's Environment page.
+      - key: NETPILOT_ADMIN_EMAIL
+        sync: false
+      - key: NETPILOT_ADMIN_PASSWORD
+        sync: false
       - key: MPESA_MODE
         value: demo
       - key: MIKROTIK_MODE

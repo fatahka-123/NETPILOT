@@ -15,6 +15,17 @@ if [ "$SEED_DEMO" = "true" ]; then
     python manage.py seed_demo
   fi
 fi
+python manage.py ensure_admin              # owner account from NETPILOT_ADMIN_* (recreated each boot)
+# Sign-in self-check (passwords never printed): confirms the accounts handed out actually work.
+python - <<'PY' || true
+import os, django
+os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings"); django.setup()
+from django.contrib.auth import authenticate
+for label, email, pw in (("owner", os.environ.get("NETPILOT_ADMIN_EMAIL", ""), os.environ.get("NETPILOT_ADMIN_PASSWORD", "")),
+                         ("demo", "owner@demo.netpilot.co.ke", os.environ.get("NETPILOT_DEMO_PASSWORD", ""))):
+    if email and pw:
+        print(f"Sign-in self-check [{label}]: {'OK' if authenticate(email=email, password=pw) else 'FAILED'}")
+PY
 uvicorn config.asgi:application --host 127.0.0.1 --port 8000 --workers 1 --proxy-headers --forwarded-allow-ips '*' &
 (cd "$APP/web" && PORT=3000 HOSTNAME=127.0.0.1 node server.js) &
 wait "$CADDY_PID"
