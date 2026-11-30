@@ -64058,6 +64058,9 @@ components:
         receipt_number:
           type: string
           readOnly: true
+        receipt_id:
+          type: string
+          readOnly: true
         public_id:
           type: string
           format: uuid
@@ -64253,6 +64256,7 @@ components:
       - public_id
       - purpose
       - purpose_label
+      - receipt_id
       - receipt_number
       - reference
       - refunded_amount
