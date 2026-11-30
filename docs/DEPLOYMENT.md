@@ -1,11 +1,29 @@
 # Deployment (staging & production)
 
-## Server
+## Option A — Render (quickest demo/staging)
+
+`render.yaml` is a Render Blueprint: one Docker web service (`deploy/render/Dockerfile` — Caddy + Django/uvicorn + Next.js
+in one container) and a PostgreSQL database.
+
+1. Render Dashboard → **New → Blueprint** → connect this GitHub repository → Render reads `render.yaml`.
+2. When asked, enter `NETPILOT_DEMO_PASSWORD` (the password for the demo accounts). Secret key and encryption key are generated.
+3. Apply. The first build takes ~10 minutes; then open `https://<service>.onrender.com`.
+
+On first start the container runs migrations, seeds roles/config and (with `SEED_DEMO=true`) the labelled demo data once.
+
+Free-plan limits: the service sleeps after ~15 min without traffic (next visit takes ~1 min to wake), the free database
+expires after 30 days, uploaded files are lost on redeploy (no persistent disk), and there is no Redis, so background
+schedules (expiry/renewal reminders, router polling) don't run — tasks triggered by user actions run inline. For a real pilot
+use a paid instance + Render Key Value (set `REDIS_URL`) + a background worker running Celery, or Option B.
+
+## Option B — Your own server (Docker Compose)
+
+### Server
 Ubuntu 22.04/24.04 LTS, 4 vCPU / 8 GB RAM / 100 GB SSD to start (Nairobi or Johannesburg region for latency), Docker Engine +
 Compose plugin, firewall allowing 22 (restricted), 80, 443 and — if FreeRADIUS runs here — UDP 1812/1813 from router
 management IPs only. Keep management access for routers on a VPN (WireGuard) between the server and sites.
 
-## Steps
+### Steps
 ```bash
 git clone https://github.com/<you>/netpilot.git && cd netpilot
 cp .env.example .env

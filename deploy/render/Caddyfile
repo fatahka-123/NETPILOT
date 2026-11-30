@@ -1,0 +1,21 @@
+{
+	auto_https off
+	admin off
+	persist_config off
+}
+
+:{$PORT:10000} {
+	encode gzip
+	@metrics path /metrics /metrics/*
+	respond @metrics 404
+	@backend path /api/* /ws/* /media/* /static/* /django-admin /django-admin/* /health/
+	handle @backend {
+		reverse_proxy 127.0.0.1:8000 {
+			# Render terminates TLS; pass its X-Forwarded-Proto through so Django knows the request was HTTPS.
+			header_up X-Forwarded-Proto {http.request.header.X-Forwarded-Proto}
+		}
+	}
+	handle {
+		reverse_proxy 127.0.0.1:3000
+	}
+}

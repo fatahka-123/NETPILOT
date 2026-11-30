@@ -1,6 +1,7 @@
 "use client";
 import { QRCodeSVG } from "qrcode.react";
 import { useState } from "react";
+import { AppearancePicker } from "@/components/ThemeSwitcher";
 import AppShell from "@/components/AppShell";
 import { ResourceForm } from "@/components/ResourcePage";
 import { Alert, Badge, Button, Card, Field, Input, PageHeader, Table, Tabs, useToast } from "@/components/ui";
@@ -88,7 +89,7 @@ export default function AccountPage() {
   return (
     <AppShell portal="My account" nav={[{ items: [{ href: user ? homeFor(user) : "/", label: "Back to my portal", icon: ArrowLeft }] }]}>
       <PageHeader title="My account" subtitle={user?.email} />
-      <Tabs tabs={[{ value: "profile", label: "Profile" }, { value: "security", label: "Security" }, { value: "notifications", label: "Notifications" }, { value: "privacy", label: "Privacy" }]} value={tab} onChange={setTab} />
+      <Tabs tabs={[{ value: "profile", label: "Profile" }, { value: "security", label: "Security" }, { value: "appearance", label: "Appearance" }, { value: "notifications", label: "Notifications" }, { value: "privacy", label: "Privacy" }]} value={tab} onChange={setTab} />
       {tab === "profile" && user && (
         <Card title="Profile">
           {!user.phone && <Alert tone="warning" className="mb-4">Add a phone number to receive SMS alerts and pay with M-Pesa.</Alert>}
@@ -97,6 +98,7 @@ export default function AccountPage() {
         </Card>
       )}
       {tab === "security" && <Security />}
+      {tab === "appearance" && <Card title="Appearance" subtitle="Choose light, dark or follow your device, and a colour theme. Saved on this device." className="max-w-xl"><AppearancePicker /></Card>}
       {tab === "notifications" && <Preferences />}
       {tab === "privacy" && <Privacy />}
     </AppShell>

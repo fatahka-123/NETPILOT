@@ -13,7 +13,12 @@ def _fernet():
         if getattr(settings, "ENVIRONMENT", "development") == "production":
             raise RuntimeError("NETPILOT_FIELD_ENCRYPTION_KEY must be set in production")
         key = base64.urlsafe_b64encode(hashlib.sha256(settings.SECRET_KEY.encode()).digest()).decode()
-    return Fernet(key.encode() if isinstance(key, str) else key)
+    raw = key.encode() if isinstance(key, str) else key
+    try:
+        return Fernet(raw)
+    except ValueError:
+        # Accept any high-entropy secret (e.g. a platform-generated value) by deriving a Fernet key from it.
+        return Fernet(base64.urlsafe_b64encode(hashlib.sha256(raw).digest()))
 
 
 def encrypt_value(plain: str) -> str:

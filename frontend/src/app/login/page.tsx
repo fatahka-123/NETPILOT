@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { Logo } from "@/components/Logo";
+import ThemeSwitcher from "@/components/ThemeSwitcher";
 import { Alert, Button, Field, Input } from "@/components/ui";
 import { ApiError } from "@/lib/api";
 import { homeFor, useAuth } from "@/lib/auth";
@@ -56,7 +57,8 @@ export default function LoginPage() {
         </div>
         <p className="relative text-sm text-navy-200">Secure sign-in · two-factor authentication supported</p>
       </div>
-      <div className="flex items-center justify-center p-6">
+      <div className="relative flex items-center justify-center p-6">
+        <div className="absolute right-4 top-4"><ThemeSwitcher /></div>
         <div className="w-full max-w-sm">
           <Link href="/" className="mb-8 inline-block lg:hidden"><Logo dark /></Link>
           <h2 className="text-2xl font-bold">Sign in</h2>

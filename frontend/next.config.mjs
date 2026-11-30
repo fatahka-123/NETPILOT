@@ -4,11 +4,17 @@ const nextConfig = {
   reactStrictMode: true,
   output: "standalone",
   poweredByHeader: false,
+  // Django URLs end in "/"; stop Next from redirecting them to the slash-less form.
+  skipTrailingSlashRedirect: true,
   async rewrites() {
     // In development the Next.js server proxies API calls to Django so the browser talks to one origin.
     return [
+      { source: "/api/:path*/", destination: `${backend}/api/:path*/` },
       { source: "/api/:path*", destination: `${backend}/api/:path*` },
       { source: "/media/:path*", destination: `${backend}/media/:path*` },
+      { source: "/static/:path*", destination: `${backend}/static/:path*` },
+      { source: "/django-admin/:path*", destination: `${backend}/django-admin/:path*` },
+      { source: "/health/", destination: `${backend}/health/` },
     ];
   },
   async headers() {

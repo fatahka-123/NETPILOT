@@ -26,6 +26,13 @@ Docker build).
 **Infrastructure** — Dockerfiles (backend ASGI, frontend standalone, edge agent), docker-compose with Postgres, Redis,
 backend, Celery worker/beat, frontend, Caddy (auto-HTTPS), FreeRADIUS, Prometheus, Grafana; `.env.example` documenting every variable.
 
+**Appearance** — light / dark / system mode and 6 colour themes (NetPilot Blue, Savanna Green, Maasai Sunset, Jacaranda,
+Indian Ocean, Rose) on every page, charts included; switcher in every header and Account → Appearance; saved per device.
+Verified in Chrome: switching, persistence after reload, live system-mode following, sign-in carry-over, mobile.
+
+**Deployment** — Render Blueprint (`render.yaml`) with a single-container image, verified locally end-to-end (routing,
+HTTPS redirect, static files, login, WebSockets).
+
 **Docs** — architecture, modules, ERD, routing, API, RBAC matrix, network & payment integration, roadmap, deployment, this file.
 
 ## Pending / not yet verified

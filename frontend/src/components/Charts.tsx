@@ -1,17 +1,19 @@
 "use client";
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
-const AXIS = { fontSize: 11, fill: "#64748B" };
+const AXIS = { fontSize: 11, fill: "var(--chart-axis)" };
+export const CHART_1 = "var(--chart-1)";
+export const CHART_2 = "var(--chart-2)";
 
-export function AreaSeries({ data, x, y, height = 240, color = "#1E7BFF", format }: { data: any[]; x: string; y: string | string[]; height?: number; color?: string; format?: (v: any) => string }) {
+export function AreaSeries({ data, x, y, height = 240, color = CHART_1, format }: { data: any[]; x: string; y: string | string[]; height?: number; color?: string; format?: (v: any) => string }) {
   const keys = Array.isArray(y) ? y : [y];
-  const colors = [color, "#0B1F4D", "#10B981", "#F59E0B"];
+  const colors = [color, CHART_2, "#10B981", "#F59E0B"];
   if (!data?.length) return <p className="py-10 text-center text-sm text-slate-500">No data yet.</p>;
   return (
     <ResponsiveContainer width="100%" height={height}>
       <AreaChart data={data} margin={{ left: 0, right: 8, top: 8 }}>
         <defs>{keys.map((k, i) => <linearGradient key={k} id={`g-${k}`} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor={colors[i]} stopOpacity={0.35} /><stop offset="1" stopColor={colors[i]} stopOpacity={0} /></linearGradient>)}</defs>
-        <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+        <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" vertical={false} />
         <XAxis dataKey={x} tick={AXIS} tickLine={false} axisLine={false} minTickGap={24} />
         <YAxis tick={AXIS} tickLine={false} axisLine={false} width={48} tickFormatter={format} />
         <Tooltip formatter={(v: any) => (format ? format(v) : v)} />
@@ -21,12 +23,12 @@ export function AreaSeries({ data, x, y, height = 240, color = "#1E7BFF", format
   );
 }
 
-export function Bars({ data, x, y, height = 240, color = "#1E7BFF", format }: { data: any[]; x: string; y: string; height?: number; color?: string; format?: (v: any) => string }) {
+export function Bars({ data, x, y, height = 240, color = CHART_1, format }: { data: any[]; x: string; y: string; height?: number; color?: string; format?: (v: any) => string }) {
   if (!data?.length) return <p className="py-10 text-center text-sm text-slate-500">No data yet.</p>;
   return (
     <ResponsiveContainer width="100%" height={height}>
       <BarChart data={data} margin={{ left: 0, right: 8, top: 8 }}>
-        <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+        <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" vertical={false} />
         <XAxis dataKey={x} tick={AXIS} tickLine={false} axisLine={false} interval={0} angle={data.length > 6 ? -25 : 0} textAnchor={data.length > 6 ? "end" : "middle"} height={data.length > 6 ? 60 : 30} />
         <YAxis tick={AXIS} tickLine={false} axisLine={false} width={56} tickFormatter={format} />
         <Tooltip formatter={(v: any) => (format ? format(v) : v)} />
@@ -41,7 +43,7 @@ export function Lines({ data, x, ys, height = 240, format }: { data: any[]; x: s
   return (
     <ResponsiveContainer width="100%" height={height}>
       <LineChart data={data} margin={{ left: 0, right: 8, top: 8 }}>
-        <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+        <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" vertical={false} />
         <XAxis dataKey={x} tick={AXIS} tickLine={false} axisLine={false} minTickGap={24} />
         <YAxis tick={AXIS} tickLine={false} axisLine={false} width={48} tickFormatter={format} />
         <Tooltip formatter={(v: any) => (format ? format(v) : v)} />
@@ -54,12 +56,12 @@ export function Lines({ data, x, ys, height = 240, format }: { data: any[]; x: s
 export function Gauge({ value, label, max = 100 }: { value: number | null; label?: string; max?: number }) {
   const v = value ?? 0;
   const pct = Math.min(1, v / max);
-  const color = v >= 85 ? "#10B981" : v >= 70 ? "#1E7BFF" : v >= 50 ? "#F59E0B" : "#EF4444";
+  const color = v >= 85 ? "#10B981" : v >= 70 ? CHART_1 : v >= 50 ? "#F59E0B" : "#EF4444";
   const r = 52, c = Math.PI * r;
   return (
     <div className="flex flex-col items-center">
       <svg width="140" height="84" viewBox="0 0 140 84" role="img" aria-label={`${label || "Score"} ${value ?? "unavailable"}`}>
-        <path d="M18 76 A52 52 0 0 1 122 76" fill="none" stroke="#E2E8F0" strokeWidth="12" strokeLinecap="round" />
+        <path d="M18 76 A52 52 0 0 1 122 76" fill="none" stroke="var(--chart-grid)" strokeWidth="12" strokeLinecap="round" />
         <path d="M18 76 A52 52 0 0 1 122 76" fill="none" stroke={color} strokeWidth="12" strokeLinecap="round" strokeDasharray={`${c * pct} ${c}`} />
         <text x="70" y="70" textAnchor="middle" className="fill-navy-800 dark:fill-white" style={{ fontSize: 26, fontWeight: 800 }}>{value ?? "—"}</text>
       </svg>

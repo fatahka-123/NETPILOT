@@ -59,3 +59,5 @@ jobs:
       - run: cp .env.example .env && sed -i 's/^POSTGRES_PASSWORD=$/POSTGRES_PASSWORD=x/; s/^RADIUS_DB_PASSWORD=$/RADIUS_DB_PASSWORD=x/; s/^RADIUS_NAS_SECRET=$/RADIUS_NAS_SECRET=x/; s/^GRAFANA_ADMIN_PASSWORD=$/GRAFANA_ADMIN_PASSWORD=x/' .env
       - run: docker compose config -q
       - run: docker compose build backend frontend
+      - name: Render single-container image
+        run: docker build -f deploy/render/Dockerfile -t netpilot-render .

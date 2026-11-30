@@ -1,0 +1,31 @@
+# Single-container image for Render (or any PaaS that gives one web port).
+# Inside: Caddy on $PORT routes /api, /ws, /media, /static, /django-admin, /health to Django (uvicorn, ASGI)
+# and everything else to the Next.js server. Build context: repository root.
+FROM node:20-bookworm-slim AS web
+WORKDIR /web
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci
+COPY frontend/ .
+ENV BACKEND_URL=http://127.0.0.1:8000 NEXT_TELEMETRY_DISABLED=1
+RUN npm run build
+
+FROM caddy:2.8 AS caddy
+
+FROM python:3.13-slim-bookworm
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HOME=/home/netpilot XDG_DATA_HOME=/home/netpilot/.local/share XDG_CONFIG_HOME=/home/netpilot/.config
+COPY --from=web /usr/local/bin/node /usr/local/bin/node
+COPY --from=caddy /usr/bin/caddy /usr/local/bin/caddy
+WORKDIR /app/backend
+COPY backend/requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+COPY backend/ .
+COPY --from=web /web/.next/standalone /app/web
+COPY --from=web /web/.next/static /app/web/.next/static
+COPY --from=web /web/public /app/web/public
+COPY deploy/render/Caddyfile /app/Caddyfile
+COPY deploy/render/start.sh /app/start.sh
+RUN DJANGO_SECRET_KEY=build-only-collectstatic-key-not-used-at-runtime-000000 python manage.py collectstatic --noinput \
+    && useradd --create-home netpilot && mkdir -p /app/backend/media && chown -R netpilot /app && chmod +x /app/start.sh
+USER netpilot
+EXPOSE 10000
+CMD ["/app/start.sh"]

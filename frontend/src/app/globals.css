@@ -5,6 +5,18 @@
 :root { color-scheme: light; --font-sans: "Inter", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; --font-display: "Plus Jakarta Sans", "Inter", "Segoe UI", Roboto, sans-serif; }
 .dark { color-scheme: dark; }
 
+/* ---- Colour themes (generated; see src/lib/theme.tsx). Values are RGB channels so Tailwind opacity modifiers work. ---- */
+:root, [data-theme="netpilot"] { --navy-50: 238 243 251; --navy-100: 214 225 245; --navy-200: 169 191 232; --navy-300: 112 150 212; --navy-400: 62 108 186; --navy-500: 30 74 154; --navy-600: 22 58 124; --navy-700: 16 44 97; --navy-800: 11 31 77; --navy-900: 7 21 51; --navy-950: 4 13 33; --electric-50: 234 243 255; --electric-100: 207 227 255; --electric-200: 159 199 255; --electric-300: 102 166 255; --electric-400: 59 140 255; --electric-500: 30 123 255; --electric-600: 15 98 219; --electric-700: 12 77 173; --electric-800: 11 63 138; --electric-900: 10 51 110; --charcoal-800: 26 34 51; --charcoal-900: 17 24 39; }
+[data-theme="savanna"] { --navy-50: 240 249 245; --navy-100: 218 241 231; --navy-200: 177 224 204; --navy-300: 124 200 168; --navy-400: 78 170 132; --navy-500: 46 138 100; --navy-600: 35 111 79; --navy-700: 26 87 62; --navy-800: 19 69 48; --navy-900: 13 46 32; --navy-950: 8 29 20; --electric-50: 236 253 245; --electric-100: 209 250 229; --electric-200: 167 243 208; --electric-300: 110 231 183; --electric-400: 52 211 153; --electric-500: 5 150 105; --electric-600: 4 120 87; --electric-700: 6 95 70; --electric-800: 6 78 59; --electric-900: 2 44 34; --charcoal-800: 29 48 40; --charcoal-900: 20 36 29; }
+[data-theme="sunset"] { --navy-50: 249 241 240; --navy-100: 240 222 219; --navy-200: 223 184 178; --navy-300: 197 136 127; --navy-400: 167 92 81; --navy-500: 135 60 49; --navy-600: 109 47 37; --navy-700: 85 36 28; --navy-800: 67 27 21; --navy-900: 44 18 14; --navy-950: 29 11 8; --electric-50: 255 247 237; --electric-100: 255 237 213; --electric-200: 254 215 170; --electric-300: 253 186 116; --electric-400: 251 146 60; --electric-500: 234 88 12; --electric-600: 194 65 12; --electric-700: 154 52 18; --electric-800: 124 45 18; --electric-900: 67 20 7; --charcoal-800: 47 32 30; --charcoal-900: 36 22 20; }
+[data-theme="violet"] { --navy-50: 243 239 250; --navy-100: 226 217 242; --navy-200: 194 175 226; --navy-300: 151 122 202; --navy-400: 111 74 174; --navy-500: 79 42 142; --navy-600: 62 32 114; --navy-700: 48 24 89; --navy-800: 37 18 70; --navy-900: 24 11 47; --navy-950: 15 7 30; --electric-50: 245 243 255; --electric-100: 237 233 254; --electric-200: 221 214 254; --electric-300: 196 181 253; --electric-400: 167 139 250; --electric-500: 124 58 237; --electric-600: 109 40 217; --electric-700: 91 33 182; --electric-800: 76 29 149; --electric-900: 46 16 101; --charcoal-800: 36 28 49; --charcoal-900: 26 19 37; }
+[data-theme="ocean"] { --navy-50: 239 248 250; --navy-100: 217 238 242; --navy-200: 175 217 226; --navy-300: 122 189 202; --navy-400: 74 157 174; --navy-500: 42 125 142; --navy-600: 32 100 114; --navy-700: 24 78 89; --navy-800: 18 62 70; --navy-900: 11 41 47; --navy-950: 7 26 30; --electric-50: 240 253 250; --electric-100: 204 251 241; --electric-200: 153 246 228; --electric-300: 94 234 212; --electric-400: 45 212 191; --electric-500: 13 148 136; --electric-600: 15 118 110; --electric-700: 17 94 89; --electric-800: 19 78 74; --electric-900: 4 47 46; --charcoal-800: 28 45 49; --charcoal-900: 19 34 37; }
+[data-theme="rose"] { --navy-50: 248 241 243; --navy-100: 239 220 226; --navy-200: 219 182 194; --navy-300: 192 132 152; --navy-400: 161 87 112; --navy-500: 129 55 80; --navy-600: 104 42 63; --navy-700: 81 32 48; --navy-800: 64 24 37; --navy-900: 42 16 25; --navy-950: 27 10 16; --electric-50: 255 241 242; --electric-100: 255 228 230; --electric-200: 254 205 211; --electric-300: 253 164 175; --electric-400: 251 113 133; --electric-500: 225 29 72; --electric-600: 190 18 60; --electric-700: 159 18 57; --electric-800: 136 19 55; --electric-900: 76 5 25; --charcoal-800: 46 31 36; --charcoal-900: 35 21 26; }
+
+/* Chart tokens follow the active theme and light/dark mode */
+:root { --chart-1: rgb(var(--electric-500)); --chart-2: rgb(var(--navy-800)); --chart-grid: #E2E8F0; --chart-axis: #64748B; }
+.dark { --chart-2: rgb(var(--electric-200)); --chart-grid: rgb(255 255 255 / .08); --chart-axis: #94A3B8; }
+
 @layer base {
   body { @apply bg-slate-50 text-slate-800 antialiased dark:bg-navy-950 dark:text-slate-200; }
   h1, h2, h3 { @apply font-display tracking-tight text-navy-800 dark:text-white; }
@@ -16,7 +28,7 @@
   .input { @apply w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm placeholder:text-slate-400 focus:border-electric-500 focus:ring-2 focus:ring-electric-500/20 dark:border-white/15 dark:bg-navy-900; }
   .label { @apply mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300; }
   .link { @apply font-medium text-electric-600 hover:text-electric-700 dark:text-electric-400; }
-  .grid-bg { background-image: radial-gradient(circle at 1px 1px, rgba(30,123,255,.18) 1px, transparent 0); background-size: 28px 28px; }
+  .grid-bg { background-image: radial-gradient(circle at 1px 1px, rgb(var(--electric-500) / .18) 1px, transparent 0); background-size: 28px 28px; }
 }
 
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

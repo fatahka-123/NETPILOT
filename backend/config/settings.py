@@ -36,6 +36,10 @@ if not SECRET_KEY:
     SECRET_KEY = "dev-only-insecure-key-change-me-0123456789"
 
 ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1")
+# Render (and similar PaaS) tell the app its public hostname at runtime.
+RENDER_EXTERNAL_HOSTNAME = env("RENDER_EXTERNAL_HOSTNAME", "")
+if RENDER_EXTERNAL_HOSTNAME and RENDER_EXTERNAL_HOSTNAME not in ALLOWED_HOSTS:
+    ALLOWED_HOSTS.append(RENDER_EXTERNAL_HOSTNAME)
 
 NETPILOT_APPS = [
     "apps.core",
@@ -84,6 +88,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "whitenoise.middleware.WhiteNoiseMiddleware",  # serves /static/ (Django admin, API docs) in production
     "corsheaders.middleware.CorsMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -194,6 +199,12 @@ SPECTACULAR_SETTINGS = {
 
 CORS_ALLOWED_ORIGINS = env_list("CORS_ALLOWED_ORIGINS", "http://localhost:3000")
 CSRF_TRUSTED_ORIGINS = env_list("CSRF_TRUSTED_ORIGINS", "http://localhost:3000")
+if RENDER_EXTERNAL_HOSTNAME:
+    for _o in (f"https://{RENDER_EXTERNAL_HOSTNAME}",):
+        if _o not in CSRF_TRUSTED_ORIGINS:
+            CSRF_TRUSTED_ORIGINS.append(_o)
+        if _o not in CORS_ALLOWED_ORIGINS:
+            CORS_ALLOWED_ORIGINS.append(_o)
 
 # --------------------------------------------------------------- security
 SESSION_COOKIE_HTTPONLY = True
@@ -313,4 +324,4 @@ SENTRY_DSN = env("SENTRY_DSN", "")
 METRICS_TOKEN = env("METRICS_TOKEN", "")
 
 # Public website origin used in links we generate (referrals, certificates, share links, QR codes).
-PUBLIC_SITE_URL = env("PUBLIC_SITE_URL", "http://localhost:3000").rstrip("/")
+PUBLIC_SITE_URL = env("PUBLIC_SITE_URL", env("RENDER_EXTERNAL_URL", "http://localhost:3000")).rstrip("/")

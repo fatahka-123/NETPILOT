@@ -16,7 +16,7 @@ function Forecast() {
   return (
     <div className="grid gap-6 lg:grid-cols-3">
       <Card className="lg:col-span-2" title="Bandwidth demand forecast (peak Mbps)" subtitle={data.method} action={<DemoBadge show={data.is_based_on_simulated_data} label="Based on simulated data" />}>
-        <Lines data={chart} x="date" ys={[{ key: "actual", color: "#0B1F4D", name: "Actual" }, { key: "forecast", color: "#1E7BFF", name: "Forecast" }]} />
+        <Lines data={chart} x="date" ys={[{ key: "actual", color: "var(--chart-2)", name: "Actual" }, { key: "forecast", color: "var(--chart-1)", name: "Forecast" }]} />
         <p className="mt-2 text-sm">Trend: <b>{data.trend_mbps_per_day} Mbps/day</b> · peak hours: <b>{data.peak_hours.map((h: number) => `${h}:00`).join(", ")}</b></p>
       </Card>
       <Card title="Capacity planning">{data.capacity ? <div className="space-y-2 text-sm"><p>Upstream capacity: <b>{data.capacity.upstream_capacity_mbps} Mbps</b></p><p>Current peak utilisation: <b>{data.capacity.utilisation_now_percent}%</b></p>

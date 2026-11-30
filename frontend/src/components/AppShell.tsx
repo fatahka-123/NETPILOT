@@ -1,6 +1,6 @@
 "use client";
 import clsx from "clsx";
-import { Bell, LogOut, Menu, Moon, Search, Sun, X } from "lucide-react";
+import { Bell, LogOut, Menu, Search, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -8,21 +8,10 @@ import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { Loading } from "./ui";
 import { Logo } from "./Logo";
+import ThemeSwitcher from "./ThemeSwitcher";
 
 export type NavItem = { href: string; label: string; icon: any; code?: string };
 export type NavGroup = { title?: string; items: NavItem[] };
-
-export function useTheme() {
-  const [dark, setDark] = useState(false);
-  useEffect(() => { setDark(document.documentElement.classList.contains("dark")); }, []);
-  const toggle = () => {
-    const next = !dark;
-    setDark(next);
-    document.documentElement.classList.toggle("dark", next);
-    try { localStorage.setItem("netpilot.theme", next ? "dark" : "light"); } catch { /* ignore */ }
-  };
-  return { dark, toggle };
-}
 
 function GlobalSearch() {
   const [q, setQ] = useState("");
@@ -94,7 +83,6 @@ export default function AppShell({ nav, children, portal, allow }: { nav: NavGro
   const router = useRouter();
   const path = usePathname();
   const [open, setOpen] = useState(false);
-  const { dark, toggle } = useTheme();
 
   useEffect(() => { if (!loading && !user) router.replace(`/login?next=${encodeURIComponent(path)}`); }, [loading, user, router, path]);
   useEffect(() => setOpen(false), [path]);
@@ -148,7 +136,7 @@ export default function AppShell({ nav, children, portal, allow }: { nav: NavGro
         {user.permissions.length > 0 ? <GlobalSearch /> : <div className="flex-1" />}
         <div className="ml-auto flex items-center gap-1">
           {user.is_demo && <span className="mr-2 hidden rounded-full bg-violet-100 px-2.5 py-1 text-xs font-medium text-violet-700 sm:inline dark:bg-violet-500/15 dark:text-violet-300">Demo account</span>}
-          <button onClick={toggle} aria-label="Toggle dark mode" className="rounded-xl p-2 text-slate-500 hover:bg-slate-100 dark:hover:bg-white/5">{dark ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}</button>
+          <ThemeSwitcher />
           <NotificationBell />
           <Link href="/account" className="ml-1 hidden items-center gap-2 rounded-xl px-2 py-1.5 hover:bg-slate-100 sm:flex dark:hover:bg-white/5">
             <span className="flex h-8 w-8 items-center justify-center rounded-full bg-electric-500 text-sm font-bold text-white">{(user.first_name || user.email)[0].toUpperCase()}</span>

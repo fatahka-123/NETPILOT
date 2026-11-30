@@ -1,0 +1,43 @@
+# Render Blueprint: Dashboard → New → Blueprint → pick this repository.
+# Free plan: the service sleeps after ~15 min idle (first request then takes ~1 min) and the free database expires
+# after 30 days. Background schedules (Celery beat) and Redis are not included on this plan — see docs/DEPLOYMENT.md.
+services:
+  - type: web
+    name: netpilot
+    runtime: docker
+    plan: free
+    dockerfilePath: ./deploy/render/Dockerfile
+    dockerContext: .
+    healthCheckPath: /
+    autoDeploy: true
+    envVars:
+      - key: NETPILOT_ENV
+        value: staging
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: NETPILOT_FIELD_ENCRYPTION_KEY
+        generateValue: true
+      - key: DATABASE_URL
+        fromDatabase:
+          name: netpilot-db
+          property: connectionString
+      - key: SEED_DEMO
+        value: "true"
+      - key: NETPILOT_DEMO_PASSWORD
+        sync: false        # you are asked for this when creating the Blueprint
+      - key: MPESA_MODE
+        value: demo
+      - key: MIKROTIK_MODE
+        value: demo
+      - key: RADIUS_MODE
+        value: demo
+      - key: SMS_MODE
+        value: demo
+      - key: AI_MODE
+        value: demo
+
+databases:
+  - name: netpilot-db
+    plan: free
+    databaseName: netpilot
+    user: netpilot

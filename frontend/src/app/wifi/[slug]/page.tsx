@@ -7,6 +7,7 @@
 import { CheckCircle2, Clock, Gift, KeyRound, Smartphone, Wifi } from "lucide-react";
 import { useParams, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
+import ThemeSwitcher from "@/components/ThemeSwitcher";
 import { Alert, Button, Field, Input, Loading, Spinner } from "@/components/ui";
 import { get, post } from "@/lib/api";
 import { kes, validKePhone } from "@/lib/format";
@@ -70,6 +71,7 @@ function Portal() {
   return (
     <main className="min-h-screen bg-slate-50 px-4 py-8 dark:bg-charcoal-900">
       <div className="mx-auto max-w-md">
+        <div className="mb-2 flex justify-end"><ThemeSwitcher /></div>
         <div className="mb-6 text-center">
           {loc.portal_logo ? <img src={loc.portal_logo} alt="" className="mx-auto h-14" /> : <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl text-white" style={{ background: color }}><Wifi className="h-7 w-7" /></div>}
           <h1 className="mt-3 text-2xl font-bold">{loc.portal_title || `${loc.name} Wi-Fi`}</h1>

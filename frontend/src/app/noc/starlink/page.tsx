@@ -12,7 +12,7 @@ function History({ t }: { t: any }) {
   const map = (k: string, f = 1) => (data.series[k] ?? []).map((p: any) => ({ t: new Date(p.t).toLocaleString([], { day: "2-digit", hour: "2-digit" }), v: +(p.v / f).toFixed(2) }));
   return (
     <Card title={<span className="flex items-center gap-2">{t.name}<Badge>{t.status}</Badge></span>} subtitle={`${t.service_plan || ""} · kit ${t.kit_number || "—"} · ${data.interruptions} interruptions (48h)`}>
-      <Lines data={map("latency_ms")} x="t" ys={[{ key: "v", color: "#1E7BFF", name: "Latency ms" }]} height={180} />
+      <Lines data={map("latency_ms")} x="t" ys={[{ key: "v", color: "var(--chart-1)", name: "Latency ms" }]} height={180} />
       {data.series.downlink_throughput_bps && <Lines data={map("downlink_throughput_bps", 1e6)} x="t" ys={[{ key: "v", color: "#10B981", name: "Downlink Mbps" }]} height={160} />}
       {data.unavailable_metrics?.length > 0 && <p className="mt-2 text-xs text-slate-500">Not available via the supported interface for this terminal: {data.unavailable_metrics.join(", ")}.</p>}
     </Card>

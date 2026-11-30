@@ -37,7 +37,7 @@ export default function NOC() {
               {u.unavailable_metrics?.length > 0 && <p className="mt-1 text-xs text-slate-400">Not exposed by this terminal/interface: {u.unavailable_metrics.join(", ")}</p>}
               {u.metrics?.simulated && <DemoBadge label="Simulated" />}
             </div>))}</div>
-          <Lines data={latency} x="t" ys={[{ key: "latency", color: "#1E7BFF", name: "Latency (ms)" }]} height={200} />
+          <Lines data={latency} x="t" ys={[{ key: "latency", color: "var(--chart-1)", name: "Latency (ms)" }]} height={200} />
         </Card>
         <Card title="Open alerts" action={<Link href="/noc/alerts" className="link text-sm">All</Link>}>
           <ul className="space-y-2">{(alerts.data?.results ?? []).slice(0, 8).map((a: any) => <li key={a.id} className="flex items-start gap-2 text-sm"><Badge>{a.severity}</Badge><span>{a.message}<span className="block text-xs text-slate-500">{dt(a.created_at)}</span></span></li>)}</ul>

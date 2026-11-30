@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { homeFor, useAuth } from "@/lib/auth";
 import { Logo } from "../Logo";
+import ThemeSwitcher from "../ThemeSwitcher";
 import { Button } from "../ui";
 
 const NAV = [
@@ -29,11 +30,13 @@ export default function PublicLayout({ children }: { children: React.ReactNode }
               className={`rounded-lg px-3 py-2 text-sm font-medium ${path === n.href ? "text-white" : "text-navy-100 hover:text-white"}`}>{n.label}</Link>)}
           </nav>
           <div className="ml-auto hidden items-center gap-2 lg:flex">
+            <ThemeSwitcher onDark />
             {user ? <Button href={homeFor(user)} size="sm">My NetPilot</Button> : <>
               <Link href="/login" className="px-3 text-sm font-medium text-navy-100 hover:text-white">Sign in</Link>
               <Button href="/join" size="sm">Get connected</Button></>}
           </div>
-          <button className="ml-auto text-white lg:hidden" aria-label={open ? "Close menu" : "Open menu"} onClick={() => setOpen(!open)}>{open ? <X /> : <Menu />}</button>
+          <div className="ml-auto lg:hidden"><ThemeSwitcher onDark /></div>
+          <button className="text-white lg:hidden" aria-label={open ? "Close menu" : "Open menu"} onClick={() => setOpen(!open)}>{open ? <X /> : <Menu />}</button>
         </div>
         {open && (
           <nav aria-label="Mobile" className="space-y-1 border-t border-white/10 px-4 pb-4 pt-2 lg:hidden">

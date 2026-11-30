@@ -40,12 +40,12 @@ export default function Executive() {
       </div>
       <div className="mt-6 grid gap-6 lg:grid-cols-3">
         <Card title="Revenue by package"><Bars data={r.by_package.map((x: any) => ({ name: x.product__name, total: Number(x.total) }))} x="name" y="total" format={(v) => `${(v / 1000).toFixed(0)}k`} /></Card>
-        <Card title="Revenue by location"><Bars data={r.by_location.map((x: any) => ({ name: x.customer__coverage_zone__name, total: Number(x.total) }))} x="name" y="total" color="#0B1F4D" format={(v) => `${(v / 1000).toFixed(0)}k`} /></Card>
+        <Card title="Revenue by location"><Bars data={r.by_location.map((x: any) => ({ name: x.customer__coverage_zone__name, total: Number(x.total) }))} x="name" y="total" color="var(--chart-2)" format={(v) => `${(v / 1000).toFixed(0)}k`} /></Card>
         <Card title="Payment methods"><Bars data={r.by_method.map((x: any) => ({ name: x.method, total: Number(x.total) }))} x="name" y="total" color="#10B981" format={(v) => `${(v / 1000).toFixed(0)}k`} /></Card>
       </div>
       <div className="mt-6 grid gap-6 lg:grid-cols-3">
         <Card title="Customer growth"><Bars data={d.growth} x="month" y="new_customers" /></Card>
-        <Card title="Renewal trend"><Bars data={d.renewal_trend} x="month" y="renewals" color="#0B1F4D" /></Card>
+        <Card title="Renewal trend"><Bars data={d.renewal_trend} x="month" y="renewals" color="var(--chart-2)" /></Card>
         <Card title="Work queue">
           <div className="space-y-3">
             <Link href="/support-desk" className="flex items-center justify-between rounded-xl bg-slate-50 p-4 hover:bg-slate-100 dark:bg-white/5"><span className="flex items-center gap-2"><ClipboardList className="h-5 w-5 text-electric-500" />Pending support tickets</span><b>{d.support.pending_tickets}</b></Link>
