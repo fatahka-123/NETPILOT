@@ -24,7 +24,19 @@ COPY --from=web /web/.next/static /app/web/.next/static
 COPY --from=web /web/public /app/web/public
 COPY deploy/render/Caddyfile /app/Caddyfile
 COPY deploy/render/start.sh /app/start.sh
+# Render passes service environment variables to `docker build` as build args.
+ARG NETPILOT_DEMO_PASSWORD
+ARG SEED_DEMO
+# Same key the running service uses, so encrypted demo fields (e.g. PPPoE passwords) decrypt at runtime.
+ARG NETPILOT_FIELD_ENCRYPTION_KEY
+# Bake a migrated (and, for demos, seeded) SQLite database into the image so a free instance waking from sleep
+# starts in seconds instead of re-running ~200 migrations. Ignored when DATABASE_URL points at PostgreSQL.
 RUN DJANGO_SECRET_KEY=build-only-collectstatic-key-not-used-at-runtime-000000 python manage.py collectstatic --noinput \
+    && NETPILOT_FIELD_ENCRYPTION_KEY="$NETPILOT_FIELD_ENCRYPTION_KEY" DJANGO_SECRET_KEY=build-only-key-0000000000000000000000000000000000000 DATABASE_URL=sqlite:////app/backend/db.sqlite3 python manage.py migrate --noinput \
+    && if [ -n "$NETPILOT_FIELD_ENCRYPTION_KEY" ]; then \
+         NETPILOT_FIELD_ENCRYPTION_KEY="$NETPILOT_FIELD_ENCRYPTION_KEY" DJANGO_SECRET_KEY=build-only-key-0000000000000000000000000000000000000 DATABASE_URL=sqlite:////app/backend/db.sqlite3 python manage.py seed_demo --minimal; \
+         if [ "$SEED_DEMO" = "true" ] && [ -n "$NETPILOT_DEMO_PASSWORD" ]; then NETPILOT_FIELD_ENCRYPTION_KEY="$NETPILOT_FIELD_ENCRYPTION_KEY" DJANGO_SECRET_KEY=build-only-key-0000000000000000000000000000000000000 DATABASE_URL=sqlite:////app/backend/db.sqlite3 python manage.py seed_demo > /dev/null; fi; \
+       fi \
     && useradd --create-home netpilot && mkdir -p /app/backend/media && chown -R netpilot /app && chmod +x /app/start.sh
 USER netpilot
 EXPOSE 10000
