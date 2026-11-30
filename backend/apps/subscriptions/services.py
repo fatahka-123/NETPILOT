@@ -272,3 +272,113 @@ def check_fair_usage(sub):
         notify(sub.customer.user, "fair_usage_applied", {"threshold": pkg.fup_threshold_gb})
         return True
     return False
+
+
+# --------------------------------------------------------------------------------------------------------------
+# Account-number (Paybill) payments and paid upgrades
+# --------------------------------------------------------------------------------------------------------------
+_HOME_ORDER = ["active", "grace", "suspended", "expired", "pending", "pending_installation"]
+
+
+def home_subscription(customer):
+    """The customer's home internet subscription that account-number payments renew (live ones first)."""
+    from django.db.models import Case, IntegerField, Value, When
+
+    rank = Case(*[When(status=s, then=Value(i)) for i, s in enumerate(_HOME_ORDER)], default=Value(99), output_field=IntegerField())
+    return (customer.subscriptions.filter(package__category="internet", status__in=_HOME_ORDER)
+            .select_related("package").annotate(_rank=rank).order_by("_rank", "-expires_at").first())
+
+
+def apply_account_balance(customer, *, payment=None, max_periods=12):
+    """Turn prepaid account balance (e.g. Paybill payments to the account number) into service time.
+
+    Renews the home subscription one full period at a time while the balance covers the price, so a customer can pay
+    exactly, pay in instalments (balance accumulates), or pay ahead (several periods). Leftover stays as balance.
+    Returns the number of periods applied.
+    """
+    from apps.customers.models import Customer
+
+    with transaction.atomic():
+        customer = Customer.objects.select_for_update().get(pk=customer.pk)
+        sub = home_subscription(customer)
+        if not sub or sub.status == "pending_installation":
+            return 0  # held until the installation is completed
+        price = Decimal(sub.package.price)
+        if price <= 0:
+            return 0
+        periods = min(int(Decimal(customer.account_balance) // price), max_periods)
+        if periods <= 0:
+            return 0
+        customer.account_balance = Decimal(customer.account_balance) - price * periods
+        customer.save(update_fields=["account_balance"])
+        activate_or_extend(sub, payment=payment, minutes=sub.package.service_minutes * periods)
+        log(sub, "renewed_from_account_balance", periods=periods, amount=str(price * periods),
+            payment=getattr(payment, "pk", None), balance_left=str(customer.account_balance))
+        return periods
+
+
+def _per_minute(pkg):
+    return Decimal(pkg.price) / Decimal(pkg.service_minutes or 1)
+
+
+def quote_package_change(sub, new_package):
+    """Price a package change. Upgrades on a live subscription cost the difference for the time left (rounded UP to
+    whole shillings, M-Pesa only takes whole amounts); the expiry date does not change. Downgrades are free and take
+    effect at the next renewal. Changes on a non-live subscription simply switch the package before renewing."""
+    import math
+
+    from rest_framework.exceptions import ValidationError
+
+    old = sub.package
+    if new_package.pk == old.pk:
+        raise ValidationError({"package": "You're already on this package."})
+    if new_package.category != old.category:
+        raise ValidationError({"package": "You can only switch between packages of the same type."})
+    if not new_package.is_active or not new_package.is_available(sub.customer.coverage_zone):
+        raise ValidationError({"package": "This package isn't available in your area."})
+    now = timezone.now()
+    live = sub.status in ("active", "grace") and sub.expires_at and sub.expires_at > now
+    remaining_min = Decimal((sub.expires_at - now).total_seconds() / 60) if live else Decimal(0)
+    unused = (_per_minute(old) * remaining_min).quantize(Decimal("0.01"))
+    new_cost = (_per_minute(new_package) * remaining_min).quantize(Decimal("0.01"))
+    q = {"subscription": sub.pk, "current_package": {"id": old.pk, "name": old.name, "price": str(old.price)},
+         "new_package": {"id": new_package.pk, "name": new_package.name, "price": str(new_package.price)},
+         "days_remaining": round(float(remaining_min) / 1440, 2), "expires_at": sub.expires_at,
+         "credit_for_unused_time": str(unused), "cost_of_new_package_for_remaining_time": str(new_cost)}
+    if not live:
+        q.update(kind="switch", amount_due="0", applies="now",
+                 explanation=f"Your service isn't running, so we'll switch you to {new_package.name} now. "
+                             f"Renew at {new_package.price} to start using it.")
+    elif new_cost > unused:
+        due = max(1, math.ceil(new_cost - unused))
+        q.update(kind="upgrade", amount_due=str(due), applies="after_payment",
+                 explanation=f"You have {q['days_remaining']} days left on {old.name} (worth KES {unused}). The same time on "
+                             f"{new_package.name} costs KES {new_cost}, so you pay the difference of KES {due}. Your renewal "
+                             f"date stays {timezone.localtime(sub.expires_at):%d %b %Y}.")
+    else:
+        q.update(kind="downgrade", amount_due="0", applies="next_renewal",
+                 explanation=f"{new_package.name} costs less, so there's nothing to pay now. You keep {old.name} until "
+                             f"{timezone.localtime(sub.expires_at):%d %b %Y}, then renew on {new_package.name}.")
+    return q
+
+
+def apply_paid_upgrade(sub, new_package, payment):
+    """Called from payment fulfilment once the upgrade difference is verified. Idempotent."""
+    with transaction.atomic():
+        sub = Subscription.objects.select_for_update().select_related("package", "customer").get(pk=sub.pk)
+        if sub.package_id == new_package.pk:
+            return sub  # already applied (duplicate delivery)
+        live = sub.status in ("active", "grace") and sub.expires_at and sub.expires_at > timezone.now()
+        change_package(sub, new_package, prorate=False)  # keeps the expiry date; pushes the new speed to the network
+        log(sub, "upgrade_paid", payment=payment.pk, amount=str(payment.amount), to=new_package.code)
+        if not live:
+            # Service lapsed between quote and payment: keep the money as balance and use it towards the new package.
+            customer = sub.customer
+            customer.account_balance = Decimal(customer.account_balance) + Decimal(payment.amount)
+            customer.save(update_fields=["account_balance"])
+            transaction.on_commit(lambda: apply_account_balance(customer, payment=payment))
+    from apps.notifications.services import notify
+
+    notify(sub.customer.user, "package_changed", {"package": new_package.name,
+                                                   "expires_at": timezone.localtime(sub.expires_at).strftime("%d %b %Y %H:%M") if sub.expires_at else ""})
+    return sub

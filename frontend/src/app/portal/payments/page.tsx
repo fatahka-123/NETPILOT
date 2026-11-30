@@ -6,6 +6,7 @@ import { Badge, Button, Card, Field, Input, Modal, PageHeader, Stat, Table, Tabs
 import { download, post } from "@/lib/api";
 import { date, dt, kes } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
+import PaybillCard from "@/components/PaybillCard";
 import { Gift, Receipt, Wallet } from "lucide-react";
 
 export default function Payments() {
@@ -29,6 +30,7 @@ export default function Payments() {
         <Stat icon={Gift} label="Promotional credit" value={kes(wallet.data?.balance)} hint={wallet.data?.note} />
         <Stat icon={Wallet} label="Payments made" value={pays.data?.count ?? "—"} />
       </div>
+      <div className="mb-6"><PaybillCard onPaid={() => pays.reload()} /></div>
       <Tabs value={tab} onChange={setTab} tabs={[{ value: "payments", label: "Payment history" }, { value: "receipts", label: "Receipts" }, { value: "invoices", label: "Invoices" }, { value: "credit", label: "Credit history" }]} />
       <Card>
         {tab === "payments" && <Table rows={pays.data?.results ?? []} columns={[

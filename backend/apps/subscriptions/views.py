@@ -19,7 +19,8 @@ class SubscriptionViewSet(NetPilotViewSet):
     serializer_class = SubscriptionSerializer
     module = "subscriptions"
     owner_field = "customer__user"
-    owner_actions = {"list", "retrieve", "subscribe", "renew", "change_package", "schedule_change", "cancel",
+    # Customers change packages through upgrade_quote/upgrade (pay the difference); change_package is staff-only.
+    owner_actions = {"list", "retrieve", "subscribe", "renew", "upgrade_quote", "upgrade", "schedule_change", "cancel",
                      "events", "diagnose", "toggle_auto_renew"}
     audit_category = "subscription"
     filterset_fields = ["status", "package", "customer", "is_trial", "auto_renew"]
@@ -78,6 +79,44 @@ class SubscriptionViewSet(NetPilotViewSet):
                                phone=request.data.get("phone") or sub.customer.user.phone,
                                promo_code=request.data.get("promo_code", ""), initiated_by=request.user)
         return response.Response(PaymentSerializer(pay).data, status=201)
+
+    def _target_package(self, request):
+        new = Product.objects.filter(pk=request.data.get("package") or request.query_params.get("to"), is_active=True).first()
+        if not new:
+            raise ValidationError({"package": "Choose a package."})
+        return new
+
+    @decorators.action(detail=True, methods=["get"])
+    def upgrade_quote(self, request, pk=None):
+        """What changing to ?to=<package id> would cost now, with a plain-language breakdown."""
+        return response.Response(services.quote_package_change(self.get_object(), self._target_package(request)))
+
+    @decorators.action(detail=True, methods=["post"])
+    def upgrade(self, request, pk=None):
+        """Upgrade: charge the prorated difference by STK (or Paybill with the account number); the package switches
+        automatically once the payment is verified. Downgrade: scheduled for the next renewal. Not running: switch now."""
+        sub = self.get_object()
+        new = self._target_package(request)
+        quote = services.quote_package_change(sub, new)
+        out = {"quote": quote, "account_number": sub.customer.account_number}
+        if quote["kind"] == "upgrade":
+            from apps.payments.serializers import PaymentSerializer
+            from apps.payments.services import initiate_payment
+
+            pay = initiate_payment(customer=sub.customer, purpose="upgrade", subscription=sub, product=new,
+                                   amount=quote["amount_due"], phone=request.data.get("phone") or sub.customer.user.phone,
+                                   initiated_by=request.user, description=f"Upgrade to {new.name}"[:13])
+            services.log(sub, "upgrade_requested", request.user, to=new.code, amount=quote["amount_due"], payment=pay.pk)
+            out["payment"] = PaymentSerializer(pay).data
+        elif quote["kind"] == "downgrade":
+            ScheduledChange.objects.filter(subscription=sub, status="scheduled").update(status="cancelled")
+            sc = ScheduledChange.objects.create(subscription=sub, new_package=new, effective_at=sub.expires_at,
+                                                requested_by=request.user, note="Downgrade at renewal")
+            out["scheduled"] = ScheduledChangeSerializer(sc).data
+        else:
+            services.change_package(sub, new, actor=request.user, prorate=False)
+            out["subscription"] = SubscriptionSerializer(sub).data
+        return response.Response(out, status=201)
 
     @decorators.action(detail=True, methods=["post"])
     def change_package(self, request, pk=None):

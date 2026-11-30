@@ -25,6 +25,14 @@ DEFAULTS = {
         "en": ("Subscription renewed", "Thank you! {package} renewed — now valid until {expires_at}."),
         "sw": ("Usajili umerudishwa", "Asante! {package} imerudishwa — sasa inatumika hadi {expires_at}."),
     },
+    "package_changed": {
+        "en": ("Package upgraded", "Payment received. You're now on {package}, valid until {expires_at}. Enjoy the extra speed!"),
+        "sw": ("Kifurushi kimeboreshwa", "Malipo yamepokelewa. Sasa uko kwenye {package}, hadi {expires_at}. Furahia kasi zaidi!"),
+    },
+    "balance_received": {
+        "en": ("Payment received", "We received KES {amount} for account {account_number}. Balance KES {balance}; KES {needed} more renews {package}."),
+        "sw": ("Malipo yamepokelewa", "Tumepokea KES {amount} kwa akaunti {account_number}. Salio KES {balance}; ongeza KES {needed} kulipia {package}."),
+    },
     "renewal_reminder": {
         "en": ("Renewal reminder", "Your {package} plan expires {expires_at} (in {hours}h). Renew KES {price} via M-Pesa in the NetPilot app."),
         "sw": ("Kikumbusho cha kulipia", "Kifurushi chako cha {package} kinaisha {expires_at} (saa {hours}). Lipia KES {price} kupitia M-Pesa."),
@@ -100,6 +108,7 @@ DEFAULTS = {
 
 CATEGORY = {
     "renewal_reminder": "billing", "payment_confirmation": "billing", "payment_failed": "billing", "invoice_issued": "billing",
+    "package_changed": "billing", "balance_received": "billing",
     "service_interruption": "service", "network_restored": "service", "incident_update": "service",
     "maintenance_scheduled": "service", "new_offer": "marketing", "referral_reward": "rewards",
     "ticket_update": "support", "technician_appointment": "support", "security_alert": "security",

@@ -32,6 +32,34 @@ invoice, top up promotional credit, issue hotspot voucher, enrol in course, mark
 (downloadable as PDF), notify the customer (in-app/SMS/WhatsApp/email per preferences), award renewal reward points and record
 partner commission.
 
+## Account-number payments (Paybill)
+Every customer has a unique account number (e.g. `NP26000001`, shown in the portal with a copy button). When a customer
+pays the Paybill with that account number, the C2B confirmation is matched to them (case-insensitive) and:
+
+1. If they have an unpaid request for **exactly** that amount from the last 48 hours (e.g. an upgrade difference whose STK
+   prompt they missed), the payment completes that request.
+2. Otherwise the amount is added to their **account balance**, and the home internet subscription is renewed one full
+   period at a time while the balance covers the price (`apply_account_balance`):
+   - exact amount → renewed; partial → held, the customer is told how much more is needed; instalments add up;
+   - extra → several periods ahead (max 12), the remainder stays as balance.
+   Service time for installs not yet completed is held until the technician finishes.
+3. Unknown account numbers are stored as **unmatched** for finance to assign; duplicate Safaricom retries are ignored.
+
+Endpoints: `GET /api/v1/payments/paybill/` (business number, account number, balance, amount to renew) and, in demo mode
+only, `POST /api/v1/payments/paybill/simulate/ {amount}` which runs the exact C2B confirmation path.
+
+## Package upgrades (pay the difference)
+`GET /api/v1/subscriptions/subscriptions/{id}/upgrade_quote/?to={package}` prices a change:
+- **Upgrade** on a running plan: `ceil((new price per minute − old price per minute) × minutes left)`, at least KES 1.
+  Example: 15 days left of 30 on KES 1,999 → KES 2,999 = **KES 500**. The renewal date does not change.
+- **Downgrade**: free, scheduled for the next renewal.
+- **Not running**: switch now, then renew at the new price.
+
+`POST …/upgrade/ {package, phone}` sends an STK prompt for the difference (purpose `upgrade`). Nothing changes until the
+payment is verified; fulfilment then switches the package, pushes the new speed to the router/RADIUS and notifies the
+customer. If the prompt is missed, paying the same amount by Paybill with the account number completes it. Customers can
+no longer change packages for free; staff can still use `change_package`.
+
 ## Promotional credit wallet
 Credit (refund credits, outage credits, rewards, promotions) can only be spent on NetPilot services; it is **not**
 stored value/e-money and cannot be withdrawn. Expiry supported.

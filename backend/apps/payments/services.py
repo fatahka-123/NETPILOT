@@ -10,9 +10,11 @@ Fulfilment is idempotent: duplicate callbacks are recorded and ignored.
 """
 import logging
 import secrets
+from datetime import timedelta
 from decimal import Decimal
 
 from django.db import IntegrityError, transaction
+from django.db.models import F
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
@@ -216,8 +218,24 @@ def fulfil_payment(payment_id):
 
             activate_paid_enrollments(pay)
         elif pay.purpose == "topup" and pay.customer:
-            pay.customer.account_balance += pay.amount
-            pay.customer.save(update_fields=["account_balance"])
+            from apps.customers.models import Customer
+            from apps.subscriptions.services import apply_account_balance, home_subscription
+
+            Customer.objects.filter(pk=pay.customer_id).update(account_balance=F("account_balance") + pay.amount)
+            periods = apply_account_balance(pay.customer, payment=pay)
+            if not periods:
+                c = Customer.objects.get(pk=pay.customer_id)
+                sub = home_subscription(c)
+                if sub and sub.package.price:
+                    from apps.notifications.services import notify
+
+                    notify(c.user, "balance_received", {"amount": pay.amount, "account_number": c.account_number,
+                                                        "balance": c.account_balance, "package": sub.package.name,
+                                                        "needed": max(Decimal(0), Decimal(sub.package.price) - c.account_balance)})
+        elif pay.purpose == "upgrade" and pay.subscription and pay.product:
+            from apps.subscriptions.services import apply_paid_upgrade
+
+            apply_paid_upgrade(pay.subscription, pay.product, pay)
         elif pay.product and pay.customer and pay.purpose in ("cloud", "academy", "security"):
             from apps.subscriptions.models import Subscription
             from apps.subscriptions.services import activate_or_extend
@@ -284,6 +302,14 @@ def process_c2b(payload, *, source_ip=None, token_valid=False, ip_allowed=True, 
 
     customer = Customer.objects.filter(account_number__iexact=ref).first()
     pending = Payment.objects.filter(reference__iexact=ref, status__in=["pending", "processing"]).first()
+    amount = Decimal(str(payload.get("TransAmount", "0")))
+    if not pending and customer:
+        # The customer may pay an STK request they missed (e.g. an upgrade difference) via Paybill with their account
+        # number: match their most recent unpaid request for exactly this amount from the last 48 hours.
+        pending = (Payment.objects.filter(customer=customer, status__in=["pending", "processing", "failed", "cancelled", "timeout"],
+                                          amount=amount, created_at__gte=timezone.now() - timedelta(hours=48),
+                                          mpesa_receipt__isnull=True, fulfilled_at__isnull=True)
+                   .exclude(purpose="topup").order_by("-created_at").first())
     if not confirm:
         ok = bool(customer or pending)
         cb.processed = True
@@ -294,18 +320,18 @@ def process_c2b(payload, *, source_ip=None, token_valid=False, ip_allowed=True, 
         cb.is_duplicate = cb.processed = True
         cb.save()
         return {"ResultCode": "0", "ResultDesc": "Duplicate ignored"}
-    amount = Decimal(str(payload.get("TransAmount", "0")))
     with transaction.atomic():
         if pending and pending.amount == amount:
             pay = pending
             pay.method = "mpesa_c2b"
         else:
+            # Account-number payment: credited to the customer's account balance, which renews their home internet
+            # one full period at a time (see apply_account_balance) — exact, partial and advance payments all work.
+            from apps.subscriptions.services import home_subscription
+
             pay = Payment(customer=customer, purpose="topup" if customer else "other", amount=amount, method="mpesa_c2b",
-                          reference=new_reference("CB"), phone=normalize_ke_phone(str(payload.get("MSISDN", ""))[:15]))
-            if customer:
-                active = customer.subscriptions.filter(status__in=["active", "grace", "suspended", "expired"]).select_related("package").first()
-                if active and amount >= active.package.price:
-                    pay.purpose, pay.subscription, pay.product = "renewal", active, active.package
+                          reference=new_reference("CB"), phone=normalize_ke_phone(str(payload.get("MSISDN", ""))[:15]),
+                          subscription=home_subscription(customer) if customer else None)
         pay.mpesa_receipt = receipt
         pay.payer_name = " ".join(filter(None, [payload.get("FirstName"), payload.get("LastName")]))[:120]
         pay.status = "completed" if pay.customer else "unmatched"

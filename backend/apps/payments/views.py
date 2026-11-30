@@ -389,3 +389,78 @@ class FinancialStatementView(views.APIView):
         rows += [(f"Expense: {e['category']}", -e["total"]) for e in s["expenses_by_category"]]
         rows += [("Net operating income", s["net_operating_income"]), ("MRR", s["monthly_recurring_revenue"])]
         return export(request, "income-statement", f"Income statement — last {s['period_days']} days", ["Line", "KES"], rows)
+
+
+def _customer_from(request, account_number=None):
+    from apps.customers.models import Customer
+
+    if account_number and request.user.has_code("finance.view"):
+        c = Customer.objects.filter(account_number__iexact=account_number.strip()).first()
+        if not c:
+            raise ValidationError({"account_number": "No customer with that account number."})
+        return c
+    c = getattr(request.user, "customer", None)
+    if not c:
+        raise ValidationError("No customer account is linked to this login.")
+    return c
+
+
+class PaybillInfoView(views.APIView):
+    """How a customer pays by M-Pesa Paybill: business number + their unique account number, current balance and
+    what the next renewal needs. Staff with finance.view can look up ?account_number=."""
+
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        from apps.core.integrations import integration_mode
+        from apps.subscriptions.services import home_subscription
+
+        c = _customer_from(request, request.query_params.get("account_number"))
+        sub = home_subscription(c)
+        mode = integration_mode("mpesa")
+        price = sub.package.price if sub else None
+        return response.Response({
+            "business_number": settings.MPESA.get("SHORTCODE") or None, "account_number": c.account_number, "mode": mode,
+            "account_balance": str(c.account_balance), "subscription": sub and {
+                "id": sub.id, "package": sub.package.name, "price": str(price), "status": sub.status, "expires_at": sub.expires_at},
+            "amount_to_renew": str(max(0, (price or 0) - c.account_balance)) if sub else None,
+            "steps": ["Open M-Pesa → Lipa na M-Pesa → Pay Bill",
+                      f"Business number: {settings.MPESA.get('SHORTCODE')}" if settings.MPESA.get("SHORTCODE")
+                      else "Business number: shown here once NetPilot's Paybill is connected",
+                      f"Account number: {c.account_number}", "Enter the amount and your PIN"],
+            "how_it_works": "Payments to your account number are added to your balance. Each time the balance covers your "
+                            "package price, your internet is renewed automatically — pay in full, in parts, or ahead."})
+
+
+class PaybillSimulateView(views.APIView):
+    """DEMO MODE ONLY: simulate Safaricom's Paybill confirmation for an account number, exactly as a real C2B callback
+    would arrive. Refused unless the M-Pesa integration is in demo mode."""
+
+    permission_classes = [permissions.IsAuthenticated]
+    throttle_classes = [throttling.UserRateThrottle]
+
+    def post(self, request):
+        import secrets
+        from decimal import Decimal, InvalidOperation
+
+        from apps.core.integrations import integration_mode
+
+        if integration_mode("mpesa") != "demo":
+            raise PermissionDenied("Paybill simulation is only available in demo mode.")
+        c = _customer_from(request, request.data.get("account_number"))
+        try:
+            amount = Decimal(str(request.data.get("amount", ""))).quantize(Decimal("1"))
+        except (InvalidOperation, ValueError):
+            raise ValidationError({"amount": "Enter an amount in KES."})
+        if amount < 1 or amount > 150000:
+            raise ValidationError({"amount": "Enter between KES 1 and 150,000."})
+        payload = {"TransactionType": "Pay Bill", "TransID": "DEMO" + secrets.token_hex(4).upper(), "TransAmount": str(amount),
+                   "BusinessShortCode": settings.MPESA.get("SHORTCODE") or "DEMO", "BillRefNumber": c.account_number,
+                   "MSISDN": c.user.phone or "254700000000", "FirstName": c.user.first_name or "Demo"}
+        result = services.process_c2b(payload, source_ip=client_ip(request), token_valid=True, ip_allowed=True, confirm=True)
+        pay = Payment.objects.filter(mpesa_receipt=payload["TransID"]).first()
+        if pay:
+            Payment.objects.filter(pk=pay.pk).update(is_demo=True)
+        c.refresh_from_db()
+        return response.Response({"result": result, "receipt": payload["TransID"], "payment_id": pay and pay.pk,
+                                  "account_balance": str(c.account_balance)}, status=201)

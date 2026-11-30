@@ -15,7 +15,7 @@ class Payment(TimeStampedModel):
     PURPOSE_CHOICES = [("subscription", "New subscription"), ("renewal", "Renewal"), ("hotspot", "Hotspot access"),
                        ("installation", "Installation fee"), ("invoice", "Invoice"), ("marketplace", "Marketplace order"),
                        ("academy", "Academy"), ("cloud", "Cloud storage"), ("security", "Security service"),
-                       ("topup", "Account top-up"), ("other", "Other")]
+                       ("topup", "Account top-up"), ("upgrade", "Package upgrade"), ("other", "Other")]
 
     customer = models.ForeignKey("customers.Customer", on_delete=models.PROTECT, null=True, blank=True, related_name="payments")
     purpose = models.CharField(max_length=15, choices=PURPOSE_CHOICES, default="subscription")

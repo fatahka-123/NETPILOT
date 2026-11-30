@@ -9,6 +9,7 @@ import { post } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { dt, kes, remaining } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
+import PaybillCard from "@/components/PaybillCard";
 
 export default function PortalDashboard() {
   const { user } = useAuth();
@@ -71,6 +72,7 @@ export default function PortalDashboard() {
         </div>
       </div>
 
+      <div className="mt-6"><PaybillCard compact /></div>
       <div className="mt-6 grid gap-6 lg:grid-cols-3">
         <Card className="lg:col-span-2" title="Data usage (last 30 days)" action={<DemoBadge show={me.data && false} />}>
           <UsageChart />

@@ -35998,6 +35998,58 @@ paths:
                 type: object
                 additionalProperties: {}
           description: ''
+  /api/v1/payments/paybill/:
+    get:
+      operationId: v1_payments_paybill_retrieve
+      description: |-
+        How a customer pays by M-Pesa Paybill: business number + their unique account number, current balance and
+        what the next renewal needs. Staff with finance.view can look up ?account_number=.
+      tags:
+      - v1
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/payments/paybill/simulate/:
+    post:
+      operationId: v1_payments_paybill_simulate_create
+      description: |-
+        DEMO MODE ONLY: simulate Safaricom's Paybill confirmation for an account number, exactly as a real C2B callback
+        would arrive. Refused unless the M-Pesa integration is in demo mode.
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
   /api/v1/payments/payments/:
     get:
       operationId: v1_payments_payments_list
@@ -36070,6 +36122,7 @@ paths:
           - security
           - subscription
           - topup
+          - upgrade
         description: |-
           * `subscription` - New subscription
           * `renewal` - Renewal
@@ -36081,6 +36134,7 @@ paths:
           * `cloud` - Cloud storage
           * `security` - Security service
           * `topup` - Account top-up
+          * `upgrade` - Package upgrade
           * `other` - Other
       - name: search
         required: false
@@ -43921,6 +43975,67 @@ paths:
             schema:
               $ref: '#/components/schemas/SubscriptionRequest'
         required: true
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Subscription'
+          description: ''
+  /api/v1/subscriptions/subscriptions/{id}/upgrade/:
+    post:
+      operationId: v1_subscriptions_subscriptions_upgrade_create
+      description: |-
+        Upgrade: charge the prorated difference by STK (or Paybill with the account number); the package switches
+        automatically once the payment is verified. Downgrade: scheduled for the next renewal. Not running: switch now.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this subscription.
+        required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubscriptionRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/SubscriptionRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/SubscriptionRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Subscription'
+          description: ''
+  /api/v1/subscriptions/subscriptions/{id}/upgrade_quote/:
+    get:
+      operationId: v1_subscriptions_subscriptions_upgrade_quote_retrieve
+      description: What changing to ?to=<package id> would cost now, with a plain-language
+        breakdown.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this subscription.
+        required: true
+      tags:
+      - v1
       security:
       - jwtAuth: []
       - cookieAuth: []
@@ -65152,6 +65267,7 @@ components:
       - cloud
       - security
       - topup
+      - upgrade
       - other
       type: string
       description: |-
@@ -65165,6 +65281,7 @@ components:
         * `cloud` - Cloud storage
         * `security` - Security service
         * `topup` - Account top-up
+        * `upgrade` - Package upgrade
         * `other` - Other
     PaymentStatusEnum:
       enum:

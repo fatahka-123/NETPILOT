@@ -5,6 +5,8 @@ import { Alert, Badge, Button, Card, Empty, Field, Input, Loading, Modal, PageHe
 import { get, post } from "@/lib/api";
 import { dt, kes } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
+import PaybillCard from "@/components/PaybillCard";
+import UpgradeDialog from "@/components/UpgradeDialog";
 
 export default function SubscriptionPage() {
   const toast = useToast();
@@ -41,7 +43,7 @@ export default function SubscriptionPage() {
           <label className="mt-5 flex items-center gap-2 text-sm"><input type="checkbox" checked={sub.auto_renew} onChange={() => act("toggle_auto_renew", { auto_renew: !sub.auto_renew }, "Auto-renew updated")} />
             Auto-renew from promotional credit when available</label>
           <div className="mt-5 flex flex-wrap gap-2">
-            <Button onClick={() => setModal("change")}>Upgrade / downgrade now</Button>
+            <Button onClick={() => setModal("change")}>Upgrade / change package</Button>
             <Button variant="outline" onClick={() => setModal("schedule")}>Schedule a change</Button>
             {sub.pppoe_username && <Button variant="outline" onClick={async () => {
               const accts = await get("/network/pppoe/"); const a = accts.results?.find((x: any) => x.username === sub.pppoe_username);
@@ -57,10 +59,9 @@ export default function SubscriptionPage() {
         </Card>
       </div>
 
-      <Modal open={modal === "change"} onClose={() => setModal("")} title="Change package">
-        <p className="mb-3 text-sm text-slate-500">Your remaining time is converted fairly to the new package's price.</p>
-        <Field label="New package"><Select value={form.package || ""} onChange={(e) => setForm({ package: e.target.value })} placeholder="Choose…" options={(pkgs.data?.results ?? []).filter((p: any) => p.id !== sub.package).map((p: any) => ({ value: p.id, label: `${p.name} — ${kes(p.price)}/${p.billing_period}` }))} /></Field>
-        <Button className="mt-4 w-full" disabled={!form.package} onClick={() => act("change_package", form, "Package changed")}>Confirm change</Button>
+      <div className="mt-6"><PaybillCard onPaid={() => subs.reload()} /></div>
+      <Modal open={modal === "change"} onClose={() => setModal("")} title="Upgrade or change package">
+        {modal === "change" && <UpgradeDialog sub={sub} packages={pkgs.data?.results ?? []} onDone={() => { setModal(""); subs.reload(); setSel(null); }} />}
       </Modal>
       <Modal open={modal === "schedule"} onClose={() => setModal("")} title="Schedule a package change">
         <Field label="New package"><Select value={form.package || ""} onChange={(e) => setForm({ ...form, package: e.target.value })} placeholder="Choose…" options={(pkgs.data?.results ?? []).map((p: any) => ({ value: p.id, label: p.name }))} /></Field>
