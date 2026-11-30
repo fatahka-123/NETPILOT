@@ -1,6 +1,6 @@
 # API structure
 
-Base URL: `/api/v1/`. Every app is mounted at `/api/v1/<app>/`. Full machine-readable spec: [`openapi.yaml`](openapi.yaml) (OpenAPI 3, regenerated with `python manage.py spectacular --file ../docs/openapi.yaml` and checked in CI). Interactive docs at `/api/docs/` (Swagger UI) and `/api/redoc/`.
+Base URL: `/api/v1/`. Every app is mounted at `/api/v1/<app>/`. Full machine-readable spec: [`openapi.yaml`](openapi.yaml) (OpenAPI 3, regenerated with `python manage.py spectacular --file ../docs/openapi.yaml` against PostgreSQL — integer limits differ on SQLite — and checked in CI). Interactive docs at `/api/docs/` (Swagger UI) and `/api/redoc/`.
 
 ## Conventions
 

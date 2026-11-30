@@ -46719,14 +46719,12 @@ components:
         citations: {}
         tokens_in:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         tokens_out:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         conversation:
           type: integer
       required:
@@ -46866,32 +46864,27 @@ components:
           maxLength: 64
         frequency_mhz:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
           nullable: true
         channel_width_mhz:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
           nullable: true
         sector_azimuth:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
           nullable: true
         max_clients:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         connected_clients:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         latitude:
           type: string
           format: decimal
@@ -46943,32 +46936,27 @@ components:
           maxLength: 64
         frequency_mhz:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
           nullable: true
         channel_width_mhz:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
           nullable: true
         sector_azimuth:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
           nullable: true
         max_clients:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         connected_clients:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         latitude:
           type: string
           format: decimal
@@ -47179,9 +47167,8 @@ components:
           format: double
         window_minutes:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         severity:
           $ref: '#/components/schemas/SeverityAeaEnum'
         notify_roles: {}
@@ -47209,9 +47196,8 @@ components:
           format: double
         window_minutes:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         severity:
           $ref: '#/components/schemas/SeverityAeaEnum'
         notify_roles: {}
@@ -47338,15 +47324,13 @@ components:
           type: string
         due_days_after_enrollment:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
           nullable: true
         max_score:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         course:
           type: integer
       required:
@@ -47370,15 +47354,13 @@ components:
           minLength: 1
         due_days_after_enrollment:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
           nullable: true
         max_score:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         course:
           type: integer
       required:
@@ -47674,9 +47656,8 @@ components:
           $ref: '#/components/schemas/LastStatusEnum'
         last_files:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         last_bytes:
           type: integer
           maximum: 9223372036854775807
@@ -47716,9 +47697,8 @@ components:
           $ref: '#/components/schemas/LastStatusEnum'
         last_files:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         last_bytes:
           type: integer
           maximum: 9223372036854775807
@@ -48264,9 +48244,8 @@ components:
           readOnly: true
         rating:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         body:
           type: string
         status:
@@ -48294,9 +48273,8 @@ components:
       properties:
         rating:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         body:
           type: string
         business:
@@ -48632,9 +48610,8 @@ components:
           type: boolean
         max_rewards_total:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
           nullable: true
       required:
       - created_at
@@ -48668,9 +48645,8 @@ components:
           type: boolean
         max_rewards_total:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
           nullable: true
       required:
       - ends_at
@@ -48787,15 +48763,13 @@ components:
           type: string
         year:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
           nullable: true
         duration_minutes:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
           nullable: true
         artwork_url:
           description: Artwork provided by the partner under licence
@@ -48857,15 +48831,13 @@ components:
           type: string
         year:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
           nullable: true
         duration_minutes:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
           nullable: true
         artwork_url:
           description: Artwork provided by the partner under licence
@@ -49800,9 +49772,8 @@ components:
           $ref: '#/components/schemas/ContentCategoryKindEnum'
         sort_order:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
       required:
       - created_at
       - id
@@ -49846,9 +49817,8 @@ components:
           $ref: '#/components/schemas/ContentCategoryKindEnum'
         sort_order:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
       required:
       - kind
       - name
@@ -49936,9 +49906,8 @@ components:
           $ref: '#/components/schemas/ContentTypeEnum'
         object_id:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         reason:
           $ref: '#/components/schemas/ContentFlagReasonEnum'
         details:
@@ -49990,9 +49959,8 @@ components:
           $ref: '#/components/schemas/ContentTypeEnum'
         object_id:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         reason:
           $ref: '#/components/schemas/ContentFlagReasonEnum'
         details:
@@ -50312,16 +50280,14 @@ components:
         prerequisites: {}
         estimated_hours:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         certificate_enabled:
           type: boolean
         pass_mark_percent:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         license_note:
           type: string
           description: Licensing/IP permissions for third-party material
@@ -50464,16 +50430,14 @@ components:
         prerequisites: {}
         estimated_hours:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         certificate_enabled:
           type: boolean
         pass_mark_percent:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         license_note:
           type: string
           description: Licensing/IP permissions for third-party material
@@ -50951,9 +50915,8 @@ components:
           maxLength: 60
         retention_days:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         legal_basis:
           type: string
           maxLength: 255
@@ -50976,9 +50939,8 @@ components:
           maxLength: 60
         retention_days:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         legal_basis:
           type: string
           maxLength: 255
@@ -51928,9 +51890,8 @@ components:
           nullable: true
         capacity:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
           nullable: true
         sponsor:
           type: string
@@ -51985,9 +51946,8 @@ components:
           nullable: true
         capacity:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
           nullable: true
         sponsor:
           type: string
@@ -52351,18 +52311,16 @@ components:
           maxLength: 100
         horizon_days:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         method:
           type: string
           maxLength: 100
         result: {}
         data_points_used:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         is_based_on_simulated_data:
           type: boolean
       required:
@@ -52425,9 +52383,8 @@ components:
           nullable: true
         delivery_days:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
           nullable: true
         portfolio_links: {}
         status:
@@ -52469,9 +52426,8 @@ components:
           nullable: true
         delivery_days:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
           nullable: true
         portfolio_links: {}
       required:
@@ -52514,9 +52470,8 @@ components:
           maxLength: 32
         bandwidth_limit_mbps:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         client_isolation:
           type: boolean
         requires_voucher:
@@ -52542,9 +52497,8 @@ components:
           maxLength: 32
         bandwidth_limit_mbps:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         client_isolation:
           type: boolean
         requires_voucher:
@@ -52600,15 +52554,13 @@ components:
           format: date-time
         data_limit_mb:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
           nullable: true
         max_devices:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         is_revoked:
           type: boolean
         times_used:
@@ -52654,15 +52606,13 @@ components:
           format: date-time
         data_limit_mb:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
           nullable: true
         max_devices:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         is_revoked:
           type: boolean
         business_branch:
@@ -52741,15 +52691,13 @@ components:
             maxLength: 0
         free_minutes:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
           description: Free guest access per phone per day (0 = off)
         max_devices_per_voucher:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         commission_percent:
           type: string
           format: decimal
@@ -52833,15 +52781,13 @@ components:
             maxLength: 0
         free_minutes:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
           description: Free guest access per phone per day (0 = off)
         max_devices_per_voucher:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         commission_percent:
           type: string
           format: decimal
@@ -53250,9 +53196,8 @@ components:
           nullable: true
         estimated_customers:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         priority_score:
           type: number
           format: double
@@ -53265,9 +53210,8 @@ components:
           description: GeoJSON LineString for backhaul / distribution route
         capacity_mbps:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
           nullable: true
         is_public:
           type: boolean
@@ -53303,9 +53247,8 @@ components:
           nullable: true
         estimated_customers:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         priority_score:
           type: number
           format: double
@@ -53318,9 +53261,8 @@ components:
           description: GeoJSON LineString for backhaul / distribution route
         capacity_mbps:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
           nullable: true
         is_public:
           type: boolean
@@ -53613,9 +53555,8 @@ components:
           maxLength: 150
         seats:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         valid_from:
           type: string
           format: date
@@ -53659,9 +53600,8 @@ components:
           maxLength: 150
         seats:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         valid_from:
           type: string
           format: date
@@ -53968,9 +53908,8 @@ components:
           type: string
         duration_ms:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         created_at:
           type: string
           format: date-time
@@ -54026,16 +53965,14 @@ components:
           nullable: true
         data_cap_gb:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
           nullable: true
           description: Hard cap; blank = unlimited
         fup_threshold_gb:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
           nullable: true
           description: Fair usage threshold
         fup_download_mbps:
@@ -54050,9 +53987,8 @@ components:
           nullable: true
         max_devices:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
           nullable: true
         mikrotik_profile:
           type: string
@@ -54060,17 +53996,15 @@ components:
           maxLength: 64
         priority:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
           description: Queue priority 1 (highest)–8
         is_trial:
           type: boolean
         grace_hours:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
           nullable: true
           description: Overrides global grace period
         product:
@@ -54110,16 +54044,14 @@ components:
           nullable: true
         data_cap_gb:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
           nullable: true
           description: Hard cap; blank = unlimited
         fup_threshold_gb:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
           nullable: true
           description: Fair usage threshold
         fup_download_mbps:
@@ -54134,9 +54066,8 @@ components:
           nullable: true
         max_devices:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
           nullable: true
         mikrotik_profile:
           type: string
@@ -54144,17 +54075,15 @@ components:
           maxLength: 64
         priority:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
           description: Queue priority 1 (highest)–8
         is_trial:
           type: boolean
         grace_hours:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
           nullable: true
           description: Overrides global grace period
       required:
@@ -54310,9 +54239,8 @@ components:
           $ref: '#/components/schemas/InventoryItemStatusEnum'
         quantity:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         unit_cost:
           type: string
           format: decimal
@@ -54361,9 +54289,8 @@ components:
           $ref: '#/components/schemas/InventoryItemStatusEnum'
         quantity:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         unit_cost:
           type: string
           format: decimal
@@ -55590,9 +55517,8 @@ components:
           $ref: '#/components/schemas/LessonTypeEnum'
         order:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         video_file:
           type: string
           format: uri
@@ -55612,9 +55538,8 @@ components:
           nullable: true
         duration_minutes:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         is_preview:
           type: boolean
         course:
@@ -55644,9 +55569,8 @@ components:
           $ref: '#/components/schemas/LessonTypeEnum'
         order:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         video_file:
           type: string
           format: binary
@@ -55664,9 +55588,8 @@ components:
           format: binary
         duration_minutes:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         is_preview:
           type: boolean
         course:
@@ -55744,9 +55667,8 @@ components:
           nullable: true
         stock:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
           nullable: true
           description: Blank = not tracked (services)
         images: {}
@@ -55832,9 +55754,8 @@ components:
           nullable: true
         stock:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
           nullable: true
           description: Blank = not tracked (services)
         images: {}
@@ -55903,9 +55824,8 @@ components:
           format: date-time
         duration_minutes:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         provider:
           $ref: '#/components/schemas/LiveClassProviderEnum'
         join_url:
@@ -55955,9 +55875,8 @@ components:
           format: date-time
         duration_minutes:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         provider:
           $ref: '#/components/schemas/LiveClassProviderEnum'
         join_url:
@@ -56037,9 +55956,8 @@ components:
           $ref: '#/components/schemas/WorkTypeEnum'
         interval_days:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         next_due:
           type: string
           format: date
@@ -56076,9 +55994,8 @@ components:
           $ref: '#/components/schemas/WorkTypeEnum'
         interval_days:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         next_due:
           type: string
           format: date
@@ -56359,9 +56276,8 @@ components:
           description: Show on public status page
         affected_customer_count:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         started_at:
           type: string
           format: date-time
@@ -56437,9 +56353,8 @@ components:
           description: Show on public status page
         affected_customer_count:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         started_at:
           type: string
           format: date-time
@@ -56671,9 +56586,8 @@ components:
           maxLength: 255
         attempts:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         sent_at:
           type: string
           format: date-time
@@ -56925,9 +56839,8 @@ components:
           pattern: ^-?\d{0,10}(?:\.\d{0,2})?$
         quantity:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         order:
           type: integer
         listing:
@@ -56951,9 +56864,8 @@ components:
           pattern: ^-?\d{0,10}(?:\.\d{0,2})?$
         quantity:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         order:
           type: integer
         listing:
@@ -61411,32 +61323,27 @@ components:
           maxLength: 64
         frequency_mhz:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
           nullable: true
         channel_width_mhz:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
           nullable: true
         sector_azimuth:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
           nullable: true
         max_clients:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         connected_clients:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         latitude:
           type: string
           format: decimal
@@ -61511,9 +61418,8 @@ components:
           format: double
         window_minutes:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         severity:
           $ref: '#/components/schemas/SeverityAeaEnum'
         notify_roles: {}
@@ -61553,15 +61459,13 @@ components:
           minLength: 1
         due_days_after_enrollment:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
           nullable: true
         max_score:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         course:
           type: integer
     PatchedAttachmentRequest:
@@ -61622,9 +61526,8 @@ components:
           $ref: '#/components/schemas/LastStatusEnum'
         last_files:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         last_bytes:
           type: integer
           maximum: 9223372036854775807
@@ -61762,9 +61665,8 @@ components:
       properties:
         rating:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         body:
           type: string
         business:
@@ -61867,9 +61769,8 @@ components:
           type: boolean
         max_rewards_total:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
           nullable: true
     PatchedCancellationRequestRequest:
       type: object
@@ -61895,15 +61796,13 @@ components:
           type: string
         year:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
           nullable: true
         duration_minutes:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
           nullable: true
         artwork_url:
           description: Artwork provided by the partner under licence
@@ -62111,9 +62010,8 @@ components:
           $ref: '#/components/schemas/ContentCategoryKindEnum'
         sort_order:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
     PatchedContentFilterProfileRequest:
       type: object
       properties:
@@ -62135,9 +62033,8 @@ components:
           $ref: '#/components/schemas/ContentTypeEnum'
         object_id:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         reason:
           $ref: '#/components/schemas/ContentFlagReasonEnum'
         details:
@@ -62253,16 +62150,14 @@ components:
         prerequisites: {}
         estimated_hours:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         certificate_enabled:
           type: boolean
         pass_mark_percent:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         license_note:
           type: string
           description: Licensing/IP permissions for third-party material
@@ -62357,9 +62252,8 @@ components:
           maxLength: 60
         retention_days:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         legal_basis:
           type: string
           maxLength: 255
@@ -62561,9 +62455,8 @@ components:
           nullable: true
         capacity:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
           nullable: true
         sponsor:
           type: string
@@ -62665,9 +62558,8 @@ components:
           nullable: true
         delivery_days:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
           nullable: true
         portfolio_links: {}
     PatchedGuestNetworkRequest:
@@ -62679,9 +62571,8 @@ components:
           maxLength: 32
         bandwidth_limit_mbps:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         client_isolation:
           type: boolean
         requires_voucher:
@@ -62711,15 +62602,13 @@ components:
           format: date-time
         data_limit_mb:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
           nullable: true
         max_devices:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         is_revoked:
           type: boolean
         business_branch:
@@ -62781,15 +62670,13 @@ components:
             maxLength: 0
         free_minutes:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
           description: Free guest access per phone per day (0 = off)
         max_devices_per_voucher:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         commission_percent:
           type: string
           format: decimal
@@ -62855,9 +62742,8 @@ components:
           nullable: true
         estimated_customers:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         priority_score:
           type: number
           format: double
@@ -62870,9 +62756,8 @@ components:
           description: GeoJSON LineString for backhaul / distribution route
         capacity_mbps:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
           nullable: true
         is_public:
           type: boolean
@@ -62923,9 +62808,8 @@ components:
           maxLength: 150
         seats:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         valid_from:
           type: string
           format: date
@@ -63026,9 +62910,8 @@ components:
           $ref: '#/components/schemas/InventoryItemStatusEnum'
         quantity:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         unit_cost:
           type: string
           format: decimal
@@ -63314,9 +63197,8 @@ components:
           $ref: '#/components/schemas/LessonTypeEnum'
         order:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         video_file:
           type: string
           format: binary
@@ -63334,9 +63216,8 @@ components:
           format: binary
         duration_minutes:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         is_preview:
           type: boolean
         course:
@@ -63370,9 +63251,8 @@ components:
           nullable: true
         stock:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
           nullable: true
           description: Blank = not tracked (services)
         images: {}
@@ -63396,9 +63276,8 @@ components:
           format: date-time
         duration_minutes:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         provider:
           $ref: '#/components/schemas/LiveClassProviderEnum'
         join_url:
@@ -63428,9 +63307,8 @@ components:
           $ref: '#/components/schemas/WorkTypeEnum'
         interval_days:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         next_due:
           type: string
           format: date
@@ -63520,9 +63398,8 @@ components:
           description: Show on public status page
         affected_customer_count:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         started_at:
           type: string
           format: date-time
@@ -63726,15 +63603,13 @@ components:
           format: date-time
         max_redemptions:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
           nullable: true
         per_customer_limit:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         new_customers_only:
           type: boolean
         is_active:
@@ -63850,9 +63725,8 @@ components:
           pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
         trial_days:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         is_featured:
           type: boolean
     PatchedPublicVendorRequest:
@@ -63886,9 +63760,8 @@ components:
           format: double
         review_count:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
     PatchedPublicZoneRequest:
       type: object
       properties:
@@ -63954,16 +63827,14 @@ components:
           description: '["option A", "option B", ...]'
         correct_index:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         explanation:
           type: string
         order:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         quiz:
           type: integer
     PatchedQuizRequest:
@@ -63979,14 +63850,12 @@ components:
           type: boolean
         pass_percent:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         max_attempts:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         is_skill_assessment:
           type: boolean
         course:
@@ -64002,9 +63871,8 @@ components:
           minLength: 1
         quantity:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         vendor:
           type: integer
         listing:
@@ -64035,9 +63903,8 @@ components:
           maxLength: 60
         min_active_customers:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         commission_percent:
           type: string
           format: decimal
@@ -64048,9 +63915,8 @@ components:
       properties:
         rating:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         title:
           type: string
           maxLength: 150
@@ -64075,9 +63941,8 @@ components:
           $ref: '#/components/schemas/RewardItemRewardTypeEnum'
         points_cost:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         value:
           type: string
           format: decimal
@@ -64088,9 +63953,8 @@ components:
           maxLength: 120
         stock:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
           nullable: true
         is_active:
           type: boolean
@@ -64127,15 +63991,13 @@ components:
           pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
         max_per_customer_per_month:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
           nullable: true
         expires_after_days:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
           nullable: true
         requires_approval:
           type: boolean
@@ -64183,9 +64045,8 @@ components:
           maxLength: 255
         api_port:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         use_ssl:
           type: boolean
         api_username:
@@ -64204,14 +64065,12 @@ components:
           $ref: '#/components/schemas/ProvisioningMethodEnum'
         cpu_alert_percent:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         memory_alert_percent:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         latitude:
           type: string
           format: decimal
@@ -64241,14 +64100,12 @@ components:
           $ref: '#/components/schemas/PriorityEnum'
         first_response_minutes:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         resolution_minutes:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         business_customers_factor:
           type: number
           format: double
@@ -64290,9 +64147,8 @@ components:
         state: {}
         battery_percent:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
           nullable: true
         is_armed:
           type: boolean
@@ -64319,14 +64175,12 @@ components:
           maxLength: 120
         recording_retention_days:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         storage_quota_gb:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         recording_notice_confirmed:
           type: boolean
           description: Customer confirmed CCTV signage / consent obligations
@@ -64352,9 +64206,8 @@ components:
         skills: {}
         experience_years:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         location:
           type: string
           maxLength: 120
@@ -64410,9 +64263,8 @@ components:
           type: boolean
         households_represented:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         service_interest:
           type: string
           minLength: 1
@@ -64570,9 +64422,8 @@ components:
           maxLength: 120
         battery_percent:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
           nullable: true
         property:
           type: integer
@@ -64650,9 +64501,8 @@ components:
           type: boolean
         latency_alert_ms:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         loss_alert_percent:
           type: number
           format: double
@@ -64668,19 +64518,16 @@ components:
           maxLength: 80
         quota_gb:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         max_file_mb:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         version_history_days:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         is_free_tier:
           type: boolean
         team_features:
@@ -64846,9 +64693,8 @@ components:
           maxLength: 600
         rating:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         consent_recorded_at:
           type: string
           format: date-time
@@ -64928,9 +64774,8 @@ components:
       properties:
         vlan_id:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         name:
           type: string
           minLength: 1
@@ -64953,9 +64798,8 @@ components:
           maxLength: 120
         quantity:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         valid_until:
           type: string
           format: date-time
@@ -65380,9 +65224,8 @@ components:
           readOnly: true
         points:
           type: integer
-          maximum: 9223372036854775807
-          minimum: -9223372036854775808
-          format: int64
+          maximum: 2147483647
+          minimum: -2147483648
         reason:
           type: string
           maxLength: 255
@@ -65414,9 +65257,8 @@ components:
       properties:
         points:
           type: integer
-          maximum: 9223372036854775807
-          minimum: -9223372036854775808
-          format: int64
+          maximum: 2147483647
+          minimum: -2147483648
         reason:
           type: string
           minLength: 1
@@ -65920,15 +65762,13 @@ components:
           format: date-time
         max_redemptions:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
           nullable: true
         per_customer_limit:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         new_customers_only:
           type: boolean
         redemptions:
@@ -65984,15 +65824,13 @@ components:
           format: date-time
         max_redemptions:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
           nullable: true
         per_customer_limit:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         new_customers_only:
           type: boolean
         is_active:
@@ -66301,9 +66139,8 @@ components:
           $ref: '#/components/schemas/ProvisioningJobStatusEnum'
         attempts:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         steps: {}
         error:
           type: string
@@ -66346,9 +66183,8 @@ components:
           $ref: '#/components/schemas/ProvisioningJobStatusEnum'
         attempts:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         steps: {}
         error:
           type: string
@@ -66422,9 +66258,8 @@ components:
           pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
         trial_days:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         is_featured:
           type: boolean
         internet:
@@ -66521,9 +66356,8 @@ components:
           pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
         trial_days:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         is_featured:
           type: boolean
       required:
@@ -66564,9 +66398,8 @@ components:
           format: double
         review_count:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
       required:
       - business_name
       - id
@@ -66612,9 +66445,8 @@ components:
           format: double
         review_count:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
       required:
       - business_name
       - slug
@@ -66791,16 +66623,14 @@ components:
           description: '["option A", "option B", ...]'
         correct_index:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         explanation:
           type: string
         order:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         quiz:
           type: integer
       required:
@@ -66819,16 +66649,14 @@ components:
           description: '["option A", "option B", ...]'
         correct_index:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         explanation:
           type: string
         order:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         quiz:
           type: integer
       required:
@@ -66866,14 +66694,12 @@ components:
           type: boolean
         pass_percent:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         max_attempts:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         is_skill_assessment:
           type: boolean
         course:
@@ -66902,14 +66728,12 @@ components:
           type: boolean
         pass_percent:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         max_attempts:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         is_skill_assessment:
           type: boolean
         course:
@@ -66945,9 +66769,8 @@ components:
           type: string
         quantity:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         status:
           allOf:
           - $ref: '#/components/schemas/QuoteStatusEnum'
@@ -66995,9 +66818,8 @@ components:
           minLength: 1
         quantity:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         vendor:
           type: integer
         listing:
@@ -67167,24 +66989,20 @@ components:
           format: date-time
         checked:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         matched:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         resolved:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         unmatched:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         discrepancies: {}
         statement_file:
           type: string
@@ -67213,24 +67031,20 @@ components:
           format: date-time
         checked:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         matched:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         resolved:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         unmatched:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         discrepancies: {}
         statement_file:
           type: string
@@ -67325,9 +67139,8 @@ components:
           readOnly: true
         points_spent:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         status:
           $ref: '#/components/schemas/RedemptionStatusEnum'
         voucher_code:
@@ -67604,9 +67417,8 @@ components:
           maxLength: 60
         min_active_customers:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         commission_percent:
           type: string
           format: decimal
@@ -67629,9 +67441,8 @@ components:
           maxLength: 60
         min_active_customers:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         commission_percent:
           type: string
           format: decimal
@@ -67666,9 +67477,8 @@ components:
           readOnly: true
         rating:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         title:
           type: string
           maxLength: 150
@@ -67713,9 +67523,8 @@ components:
       properties:
         rating:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         title:
           type: string
           maxLength: 150
@@ -67770,9 +67579,8 @@ components:
           $ref: '#/components/schemas/RewardItemRewardTypeEnum'
         points_cost:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         value:
           type: string
           format: decimal
@@ -67783,9 +67591,8 @@ components:
           maxLength: 120
         stock:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
           nullable: true
         is_active:
           type: boolean
@@ -67815,9 +67622,8 @@ components:
           $ref: '#/components/schemas/RewardItemRewardTypeEnum'
         points_cost:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         value:
           type: string
           format: decimal
@@ -67828,9 +67634,8 @@ components:
           maxLength: 120
         stock:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
           nullable: true
         is_active:
           type: boolean
@@ -67905,15 +67710,13 @@ components:
           pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
         max_per_customer_per_month:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
           nullable: true
         expires_after_days:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
           nullable: true
         requires_approval:
           type: boolean
@@ -67959,15 +67762,13 @@ components:
           pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
         max_per_customer_per_month:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
           nullable: true
         expires_after_days:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
           nullable: true
         requires_approval:
           type: boolean
@@ -68140,9 +67941,8 @@ components:
           maxLength: 255
         api_port:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         use_ssl:
           type: boolean
         api_username:
@@ -68196,14 +67996,12 @@ components:
           readOnly: true
         cpu_alert_percent:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         memory_alert_percent:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         latitude:
           type: string
           format: decimal
@@ -68263,9 +68061,8 @@ components:
           maxLength: 255
         api_port:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         use_ssl:
           type: boolean
         api_username:
@@ -68284,14 +68081,12 @@ components:
           $ref: '#/components/schemas/ProvisioningMethodEnum'
         cpu_alert_percent:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         memory_alert_percent:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         latitude:
           type: string
           format: decimal
@@ -68356,14 +68151,12 @@ components:
           $ref: '#/components/schemas/PriorityEnum'
         first_response_minutes:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         resolution_minutes:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         business_customers_factor:
           type: number
           format: double
@@ -68384,14 +68177,12 @@ components:
           $ref: '#/components/schemas/PriorityEnum'
         first_response_minutes:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         resolution_minutes:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         business_customers_factor:
           type: number
           format: double
@@ -68556,9 +68347,8 @@ components:
         state: {}
         battery_percent:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
           nullable: true
         is_armed:
           type: boolean
@@ -68613,9 +68403,8 @@ components:
         state: {}
         battery_percent:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
           nullable: true
         is_armed:
           type: boolean
@@ -68838,14 +68627,12 @@ components:
           maxLength: 120
         recording_retention_days:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         storage_quota_gb:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         recording_notice_confirmed:
           type: boolean
           description: Customer confirmed CCTV signage / consent obligations
@@ -68877,14 +68664,12 @@ components:
           maxLength: 120
         recording_retention_days:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         storage_quota_gb:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         recording_notice_confirmed:
           type: boolean
           description: Customer confirmed CCTV signage / consent obligations
@@ -68931,9 +68716,8 @@ components:
         skills: {}
         experience_years:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         location:
           type: string
           maxLength: 120
@@ -68975,9 +68759,8 @@ components:
         skills: {}
         experience_years:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         location:
           type: string
           maxLength: 120
@@ -69071,9 +68854,8 @@ components:
           type: boolean
         households_represented:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         service_interest:
           type: string
           maxLength: 20
@@ -69148,9 +68930,8 @@ components:
           type: boolean
         households_represented:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         service_interest:
           type: string
           minLength: 1
@@ -69728,9 +69509,8 @@ components:
           readOnly: true
         battery_percent:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
           nullable: true
         last_seen_at:
           type: string
@@ -69799,9 +69579,8 @@ components:
           maxLength: 120
         battery_percent:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
           nullable: true
         property:
           type: integer
@@ -70141,9 +69920,8 @@ components:
           description: Metrics this terminal/interface does not expose
         latency_alert_ms:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         loss_alert_percent:
           type: number
           format: double
@@ -70189,9 +69967,8 @@ components:
           type: boolean
         latency_alert_ms:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         loss_alert_percent:
           type: number
           format: double
@@ -70308,19 +70085,16 @@ components:
           maxLength: 80
         quota_gb:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         max_file_mb:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         version_history_days:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         is_free_tier:
           type: boolean
         team_features:
@@ -70346,19 +70120,16 @@ components:
           maxLength: 80
         quota_gb:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         max_file_mb:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         version_history_days:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         is_free_tier:
           type: boolean
         team_features:
@@ -71115,9 +70886,8 @@ components:
           maxLength: 600
         rating:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         consent_recorded_at:
           type: string
           format: date-time
@@ -71151,9 +70921,8 @@ components:
           maxLength: 600
         rating:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         consent_recorded_at:
           type: string
           format: date-time
@@ -71541,9 +71310,8 @@ components:
           description: Uploaded by subscriber
         session_seconds:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         source:
           type: string
           maxLength: 15
@@ -71731,9 +71499,8 @@ components:
           readOnly: true
         vlan_id:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         name:
           type: string
           maxLength: 64
@@ -71776,9 +71543,8 @@ components:
       properties:
         vlan_id:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
         name:
           type: string
           minLength: 1
@@ -72033,9 +71799,8 @@ components:
           maxLength: 120
         quantity:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         valid_until:
           type: string
           format: date-time
@@ -72073,9 +71838,8 @@ components:
           maxLength: 120
         quantity:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
         valid_until:
           type: string
           format: date-time
