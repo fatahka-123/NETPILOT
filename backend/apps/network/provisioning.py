@@ -1,0 +1,208 @@
+"""
+Subscriber provisioning: the only place that changes subscriber access on the network.
+
+Every operation runs as a ProvisioningJob with recorded steps. Multi-step operations
+roll back completed steps if a later step fails, so RADIUS and the router never
+disagree silently.
+"""
+import logging
+
+from django.db import transaction
+from django.utils import timezone
+
+from apps.core.audit import audit
+from apps.core.exceptions import IntegrationError
+from apps.core.integrations import integration_mode
+
+from . import mikrotik, radius
+from .models import PPPoEAccount, ProvisioningJob, Router
+
+logger = logging.getLogger("netpilot.provisioning")
+
+
+def _pick_router(subscription):
+    if subscription.router_id:
+        return subscription.router
+    loc = subscription.customer.primary_location
+    if loc and loc.access_point and loc.access_point.router:
+        return loc.access_point.router
+    return Router.objects.filter(role="core", is_managed=True).first() or Router.objects.filter(is_managed=True).first()
+
+
+def _ensure_account(subscription, router):
+    acct = getattr(subscription, "pppoe", None)
+    if acct is None:
+        acct = PPPoEAccount(subscription=subscription, router=router,
+                            username=f"{subscription.customer.account_number.lower()}-{subscription.pk}",
+                            profile=subscription.package.internet.profile_name)
+        acct.password = PPPoEAccount.generate_password()
+        acct.save()
+    return acct
+
+
+class _Job:
+    def __init__(self, subscription, action):
+        self.job = ProvisioningJob.objects.create(subscription=subscription, action=action, status="running", attempts=1)
+        self.undo = []
+        self.simulated = False
+
+    def step(self, name, fn, undo=None):
+        result = fn()
+        if isinstance(result, dict) and result.get("simulated"):
+            self.simulated = True
+        self.job.steps.append({"step": name, "ok": True, "result": _short(result), "at": timezone.now().isoformat()})
+        if undo:
+            self.undo.append((name, undo))
+        return result
+
+    def fail(self, exc):
+        self.job.steps.append({"step": "error", "ok": False, "error": str(exc)})
+        rolled = False
+        for name, undo in reversed(self.undo):
+            try:
+                undo()
+                self.job.steps.append({"step": f"rollback:{name}", "ok": True})
+                rolled = True
+            except Exception as rb_exc:  # noqa: BLE001
+                self.job.steps.append({"step": f"rollback:{name}", "ok": False, "error": str(rb_exc)})
+        self.job.status = "rolled_back" if rolled else "failed"
+        self.job.error = str(exc)
+        self.job.finished_at = timezone.now()
+        self.job.save()
+
+    def done(self):
+        demo = self.simulated or integration_mode("mikrotik") == "demo"
+        self.job.status = "simulated" if demo else "succeeded"
+        self.job.finished_at = timezone.now()
+        self.job.save()
+        return self.job
+
+
+def _short(r):
+    if isinstance(r, dict):
+        return {k: str(v)[:80] for k, v in r.items()}
+    return str(r)[:120]
+
+
+def provision(subscription):
+    """Create/refresh the subscriber on RADIUS and/or router and enable access."""
+    pkg = subscription.package.internet
+    router = _pick_router(subscription)
+    if router is None:
+        raise IntegrationError("No managed router available to provision this subscriber", kind="mikrotik", retryable=False)
+    acct = _ensure_account(subscription, router)
+    job = _Job(subscription, "provision")
+    fup = subscription.fup_applied
+    try:
+        if router.provisioning_method == "radius":
+            existed = radius.RadiusAccount.objects.filter(username=acct.username).exists()
+            job.step("radius.upsert", lambda: {"status": radius.upsert_user(
+                acct.username, acct.password, pkg.profile_name, pkg.rate_limit(fup=fup), enabled=True,
+                static_ip=acct.remote_address).sync_status, "simulated": integration_mode("freeradius") == "demo"},
+                undo=None if existed else (lambda: radius.delete_user(acct.username)))
+        else:
+            job.step("router.ensure_profile", lambda: mikrotik.call(router, "ensure_ppp_profile", pkg.profile_name, pkg.rate_limit(fup=fup)))
+            job.step("router.upsert_secret", lambda: mikrotik.call(router, "upsert_ppp_secret", acct.username, acct.password,
+                                                                    pkg.profile_name, acct.remote_address, False,
+                                                                    f"NetPilot {subscription.customer.account_number}"),
+                     undo=lambda: mikrotik.call(router, "remove_ppp_secret", acct.username))
+    except Exception as exc:
+        job.fail(exc)
+        acct.sync_status, acct.last_sync_error = "failed", str(exc)[:255]
+        acct.save(update_fields=["sync_status", "last_sync_error"])
+        raise
+    finished = job.done()
+    acct.router = router
+    acct.is_enabled = True
+    acct.profile = pkg.profile_name
+    acct.sync_status = "demo" if finished.status == "simulated" else "synced"
+    acct.last_synced_at = timezone.now()
+    acct.last_sync_error = ""
+    acct.save()
+    audit("network.provision", category="network", target=subscription, metadata={"job": finished.pk, "status": finished.status})
+    return finished
+
+
+def set_access(subscription, enabled: bool, action):
+    acct = getattr(subscription, "pppoe", None)
+    if acct is None:
+        if enabled:
+            return provision(subscription)
+        return None
+    router = acct.router or _pick_router(subscription)
+    job = _Job(subscription, action)
+    try:
+        if router.provisioning_method == "radius":
+            job.step("radius.set_enabled", lambda: (radius.set_enabled(acct.username, enabled) or
+                                                    {"enabled": enabled, "simulated": integration_mode("freeradius") == "demo"}),
+                     undo=lambda: radius.set_enabled(acct.username, not enabled))
+        else:
+            job.step("router.set_disabled", lambda: mikrotik.call(router, "set_ppp_secret_disabled", acct.username, not enabled),
+                     undo=lambda: mikrotik.call(router, "set_ppp_secret_disabled", acct.username, enabled))
+        if not enabled:
+            # Disconnect the live session so the suspension takes effect immediately.
+            job.step("router.kick_session", lambda: mikrotik.call(router, "kick_active_session", acct.username))
+    except Exception as exc:
+        job.fail(exc)
+        raise
+    finished = job.done()
+    acct.is_enabled = enabled
+    acct.last_synced_at = timezone.now()
+    acct.save(update_fields=["is_enabled", "last_synced_at"])
+    audit(f"network.{action}", category="network", target=subscription, metadata={"job": finished.pk, "status": finished.status})
+    return finished
+
+
+def suspend(subscription):
+    return set_access(subscription, False, "suspend")
+
+
+def restore(subscription):
+    return set_access(subscription, True, "restore")
+
+
+def change_profile(subscription, fup=False):
+    """Apply the subscription's (new) package or FUP speed, then reconnect the session to take effect."""
+    acct = getattr(subscription, "pppoe", None)
+    if acct is None:
+        return provision(subscription)
+    pkg = subscription.package.internet
+    router = acct.router or _pick_router(subscription)
+    job = _Job(subscription, "fup" if fup else "change_profile")
+    try:
+        if router.provisioning_method == "radius":
+            job.step("radius.upsert", lambda: {"status": radius.upsert_user(
+                acct.username, acct.password, pkg.profile_name, pkg.rate_limit(fup=fup), enabled=acct.is_enabled,
+                static_ip=acct.remote_address).sync_status, "simulated": integration_mode("freeradius") == "demo"})
+        else:
+            job.step("router.ensure_profile", lambda: mikrotik.call(router, "ensure_ppp_profile", pkg.profile_name, pkg.rate_limit(fup=fup)))
+            job.step("router.upsert_secret", lambda: mikrotik.call(router, "upsert_ppp_secret", acct.username, acct.password,
+                                                                    pkg.profile_name, acct.remote_address, not acct.is_enabled))
+        job.step("router.kick_session", lambda: mikrotik.call(router, "kick_active_session", acct.username))
+    except Exception as exc:
+        job.fail(exc)
+        raise
+    acct.profile = pkg.profile_name
+    acct.save(update_fields=["profile"])
+    return job.done()
+
+
+@transaction.atomic
+def deprovision(subscription):
+    acct = getattr(subscription, "pppoe", None)
+    if not acct:
+        return None
+    router = acct.router or _pick_router(subscription)
+    job = _Job(subscription, "deprovision")
+    try:
+        if router.provisioning_method == "radius":
+            job.step("radius.delete", lambda: radius.delete_user(acct.username) or {"deleted": True})
+        else:
+            job.step("router.remove_secret", lambda: mikrotik.call(router, "remove_ppp_secret", acct.username))
+        job.step("router.kick_session", lambda: mikrotik.call(router, "kick_active_session", acct.username))
+    except Exception as exc:
+        job.fail(exc)
+        raise
+    acct.is_enabled = False
+    acct.save(update_fields=["is_enabled"])
+    return job.done()

@@ -1,0 +1,225 @@
+from django.db import transaction
+from django.utils import timezone
+from rest_framework import decorators, response, status
+from rest_framework.exceptions import PermissionDenied, ValidationError
+
+from apps.catalog.models import Product
+from apps.core.api import NetPilotViewSet
+from apps.core.audit import audit
+from apps.core.reports import export
+
+from . import services
+from .models import CancellationRequest, ScheduledChange, Subscription
+from .serializers import (CancellationRequestSerializer, ScheduledChangeSerializer, SubscribeSerializer,
+                          SubscriptionEventSerializer, SubscriptionSerializer)
+
+
+class SubscriptionViewSet(NetPilotViewSet):
+    queryset = Subscription.objects.select_related("customer__user", "package__internet", "pppoe")
+    serializer_class = SubscriptionSerializer
+    module = "subscriptions"
+    owner_field = "customer__user"
+    owner_actions = {"list", "retrieve", "subscribe", "renew", "change_package", "schedule_change", "cancel",
+                     "events", "diagnose", "toggle_auto_renew"}
+    audit_category = "subscription"
+    filterset_fields = ["status", "package", "customer", "is_trial", "auto_renew"]
+    search_fields = ["customer__account_number", "customer__user__email", "package__name", "pppoe__username"]
+    ordering_fields = ["expires_at", "created_at"]
+
+    def _customer_for(self, request):
+        cid = request.data.get("customer")
+        if cid and request.user.has_code("subscriptions.manage"):
+            from apps.customers.models import Customer
+
+            return Customer.objects.get(pk=cid)
+        customer = getattr(request.user, "customer", None)
+        if not customer:
+            raise ValidationError("A customer account is required.")
+        return customer
+
+    @decorators.action(detail=False, methods=["post"])
+    @transaction.atomic
+    def subscribe(self, request):
+        """Customer chooses a package. Creates a pending subscription and (optionally) starts M-Pesa payment.
+        Service activates only when the payment callback is verified."""
+        s = SubscribeSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        customer = self._customer_for(request)
+        product = Product.objects.filter(pk=s.validated_data["package"], is_active=True).first()
+        if not product or not product.is_available(customer.coverage_zone):
+            raise ValidationError({"package": "This package is not available."})
+        needs_install = (product.category == "internet" and customer.customer_type != "hotspot"
+                         and not customer.installation_requests.filter(status="completed").exists()
+                         and not customer.subscriptions.filter(starts_at__isnull=False).exists())
+        sub = Subscription.objects.create(customer=customer, package=product, location_id=s.validated_data.get("location"),
+                                          status="pending_installation" if needs_install else "pending")
+        services.log(sub, "created", request.user)
+        payload = {"subscription": SubscriptionSerializer(sub).data}
+        if s.validated_data["pay_now"]:
+            from apps.payments.services import initiate_payment
+
+            pay = initiate_payment(customer=customer, purpose="subscription", subscription=sub, product=product,
+                                   phone=s.validated_data.get("phone") or customer.user.phone,
+                                   promo_code=s.validated_data.get("promo_code", ""), initiated_by=request.user)
+            from apps.payments.serializers import PaymentSerializer
+
+            payload["payment"] = PaymentSerializer(pay).data
+        return response.Response(payload, status=status.HTTP_201_CREATED)
+
+    @decorators.action(detail=True, methods=["post"])
+    def renew(self, request, pk=None):
+        sub = self.get_object()
+        if sub.status == "cancelled":
+            raise ValidationError("Cancelled subscriptions cannot be renewed.")
+        from apps.payments.serializers import PaymentSerializer
+        from apps.payments.services import initiate_payment
+
+        pay = initiate_payment(customer=sub.customer, purpose="renewal", subscription=sub, product=sub.package,
+                               phone=request.data.get("phone") or sub.customer.user.phone,
+                               promo_code=request.data.get("promo_code", ""), initiated_by=request.user)
+        return response.Response(PaymentSerializer(pay).data, status=201)
+
+    @decorators.action(detail=True, methods=["post"])
+    def change_package(self, request, pk=None):
+        sub = self.get_object()
+        new = Product.objects.filter(pk=request.data.get("package"), is_active=True).first()
+        if not new:
+            raise ValidationError({"package": "Unknown package."})
+        services.change_package(sub, new, actor=request.user, prorate=True)
+        return response.Response(SubscriptionSerializer(sub).data)
+
+    @decorators.action(detail=True, methods=["post"])
+    def schedule_change(self, request, pk=None):
+        sub = self.get_object()
+        s = ScheduledChangeSerializer(data={"subscription": sub.pk, "new_package": request.data.get("package"),
+                                            "effective_at": request.data.get("effective_at") or sub.expires_at,
+                                            "note": request.data.get("note", "")})
+        s.is_valid(raise_exception=True)
+        if s.validated_data["effective_at"] <= timezone.now():
+            raise ValidationError({"effective_at": "Must be in the future."})
+        s.save(requested_by=request.user)
+        return response.Response(s.data, status=201)
+
+    @decorators.action(detail=True, methods=["post"])
+    def cancel(self, request, pk=None):
+        sub = self.get_object()
+        s = CancellationRequestSerializer(data={"subscription": sub.pk, "reason": request.data.get("reason", "other"),
+                                                "details": request.data.get("details", "")})
+        s.is_valid(raise_exception=True)
+        req = s.save()
+        from apps.rewards.services import retention_offer_for
+
+        offer = retention_offer_for(sub)
+        if offer:
+            req.retention_offer = offer
+            req.save(update_fields=["retention_offer"])
+        return response.Response(CancellationRequestSerializer(req).data, status=201)
+
+    @decorators.action(detail=True, methods=["post"])
+    def toggle_auto_renew(self, request, pk=None):
+        sub = self.get_object()
+        sub.auto_renew = bool(request.data.get("auto_renew", not sub.auto_renew))
+        sub.save(update_fields=["auto_renew"])
+        return response.Response(SubscriptionSerializer(sub).data)
+
+    @decorators.action(detail=True, methods=["get"])
+    def events(self, request, pk=None):
+        return response.Response(SubscriptionEventSerializer(self.get_object().events.all()[:100], many=True).data)
+
+    @decorators.action(detail=True, methods=["post"])
+    def diagnose(self, request, pk=None):
+        from apps.network.diagnostics import run_diagnostics
+
+        return response.Response(run_diagnostics(self.get_object()))
+
+    # ---- staff operations
+    @decorators.action(detail=True, methods=["post"])
+    def suspend(self, request, pk=None):
+        self.require("subscriptions.manage")
+        services.suspend_subscription(self.get_object(), reason=request.data.get("reason", ""), actor=request.user)
+        return response.Response(SubscriptionSerializer(self.get_object()).data)
+
+    @decorators.action(detail=True, methods=["post"])
+    def restore(self, request, pk=None):
+        self.require("subscriptions.manage")
+        services.restore_subscription(self.get_object(), actor=request.user)
+        return response.Response(SubscriptionSerializer(self.get_object()).data)
+
+    @decorators.action(detail=True, methods=["post"])
+    def manual_activate(self, request, pk=None):
+        """Activate without payment (e.g. trial, goodwill). Requires both subscription and financial adjustment rights."""
+        self.require("subscriptions.manage")
+        if not request.user.has_code("finance.adjust"):
+            raise PermissionDenied("Activating without payment requires finance.adjust.")
+        reason = request.data.get("reason", "").strip()
+        if not reason:
+            raise ValidationError({"reason": "A reason is required for manual activation."})
+        days = int(request.data.get("days", 0)) or None
+        sub = services.activate_or_extend(self.get_object(), minutes=days * 1440 if days else None, actor=request.user)
+        audit("subscription.manual_activate", category="payment", target=sub, metadata={"reason": reason, "days": days})
+        return response.Response(SubscriptionSerializer(sub).data)
+
+    @decorators.action(detail=False, methods=["get"])
+    def export(self, request):
+        self.require("subscriptions.view")
+        qs = self.filter_queryset(self.get_queryset())[:10000]
+        return export(request, "subscriptions", "Subscriptions",
+                      ["Account", "Customer", "Package", "Status", "Starts", "Expires", "Auto-renew"],
+                      ((s.customer.account_number, s.customer.display_name, s.package.name, s.status, s.starts_at,
+                        s.expires_at, s.auto_renew) for s in qs))
+
+
+class ScheduledChangeViewSet(NetPilotViewSet):
+    queryset = ScheduledChange.objects.select_related("subscription", "new_package")
+    serializer_class = ScheduledChangeSerializer
+    module = "subscriptions"
+    owner_field = "subscription__customer__user"
+    owner_actions = {"list", "retrieve", "destroy"}
+    filterset_fields = ["status", "subscription"]
+
+    def perform_destroy(self, instance):
+        instance.status = "cancelled"
+        instance.save()
+
+
+class CancellationRequestViewSet(NetPilotViewSet):
+    queryset = CancellationRequest.objects.select_related("subscription__customer")
+    serializer_class = CancellationRequestSerializer
+    module = "subscriptions"
+    owner_field = "subscription__customer__user"
+    owner_actions = {"list", "retrieve", "withdraw", "accept_offer"}
+    filterset_fields = ["status", "reason"]
+
+    @decorators.action(detail=True, methods=["post"])
+    def approve(self, request, pk=None):
+        self.require("subscriptions.manage")
+        req = self.get_object()
+        sub = req.subscription
+        req.status, req.handled_by = "approved", request.user
+        req.effective_at = sub.expires_at or timezone.now()
+        req.save()
+        sub.auto_renew = False
+        sub.cancelled_at = timezone.now()
+        sub.status = "cancelled" if not sub.expires_at or sub.expires_at <= timezone.now() else sub.status
+        sub.save()
+        services.log(sub, "cancellation_approved", request.user)
+        return response.Response(CancellationRequestSerializer(req).data)
+
+    @decorators.action(detail=True, methods=["post"])
+    def withdraw(self, request, pk=None):
+        req = self.get_object()
+        req.status = "withdrawn"
+        req.save()
+        return response.Response(CancellationRequestSerializer(req).data)
+
+    @decorators.action(detail=True, methods=["post"])
+    def accept_offer(self, request, pk=None):
+        req = self.get_object()
+        if not req.retention_offer:
+            raise ValidationError("No offer to accept.")
+        from apps.rewards.services import apply_retention_offer
+
+        apply_retention_offer(req)
+        req.status = "retained"
+        req.save()
+        return response.Response(CancellationRequestSerializer(req).data)

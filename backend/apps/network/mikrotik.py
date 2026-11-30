@@ -1,0 +1,370 @@
+"""
+MikroTik RouterOS API integration.
+
+RouterOSClient talks to real routers over the RouterOS API (TLS on 8729 by default)
+using librouteros. DemoRouterClient is used when MIKROTIK mode is "demo": it keeps
+state in the cache, returns plausible values and marks everything ``simulated``
+so the UI never presents it as real network data.
+
+Router-side prerequisites (documented in docs/NETWORK_INTEGRATION.md):
+  /ip service set api-ssl disabled=no certificate=<cert>
+  /user group add name=netpilot policy=read,write,api,!ftp,!ssh,!telnet,!winbox,!web,!sniff,!sensitive
+  /user add name=netpilot group=netpilot password=<strong secret>
+"""
+import hashlib
+import math
+import ssl
+import time
+
+from django.conf import settings
+from django.core.cache import cache
+
+from apps.core.exceptions import IntegrationError
+from apps.core.integrations import integration_mode, logged_call
+
+
+class BaseRouterClient:
+    simulated = False
+
+    def __init__(self, router):
+        self.router = router
+
+    # interface for provisioning & monitoring --------------------------------
+    def identity(self): ...
+    def resources(self): ...
+    def interfaces(self): ...
+    def active_ppp(self): ...
+    def ensure_ppp_profile(self, name, rate_limit, local_address=None, remote_pool=None): ...
+    def upsert_ppp_secret(self, username, password, profile, remote_address=None, disabled=False, comment=""): ...
+    def set_ppp_secret_disabled(self, username, disabled): ...
+    def remove_ppp_secret(self, username): ...
+    def kick_active_session(self, username): ...
+    def ensure_hotspot_profile(self, name, rate_limit, shared_users=1): ...
+    def upsert_hotspot_user(self, username, password, profile, limit_uptime=None, comment=""): ...
+    def remove_hotspot_user(self, username): ...
+    def active_hotspot(self): ...
+    def ping(self, address, count=4): ...
+    def dhcp_leases(self): ...
+    def replace_policy_rules(self, tag, rules): ...
+
+
+class RouterOSClient(BaseRouterClient):
+    def __init__(self, router, host=None, username=None, password=None, port=None, use_ssl=None):
+        super().__init__(router)
+        self.host = host or router.host
+        self.username = username or router.api_username
+        self.password = password if password is not None else router.api_password
+        self.port = port or router.api_port
+        self.use_ssl = router.use_ssl if use_ssl is None else use_ssl
+        self._api = None
+
+    def _connect(self):
+        if self._api is not None:
+            return self._api
+        try:
+            from librouteros import connect
+
+            kwargs = {"host": self.host, "username": self.username, "password": self.password, "port": self.port,
+                      "timeout": settings.MIKROTIK["TIMEOUT"]}
+            if self.use_ssl:
+                ctx = ssl.create_default_context()
+                # RouterOS commonly uses self-signed certs; pin via CA file if provided.
+                ca = getattr(settings, "MIKROTIK_CA_FILE", None)
+                if ca:
+                    ctx.load_verify_locations(ca)
+                else:
+                    ctx.check_hostname = False
+                    ctx.verify_mode = ssl.CERT_NONE
+                kwargs["ssl_wrapper"] = lambda sock: ctx.wrap_socket(sock, server_hostname=self.host)
+            self._api = connect(**kwargs)
+            return self._api
+        except Exception as exc:  # noqa: BLE001
+            raise IntegrationError(f"Cannot connect to router {self.router}: {exc}", kind="mikrotik") from exc
+
+    def _path(self, *parts):
+        return self._connect().path(*parts)
+
+    def _find(self, path, **match):
+        for row in path:
+            if all(str(row.get(k)) == str(v) for k, v in match.items()):
+                return row
+        return None
+
+    def close(self):
+        if self._api is not None:
+            try:
+                self._api.close()
+            finally:
+                self._api = None
+
+    def identity(self):
+        return next(iter(self._path("system", "identity")))["name"]
+
+    def resources(self):
+        r = next(iter(self._path("system", "resource")))
+        total, free = int(r.get("total-memory", 0)), int(r.get("free-memory", 0))
+        return {"cpu_load": float(r.get("cpu-load", 0)), "memory_used_percent": round(100 * (total - free) / total, 1) if total else None,
+                "uptime": r.get("uptime"), "version": r.get("version"), "board": r.get("board-name"), "simulated": False}
+
+    def interfaces(self):
+        return [{"name": i.get("name"), "type": i.get("type"), "mac": i.get("mac-address", ""),
+                 "running": bool(i.get("running")), "disabled": bool(i.get("disabled")),
+                 "rx_bytes": int(i.get("rx-byte", 0)), "tx_bytes": int(i.get("tx-byte", 0)),
+                 "rx_errors": int(i.get("rx-error", 0)), "tx_errors": int(i.get("tx-error", 0))}
+                for i in self._path("interface")]
+
+    def active_ppp(self):
+        return [{"name": a.get("name"), "address": a.get("address"), "caller_id": a.get("caller-id"),
+                 "uptime": a.get("uptime")} for a in self._path("ppp", "active")]
+
+    def ensure_ppp_profile(self, name, rate_limit, local_address=None, remote_pool=None):
+        path = self._path("ppp", "profile")
+        existing = self._find(path, name=name)
+        data = {"rate-limit": rate_limit}
+        if local_address:
+            data["local-address"] = local_address
+        if remote_pool:
+            data["remote-address"] = remote_pool
+        if existing:
+            path.update(**{".id": existing[".id"], **data})
+            return {"updated": name}
+        path.add(name=name, **data)
+        return {"created": name}
+
+    def upsert_ppp_secret(self, username, password, profile, remote_address=None, disabled=False, comment=""):
+        path = self._path("ppp", "secret")
+        data = {"password": password, "profile": profile, "service": "pppoe", "disabled": "yes" if disabled else "no",
+                "comment": comment[:200]}
+        if remote_address:
+            data["remote-address"] = remote_address
+        existing = self._find(path, name=username)
+        if existing:
+            path.update(**{".id": existing[".id"], **data})
+            return {"updated": username}
+        path.add(name=username, **data)
+        return {"created": username}
+
+    def set_ppp_secret_disabled(self, username, disabled):
+        path = self._path("ppp", "secret")
+        existing = self._find(path, name=username)
+        if not existing:
+            raise IntegrationError(f"PPP secret {username} not found on {self.router}", kind="mikrotik", retryable=False)
+        path.update(**{".id": existing[".id"], "disabled": "yes" if disabled else "no"})
+        return {"disabled": disabled}
+
+    def remove_ppp_secret(self, username):
+        path = self._path("ppp", "secret")
+        existing = self._find(path, name=username)
+        if existing:
+            path.remove(existing[".id"])
+        return {"removed": bool(existing)}
+
+    def kick_active_session(self, username):
+        path = self._path("ppp", "active")
+        existing = self._find(path, name=username)
+        if existing:
+            path.remove(existing[".id"])
+        return {"kicked": bool(existing)}
+
+    def ensure_hotspot_profile(self, name, rate_limit, shared_users=1):
+        path = self._path("ip", "hotspot", "user", "profile")
+        existing = self._find(path, name=name)
+        data = {"rate-limit": rate_limit, "shared-users": str(shared_users)}
+        if existing:
+            path.update(**{".id": existing[".id"], **data})
+        else:
+            path.add(name=name, **data)
+        return {"profile": name}
+
+    def upsert_hotspot_user(self, username, password, profile, limit_uptime=None, comment=""):
+        path = self._path("ip", "hotspot", "user")
+        data = {"password": password, "profile": profile, "comment": comment[:200]}
+        if limit_uptime:
+            data["limit-uptime"] = limit_uptime
+        existing = self._find(path, name=username)
+        if existing:
+            path.update(**{".id": existing[".id"], **data})
+        else:
+            path.add(name=username, **data)
+        return {"user": username}
+
+    def remove_hotspot_user(self, username):
+        path = self._path("ip", "hotspot", "user")
+        existing = self._find(path, name=username)
+        if existing:
+            path.remove(existing[".id"])
+        active = self._path("ip", "hotspot", "active")
+        for a in list(active):
+            if a.get("user") == username:
+                active.remove(a[".id"])
+        return {"removed": bool(existing)}
+
+    def active_hotspot(self):
+        return [{"user": a.get("user"), "address": a.get("address"), "mac": a.get("mac-address"),
+                 "uptime": a.get("uptime"), "bytes_in": int(a.get("bytes-in", 0)), "bytes_out": int(a.get("bytes-out", 0))}
+                for a in self._path("ip", "hotspot", "active")]
+
+    def ping(self, address, count=4):
+        rows = list(self._connect()("/ping", address=address, count=str(count)))
+        received = sum(1 for r in rows if r.get("received") or r.get("time"))
+        times = [float(str(r.get("time", "0ms")).rstrip("ms").split("ms")[0] or 0) for r in rows if r.get("time")]
+        return {"sent": count, "received": received, "loss_percent": round(100 * (count - received) / count, 1),
+                "avg_ms": round(sum(times) / len(times), 1) if times else None, "simulated": False}
+
+    def dhcp_leases(self):
+        return [{"address": l.get("address"), "mac": l.get("mac-address"), "host": l.get("host-name", ""),
+                 "status": l.get("status")} for l in self._path("ip", "dhcp-server", "lease")]
+
+
+def _routeros_policy_rules(client, tag, rules):
+    """Replace all forward-chain filter rules commented with ``tag`` by ``rules``.
+
+    rules: [{"mac": "AA:BB:..", "time": "22:00:00-06:00:00,mon,tue" | None, "comment": str}]
+    """
+    path = client._path("ip", "firewall", "filter")
+    for row in list(path):
+        if str(row.get("comment", "")).startswith(tag):
+            path.remove(row[".id"])
+    for r in rules:
+        data = {"chain": "forward", "src-mac-address": r["mac"], "action": "drop", "comment": f"{tag} {r.get('comment', '')}"[:200]}
+        if r.get("time"):
+            data["time"] = r["time"]
+        path.add(**data)
+    return {"rules": len(rules)}
+
+
+RouterOSClient.replace_policy_rules = _routeros_policy_rules
+
+
+class DemoRouterClient(BaseRouterClient):
+    """Simulated router. Every response carries simulated=True."""
+
+    simulated = True
+
+    def _state(self):
+        return cache.get(f"demo-router:{self.router.pk}") or {"ppp_secrets": {}, "ppp_profiles": {}, "hotspot_users": {},
+                                                               "hotspot_profiles": {}}
+
+    def _save(self, state):
+        cache.set(f"demo-router:{self.router.pk}", state, None)
+
+    def _wave(self, base, amp, period=600, salt=0):
+        seed = int(hashlib.md5(f"{self.router.pk}-{salt}".encode()).hexdigest()[:6], 16) % 1000
+        return max(0.0, base + amp * math.sin((time.time() + seed) / period))
+
+    def identity(self):
+        return f"{self.router.name} (demo)"
+
+    def resources(self):
+        return {"cpu_load": round(self._wave(28, 18, salt=1), 1), "memory_used_percent": round(self._wave(46, 8, salt=2), 1),
+                "uptime": "12d04h33m", "version": "7.16 (demo)", "board": self.router.model or "CCR2004 (demo)", "simulated": True}
+
+    def interfaces(self):
+        t = int(time.time())
+        return [{"name": n, "type": "ether", "mac": "", "running": True, "disabled": False,
+                 "rx_bytes": t * (i + 1) * 9000, "tx_bytes": t * (i + 1) * 3000, "rx_errors": 0, "tx_errors": 0,
+                 "simulated": True} for i, n in enumerate(["ether1-starlink", "ether2-dist", "sfp1-backhaul", "bridge-customers"])]
+
+    def active_ppp(self):
+        return [{"name": u, "address": f"10.20.{i // 250}.{i % 250 + 2}", "caller_id": "", "uptime": "3h12m", "simulated": True}
+                for i, (u, s) in enumerate(self._state()["ppp_secrets"].items()) if not s.get("disabled")]
+
+    def ensure_ppp_profile(self, name, rate_limit, local_address=None, remote_pool=None):
+        st = self._state()
+        st["ppp_profiles"][name] = {"rate_limit": rate_limit}
+        self._save(st)
+        return {"profile": name, "simulated": True}
+
+    def upsert_ppp_secret(self, username, password, profile, remote_address=None, disabled=False, comment=""):
+        st = self._state()
+        st["ppp_secrets"][username] = {"profile": profile, "disabled": disabled, "remote_address": remote_address}
+        self._save(st)
+        return {"user": username, "simulated": True}
+
+    def set_ppp_secret_disabled(self, username, disabled):
+        st = self._state()
+        if username not in st["ppp_secrets"]:
+            raise IntegrationError(f"PPP secret {username} not found (demo)", kind="mikrotik", retryable=False)
+        st["ppp_secrets"][username]["disabled"] = disabled
+        self._save(st)
+        return {"disabled": disabled, "simulated": True}
+
+    def remove_ppp_secret(self, username):
+        st = self._state()
+        removed = st["ppp_secrets"].pop(username, None) is not None
+        self._save(st)
+        return {"removed": removed, "simulated": True}
+
+    def kick_active_session(self, username):
+        return {"kicked": True, "simulated": True}
+
+    def ensure_hotspot_profile(self, name, rate_limit, shared_users=1):
+        st = self._state()
+        st["hotspot_profiles"][name] = {"rate_limit": rate_limit, "shared_users": shared_users}
+        self._save(st)
+        return {"profile": name, "simulated": True}
+
+    def upsert_hotspot_user(self, username, password, profile, limit_uptime=None, comment=""):
+        st = self._state()
+        st["hotspot_users"][username] = {"profile": profile, "limit_uptime": limit_uptime}
+        self._save(st)
+        return {"user": username, "simulated": True}
+
+    def remove_hotspot_user(self, username):
+        st = self._state()
+        removed = st["hotspot_users"].pop(username, None) is not None
+        self._save(st)
+        return {"removed": removed, "simulated": True}
+
+    def active_hotspot(self):
+        return [{"user": u, "address": "", "mac": "", "uptime": "", "bytes_in": 0, "bytes_out": 0, "simulated": True}
+                for u in self._state()["hotspot_users"]]
+
+    def ping(self, address, count=4):
+        return {"sent": count, "received": count, "loss_percent": 0.0, "avg_ms": round(self._wave(38, 6, salt=3), 1),
+                "simulated": True}
+
+    def dhcp_leases(self):
+        return [{"address": "192.168.88.10", "mac": "3C:22:FB:00:00:01", "host": "living-room-tv", "status": "bound", "simulated": True},
+                {"address": "192.168.88.11", "mac": "A4:83:E7:00:00:02", "host": "dads-phone", "status": "bound", "simulated": True},
+                {"address": "192.168.88.12", "mac": "F0:18:98:00:00:03", "host": "kids-tablet", "status": "bound", "simulated": True}]
+
+    def replace_policy_rules(self, tag, rules):
+        st = self._state()
+        st.setdefault("policies", {})[tag] = rules
+        self._save(st)
+        return {"rules": len(rules), "simulated": True}
+
+
+def client_for(router) -> BaseRouterClient:
+    mode = integration_mode("mikrotik")
+    if mode == "disabled":
+        raise IntegrationError("MikroTik integration is disabled", kind="mikrotik", retryable=False)
+    if mode == "demo" or router.is_demo:
+        return DemoRouterClient(router)
+    if not (router.api_username and router._api_password):
+        raise IntegrationError(f"Router {router} has no API credentials configured", kind="mikrotik", retryable=False)
+    return RouterOSClient(router)
+
+
+def client_for_config(cfg):
+    """Used by the integration dashboard test: connects with the credentials stored in the integration config."""
+    from .models import Router
+
+    stub = Router(name=cfg.name, host=cfg.config.get("host", ""), api_port=cfg.config.get("port", 8729),
+                  use_ssl=cfg.config.get("use_ssl", True), api_username=cfg.config.get("username", ""))
+    return RouterOSClient(stub, password=cfg.secrets.get("password", ""))
+
+
+def call(router, method, *args, **kwargs):
+    """Invoke a client method with integration logging."""
+    client = client_for(router)
+    mode = "demo" if client.simulated else integration_mode("mikrotik")
+    with logged_call("mikrotik", method, mode=mode, request_summary={"router": router.pk, "args": [str(a)[:40] for a in args]}) as rec:
+        try:
+            result = getattr(client, method)(*args, **kwargs)
+        finally:
+            if hasattr(client, "close"):
+                client.close()
+        rec["response"] = result if isinstance(result, dict) else {"items": len(result) if result else 0}
+        return result

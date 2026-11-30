@@ -1,0 +1,34 @@
+# rlm_sql configuration — mounted to /etc/raddb/mods-enabled/sql
+sql {
+	dialect = "postgresql"
+	driver = "rlm_sql_${dialect}"
+	server = "postgres"
+	port = 5432
+	login = "radius"
+	password = "${ENV:RADIUS_DB_PASSWORD}"
+	radius_db = "radius"
+	acct_table1 = "radacct"
+	acct_table2 = "radacct"
+	postauth_table = "radpostauth"
+	authcheck_table = "radcheck"
+	groupcheck_table = "radgroupcheck"
+	authreply_table = "radreply"
+	groupreply_table = "radgroupreply"
+	usergroup_table = "radusergroup"
+	read_groups = yes
+	delete_stale_sessions = yes
+	pool {
+		start = 2
+		min = 2
+		max = 16
+		spare = 4
+		uses = 0
+		retry_delay = 30
+		lifetime = 0
+		idle_timeout = 60
+	}
+	read_clients = yes
+	client_table = "nas"
+	group_attribute = "SQL-Group"
+	$INCLUDE ${modconfdir}/${.:name}/main/${dialect}/queries.conf
+}

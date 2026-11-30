@@ -1,0 +1,196 @@
+from django.db import connection
+from django.http import JsonResponse
+from rest_framework import decorators, parsers, permissions, response, viewsets
+
+from .api import HasCode, NetPilotViewSet
+from .audit import audit
+from .integrations import logged_call
+from .models import (Announcement, Attachment, AuditLog, CompanyProfile, DataRetentionPolicy, IntegrationConfig,
+                     IntegrationLog, PrivacyRequest, SystemSetting, Testimonial)
+from .reports import export
+from .search import global_search
+from .serializers import (AnnouncementSerializer, AttachmentSerializer, AuditLogSerializer, CompanyProfileSerializer,
+                          DataRetentionPolicySerializer, IntegrationConfigSerializer, IntegrationLogSerializer,
+                          PrivacyRequestSerializer, SystemSettingSerializer, TestimonialSerializer)
+from .uploads import validate_upload
+
+
+def health(request):
+    try:
+        with connection.cursor() as c:
+            c.execute("SELECT 1")
+        db = "ok"
+    except Exception:
+        db = "error"
+    return JsonResponse({"status": "ok" if db == "ok" else "degraded", "database": db})
+
+
+class CompanyProfileViewSet(NetPilotViewSet):
+    queryset = CompanyProfile.objects.all()
+    serializer_class = CompanyProfileSerializer
+    module = "settings"
+    view_code = "settings.manage"
+    public_actions = {"list", "retrieve"}  # branding is public
+    audit_category = "settings"
+
+    def public_queryset(self, qs):
+        return qs
+
+
+class SystemSettingViewSet(NetPilotViewSet):
+    queryset = SystemSetting.objects.all()
+    serializer_class = SystemSettingSerializer
+    module = "settings"
+    view_code = "settings.manage"
+    filterset_fields = ["category"]
+    audit_category = "settings"
+
+
+class IntegrationConfigViewSet(NetPilotViewSet):
+    queryset = IntegrationConfig.objects.all()
+    serializer_class = IntegrationConfigSerializer
+    module = "integrations"
+    filterset_fields = ["kind", "mode", "status"]
+    audit_category = "settings"
+
+    @decorators.action(detail=True, methods=["post"])
+    def test(self, request, pk=None):
+        """Runs the integration's connectivity check and records the result."""
+        cfg = self.get_object()
+        from .integration_tests import run_check
+
+        try:
+            with logged_call(cfg.kind, "connectivity_test", mode=cfg.mode, integration=cfg) as rec:
+                result = run_check(cfg)
+                rec["response"] = result
+        except Exception as exc:
+            return response.Response({"ok": False, "error": str(exc)}, status=200)
+        return response.Response({"ok": True, **result})
+
+
+class IntegrationLogViewSet(NetPilotViewSet):
+    queryset = IntegrationLog.objects.all()
+    serializer_class = IntegrationLogSerializer
+    module = "integrations"
+    http_method_names = ["get"]
+    filterset_fields = ["kind", "success", "mode"]
+
+
+class AuditLogViewSet(NetPilotViewSet):
+    queryset = AuditLog.objects.select_related("actor")
+    serializer_class = AuditLogSerializer
+    module = "audit"
+    http_method_names = ["get"]
+    filterset_fields = ["category", "action", "actor", "target_type", "target_id"]
+    search_fields = ["action", "actor_label", "target_repr"]
+
+    @decorators.action(detail=False, methods=["get"])
+    def export(self, request):
+        qs = self.filter_queryset(self.get_queryset())[:5000]
+        return export(request, "audit-log", "Audit log", ["Time", "Actor", "Category", "Action", "Target", "IP"],
+                      ((a.created_at, a.actor_label, a.category, a.action, a.target_repr, a.ip_address) for a in qs))
+
+
+class AnnouncementViewSet(NetPilotViewSet):
+    queryset = Announcement.objects.all()
+    serializer_class = AnnouncementSerializer
+    module = "notifications"
+    view_code = "notifications.manage"
+    public_actions = {"list", "retrieve"}
+
+    def public_queryset(self, qs):
+        from django.db.models import Q
+        from django.utils import timezone
+
+        now = timezone.now()
+        return qs.filter(is_published=True).filter(Q(expires_at__isnull=True) | Q(expires_at__gt=now))
+
+    def get_queryset(self):
+        user = self.request.user
+        if user.is_authenticated and not user.has_code("notifications.manage"):
+            return self.public_queryset(Announcement.objects.all())
+        return super().get_queryset()
+
+    def perform_create(self, serializer):
+        instance = serializer.save(author=self.request.user)
+        audit("announcement.create", target=instance)
+
+
+class DataRetentionPolicyViewSet(NetPilotViewSet):
+    queryset = DataRetentionPolicy.objects.all()
+    serializer_class = DataRetentionPolicySerializer
+    module = "settings"
+    view_code = "audit.view"
+
+
+class PrivacyRequestViewSet(NetPilotViewSet):
+    queryset = PrivacyRequest.objects.select_related("user")
+    serializer_class = PrivacyRequestSerializer
+    module = "customers"
+    manage_code = "customers.manage"
+    owner_field = "user"
+    owner_create = True
+    audit_category = "data_access"
+
+    def set_owner(self, serializer):
+        return {"user": self.request.user}
+
+    @decorators.action(detail=True, methods=["post"])
+    def fulfil(self, request, pk=None):
+        self.require("customers.manage")
+        req = self.get_object()
+        from .privacy import fulfil_request
+
+        fulfil_request(req, request.user)
+        return response.Response(PrivacyRequestSerializer(req).data)
+
+
+class AttachmentViewSet(NetPilotViewSet):
+    queryset = Attachment.objects.all()
+    serializer_class = AttachmentSerializer
+    module = "support"
+    owner_field = "owner"
+    owner_create = True
+    owner_actions = {"list", "retrieve", "destroy"}
+    parser_classes = [parsers.MultiPartParser]
+
+    def perform_create(self, serializer):
+        f = self.request.FILES.get("file")
+        if not f:
+            from rest_framework.exceptions import ValidationError
+
+            raise ValidationError({"file": "A file is required."})
+        validate_upload(f)
+        serializer.save(owner=self.request.user, original_name=f.name[:255],
+                        content_type=getattr(f, "content_type", "")[:100], size=f.size)
+
+
+class SearchViewSet(viewsets.ViewSet):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def list(self, request):
+        return response.Response({"results": global_search(request.user, request.query_params.get("q", ""))})
+
+
+class TestimonialViewSet(NetPilotViewSet):
+    queryset = Testimonial.objects.all()
+    serializer_class = TestimonialSerializer
+    module = "notifications"
+    view_code = "notifications.manage"
+    public_actions = {"list"}
+
+    def public_queryset(self, qs):
+        return qs.filter(is_published=True, consent_recorded_at__isnull=False)
+
+    def get_queryset(self):
+        if self.request.user.is_authenticated and self.request.user.has_code("notifications.manage"):
+            return super().get_queryset()
+        return self.public_queryset(Testimonial.objects.all())
+
+    def perform_update(self, serializer):
+        if serializer.validated_data.get("is_published") and not (serializer.instance.consent_recorded_at or
+                                                                  serializer.validated_data.get("consent_recorded_at")):
+            from rest_framework.exceptions import ValidationError
+
+            raise ValidationError("Record the customer's consent before publishing a testimonial.")
+        super().perform_update(serializer)

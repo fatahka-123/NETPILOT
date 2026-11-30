@@ -1,0 +1,10 @@
+{
+  "name": "NetPilot",
+  "short_name": "NetPilot",
+  "description": "Intelligent Connectivity. Smarter Living.",
+  "start_url": "/portal",
+  "display": "standalone",
+  "background_color": "#071533",
+  "theme_color": "#0B1F4D",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

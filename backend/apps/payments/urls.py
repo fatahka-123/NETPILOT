@@ -1,0 +1,22 @@
+from django.urls import path
+from rest_framework.routers import DefaultRouter
+
+from . import views
+
+router = DefaultRouter()
+router.register("payments", views.PaymentViewSet)
+router.register("callbacks", views.PaymentCallbackViewSet)
+router.register("invoices", views.InvoiceViewSet)
+router.register("receipts", views.ReceiptViewSet)
+router.register("refunds", views.RefundViewSet)
+router.register("wallet", views.WalletViewSet)
+router.register("suppliers", views.SupplierViewSet)
+router.register("expenses", views.ExpenseViewSet)
+router.register("reconciliations", views.ReconciliationViewSet)
+
+urlpatterns = [
+    path("mpesa/callback/<str:kind>/<str:token>/", views.MpesaCallbackView.as_view(), name="mpesa-callback"),
+    path("summary/", views.FinanceSummaryView.as_view()),
+    path("cash-flow/", views.CashFlowView.as_view()),
+    path("statement/", views.FinancialStatementView.as_view()),
+] + router.urls

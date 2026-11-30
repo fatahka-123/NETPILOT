@@ -1,0 +1,120 @@
+# NetPilot full stack. Copy .env.example to .env and fill in values first.
+#   docker compose up -d --build
+#   docker compose exec backend python manage.py seed_demo      # optional demo data (clearly labelled)
+name: netpilot
+
+x-backend-env: &backend-env
+  env_file: .env
+  environment:
+    DATABASE_URL: postgres://netpilot:${POSTGRES_PASSWORD}@postgres:5432/netpilot
+    RADIUS_DATABASE_URL: postgres://radius:${RADIUS_DB_PASSWORD}@postgres:5432/radius
+    REDIS_URL: redis://redis:6379/0
+    CELERY_BROKER_URL: redis://redis:6379/1
+    CELERY_RESULT_BACKEND: redis://redis:6379/2
+    NETPILOT_MEDIA_ROOT: /app/media
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: netpilot
+      POSTGRES_USER: netpilot
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      RADIUS_DB_PASSWORD: ${RADIUS_DB_PASSWORD:?set RADIUS_DB_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infra/postgres:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U netpilot"]
+      interval: 10s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes: [redisdata:/data]
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    <<: *backend-env
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_started }
+    volumes: [media:/app/media]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/')"]
+      interval: 30s
+      retries: 5
+
+  celery-worker:
+    build: ./backend
+    restart: unless-stopped
+    <<: *backend-env
+    command: ["celery", "-A", "config", "worker", "-l", "info", "--concurrency", "4"]
+    depends_on: [backend]
+    volumes: [media:/app/media]
+
+  celery-beat:
+    build: ./backend
+    restart: unless-stopped
+    <<: *backend-env
+    command: ["celery", "-A", "config", "beat", "-l", "info", "--schedule", "/tmp/celerybeat-schedule"]
+    depends_on: [backend]
+
+  frontend:
+    build:
+      context: ./frontend
+      args: { BACKEND_URL: "http://backend:8000" }
+    restart: unless-stopped
+    depends_on: [backend]
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      NETPILOT_DOMAIN: ${NETPILOT_DOMAIN:-}
+    volumes:
+      - ./infra/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+    depends_on: [frontend, backend]
+
+  freeradius:
+    image: freeradius/freeradius-server:latest-3.2
+    restart: unless-stopped
+    profiles: ["network"]          # enable with: docker compose --profile network up -d
+    environment:
+      RADIUS_DB_PASSWORD: ${RADIUS_DB_PASSWORD}
+      RADIUS_NAS_SECRET: ${RADIUS_NAS_SECRET:?set RADIUS_NAS_SECRET in .env}
+    ports: ["1812:1812/udp", "1813:1813/udp"]
+    volumes:
+      - ./infra/freeradius/sql:/etc/raddb/mods-enabled/sql:ro
+      - ./infra/freeradius/clients.conf:/etc/raddb/clients.conf:ro
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    restart: unless-stopped
+    profiles: ["monitoring"]       # enable with: docker compose --profile monitoring up -d
+    volumes:
+      - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infra/prometheus/metrics_token:/etc/prometheus/metrics_token:ro
+      - promdata:/prometheus
+
+  grafana:
+    image: grafana/grafana:11.2.0
+    restart: unless-stopped
+    profiles: ["monitoring"]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    ports: ["127.0.0.1:3001:3000"]   # bind locally; reach via SSH tunnel or VPN
+    volumes:
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
+      - grafanadata:/var/lib/grafana
+
+volumes: { pgdata: {}, redisdata: {}, media: {}, caddydata: {}, promdata: {}, grafanadata: {} }

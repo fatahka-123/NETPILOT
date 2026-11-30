@@ -1,0 +1,22 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root { color-scheme: light; --font-sans: "Inter", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; --font-display: "Plus Jakarta Sans", "Inter", "Segoe UI", Roboto, sans-serif; }
+.dark { color-scheme: dark; }
+
+@layer base {
+  body { @apply bg-slate-50 text-slate-800 antialiased dark:bg-navy-950 dark:text-slate-200; }
+  h1, h2, h3 { @apply font-display tracking-tight text-navy-800 dark:text-white; }
+  :focus-visible { @apply outline-none ring-2 ring-electric-500 ring-offset-2 dark:ring-offset-navy-950; }
+}
+
+@layer components {
+  .card { @apply rounded-2xl border border-slate-200/80 bg-white shadow-card dark:border-white/10 dark:bg-charcoal-800; }
+  .input { @apply w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm placeholder:text-slate-400 focus:border-electric-500 focus:ring-2 focus:ring-electric-500/20 dark:border-white/15 dark:bg-navy-900; }
+  .label { @apply mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300; }
+  .link { @apply font-medium text-electric-600 hover:text-electric-700 dark:text-electric-400; }
+  .grid-bg { background-image: radial-gradient(circle at 1px 1px, rgba(30,123,255,.18) 1px, transparent 0); background-size: 28px 28px; }
+}
+
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

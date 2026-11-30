@@ -1,0 +1,391 @@
+import hmac
+
+from django.conf import settings
+from django.shortcuts import get_object_or_404
+from rest_framework import decorators, permissions, response, throttling, views
+from rest_framework.exceptions import PermissionDenied, ValidationError
+
+from apps.core.api import HasCode, NetPilotViewSet
+from apps.core.audit import audit
+from apps.core.middleware import client_ip
+from apps.core.reports import export, pdf_response
+
+from . import services
+from .analytics import cash_flow, financial_summary
+from .models import (Expense, Invoice, Payment, PaymentCallback, ReconciliationRun, Receipt, Refund, Supplier,
+                     WalletTransaction)
+from .serializers import (ExpenseSerializer, InvoiceSerializer, ManualPaymentSerializer, PayInitSerializer,
+                          PaymentCallbackSerializer, PaymentSerializer, ReconciliationRunSerializer, ReceiptSerializer,
+                          RefundSerializer, SupplierSerializer, WalletAdjustSerializer, WalletTransactionSerializer)
+from .wallet import add_credit, wallet_balance
+
+
+class PaymentThrottle(throttling.UserRateThrottle):
+    scope = "payments"
+
+
+class PaymentViewSet(NetPilotViewSet):
+    queryset = Payment.objects.select_related("customer__user", "product", "subscription")
+    serializer_class = PaymentSerializer
+    module = "payments"
+    owner_field = "customer__user"
+    owner_actions = {"list", "retrieve", "pay", "status", "simulate"}
+    http_method_names = ["get", "post", "head", "options"]
+    audit_category = "payment"
+    filterset_fields = ["status", "method", "purpose", "customer", "is_demo"]
+    search_fields = ["reference", "mpesa_receipt", "phone", "customer__account_number"]
+    ordering_fields = ["created_at", "amount"]
+
+    def create(self, request, *args, **kwargs):
+        raise ValidationError("Use the pay action or a subscription/hotspot purchase to start a payment.")
+
+    @decorators.action(detail=False, methods=["post"], throttle_classes=[PaymentThrottle])
+    def pay(self, request):
+        """Customer-initiated STK push for an account top-up or an invoice."""
+        s = PayInitSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        customer = getattr(request.user, "customer", None)
+        if not customer:
+            raise ValidationError("Customer account required.")
+        d = s.validated_data
+        invoice = None
+        if d["purpose"] == "invoice":
+            invoice = get_object_or_404(Invoice, pk=d.get("invoice"), customer=customer)
+            amount = d.get("amount") or invoice.balance
+        else:
+            amount = d.get("amount")
+            if not amount:
+                raise ValidationError({"amount": "Amount is required."})
+        pay = services.initiate_payment(customer=customer, purpose=d["purpose"], amount=amount, invoice=invoice,
+                                        phone=d["phone"], initiated_by=request.user, idempotency_key=d.get("idempotency_key"))
+        return response.Response(PaymentSerializer(pay).data, status=201)
+
+    @decorators.action(detail=True, methods=["get"])
+    def status(self, request, pk=None):
+        p = self.get_object()
+        return response.Response({"id": p.id, "status": p.status, "receipt": p.mpesa_receipt, "result": p.result_description,
+                                  "fulfilled": bool(p.fulfilled_at), "demo": p.is_demo})
+
+    @decorators.action(detail=True, methods=["post"])
+    def simulate(self, request, pk=None):
+        """Demo mode only: simulate the customer completing (or cancelling) the STK prompt."""
+        p = self.get_object()
+        if settings.ENVIRONMENT == "production" and not p.is_demo:
+            raise PermissionDenied()
+        ok, result = services.simulate_demo_callback(p, success=request.data.get("success", True) is not False)
+        p.refresh_from_db()
+        return response.Response({"result": result, "payment": PaymentSerializer(p).data})
+
+    @decorators.action(detail=True, methods=["post"])
+    def verify(self, request, pk=None):
+        self.require("payments.manage")
+        p = self.get_object()
+        return response.Response({"status": services.verify_pending(p)})
+
+    @decorators.action(detail=True, methods=["post"])
+    def refulfil(self, request, pk=None):
+        """Retry fulfilment for a verified payment whose fulfilment failed (e.g. router offline)."""
+        self.require("payments.manage")
+        p = self.get_object()
+        if p.status != "completed":
+            raise ValidationError("Only verified payments can be fulfilled.")
+        services.fulfil_payment(p.pk)
+        p.refresh_from_db()
+        return response.Response(PaymentSerializer(p).data)
+
+    @decorators.action(detail=False, methods=["post"])
+    def record_manual(self, request):
+        self.require("finance.manage")
+        s = ManualPaymentSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        from apps.customers.models import Customer
+        from apps.subscriptions.models import Subscription
+
+        d = s.validated_data
+        customer = get_object_or_404(Customer, pk=d["customer"])
+        sub = Subscription.objects.filter(pk=d.get("subscription"), customer=customer).first() if d.get("subscription") else None
+        pay = services.record_manual_payment(customer=customer, amount=d["amount"], method=d["method"],
+                                             reference=d["reference"], purpose="renewal" if sub else "topup",
+                                             subscription=sub, recorded_by=request.user)
+        return response.Response(PaymentSerializer(pay).data, status=201)
+
+    @decorators.action(detail=False, methods=["get"])
+    def export(self, request):
+        self.require("payments.view")
+        qs = self.filter_queryset(self.get_queryset())[:20000]
+        return export(request, "payments", "Payments",
+                      ["Date", "Reference", "Receipt", "Account", "Phone", "Purpose", "Method", "Amount", "Status"],
+                      ((p.created_at, p.reference, p.mpesa_receipt, getattr(p.customer, "account_number", ""), p.phone,
+                        p.purpose, p.method, p.amount, p.status) for p in qs))
+
+
+class PaymentCallbackViewSet(NetPilotViewSet):
+    queryset = PaymentCallback.objects.select_related("payment")
+    serializer_class = PaymentCallbackSerializer
+    module = "payments"
+    view_code = "payments.manage"
+    http_method_names = ["get"]
+    filterset_fields = ["kind", "processed", "is_duplicate", "token_valid"]
+
+
+def _callback_checks(request, token):
+    expected = settings.MPESA["CALLBACK_TOKEN"]
+    from apps.core.models import IntegrationConfig
+
+    cfg = IntegrationConfig.objects.filter(kind="mpesa").first()
+    if cfg and cfg.secrets.get("callback_token"):
+        expected = cfg.secrets["callback_token"]
+    token_valid = bool(expected) and hmac.compare_digest(str(token), str(expected))
+    ip = client_ip(request)
+    allowed = settings.MPESA["ALLOWED_CALLBACK_IPS"]
+    return token_valid, (not allowed or ip in allowed), ip
+
+
+class MpesaCallbackView(views.APIView):
+    """Public endpoints Safaricom calls. Protected by an unguessable token in the URL and optional IP allow-list."""
+
+    permission_classes = [permissions.AllowAny]
+    authentication_classes = []
+    throttle_classes = []
+
+    def post(self, request, kind, token):
+        token_valid, ip_ok, ip = _callback_checks(request, token)
+        if kind == "stk":
+            ok, _ = services.process_stk_callback(request.data, source_ip=ip, token_valid=token_valid, ip_allowed=ip_ok)
+            if not ok:
+                return response.Response({"ResultCode": 1, "ResultDesc": "Rejected"}, status=403)
+            return response.Response({"ResultCode": 0, "ResultDesc": "Accepted"})
+        if kind in ("c2b-confirmation", "c2b-validation"):
+            return response.Response(services.process_c2b(request.data, source_ip=ip, token_valid=token_valid,
+                                                          ip_allowed=ip_ok, confirm=kind == "c2b-confirmation"))
+        if kind == "reversal":
+            PaymentCallback.objects.create(kind="reversal", payload=request.data, source_ip=ip, token_valid=token_valid,
+                                           ip_allowed=ip_ok)
+            result = request.data.get("Result", {})
+            conv = result.get("ConversationID") or result.get("OriginatorConversationID")
+            refund = Refund.objects.filter(provider_reference=conv).first() if token_valid else None
+            if refund:
+                refund.status = "completed" if str(result.get("ResultCode")) == "0" else "failed"
+                refund.notes = str(result.get("ResultDesc", ""))[:500]
+                refund.save()
+                if refund.status == "completed":
+                    p = refund.payment
+                    p.refunded_amount += refund.amount
+                    p.status = "refunded" if p.refunded_amount >= p.amount else "partially_refunded"
+                    p.save()
+            return response.Response({"ResultCode": 0, "ResultDesc": "Accepted"})
+        return response.Response(status=404)
+
+
+class InvoiceViewSet(NetPilotViewSet):
+    queryset = Invoice.objects.select_related("customer").prefetch_related("lines")
+    serializer_class = InvoiceSerializer
+    module = "finance"
+    owner_field = "customer__user"
+    owner_actions = {"list", "retrieve", "pdf"}
+    filterset_fields = ["status", "customer", "is_recurring"]
+    search_fields = ["number", "customer__account_number"]
+    audit_category = "payment"
+
+    def staff_queryset(self, qs, user):
+        return qs
+
+    def is_staff_reader(self, user):
+        return user.has_code("finance.view") or user.has_code("payments.view")
+
+    @decorators.action(detail=True, methods=["post"])
+    def issue(self, request, pk=None):
+        self.require("finance.manage")
+        inv = self.get_object()
+        inv.status = "issued"
+        inv.save(update_fields=["status"])
+        from apps.notifications.services import notify
+
+        notify(inv.customer.user, "invoice_issued", {"number": inv.number, "total": inv.total, "due": inv.due_date})
+        return response.Response(InvoiceSerializer(inv).data)
+
+    @decorators.action(detail=True, methods=["post"])
+    def void(self, request, pk=None):
+        self.require("finance.adjust")
+        inv = self.get_object()
+        inv.status = "void"
+        inv.save(update_fields=["status"])
+        audit("invoice.void", category="payment", target=inv)
+        return response.Response(InvoiceSerializer(inv).data)
+
+    @decorators.action(detail=True, methods=["get"])
+    def pdf(self, request, pk=None):
+        inv = self.get_object()
+        rows = [(l.description, l.quantity, l.unit_price, f"{l.tax_rate}%", l.line_total) for l in inv.lines.all()]
+        rows += [("", "", "", "Subtotal", inv.subtotal), ("", "", "", "VAT", inv.tax_amount), ("", "", "", "Total", inv.total),
+                 ("", "", "", "Paid", inv.amount_paid), ("", "", "", "Balance", inv.balance)]
+        return pdf_response(inv.number, f"Invoice {inv.number}", ["Description", "Qty", "Unit price", "Tax", "Amount"], rows,
+                            subtitle=f"{inv.customer.display_name} · Account {inv.customer.account_number} · "
+                                     f"Issued {inv.issue_date} · Due {inv.due_date}")
+
+
+class ReceiptViewSet(NetPilotViewSet):
+    queryset = Receipt.objects.select_related("payment", "customer")
+    serializer_class = ReceiptSerializer
+    module = "payments"
+    owner_field = "customer__user"
+    owner_actions = {"list", "retrieve", "pdf"}
+    http_method_names = ["get"]
+
+    @decorators.action(detail=True, methods=["get"])
+    def pdf(self, request, pk=None):
+        r = self.get_object()
+        p = r.payment
+        rows = [("Receipt number", r.number), ("Date", p.verified_at or p.created_at), ("Description", r.description),
+                ("Payment method", p.get_method_display()), ("M-Pesa receipt", p.mpesa_receipt or "—"),
+                ("Amount (KES)", r.amount), ("Of which VAT", r.tax_amount)]
+        if p.is_demo:
+            rows.append(("NOTE", "DEMO TRANSACTION — NOT A REAL PAYMENT"))
+        return pdf_response(r.number, "Payment receipt", ["Item", "Value"], rows,
+                            subtitle=f"{getattr(r.customer, 'display_name', '')} {getattr(r.customer, 'account_number', '')}")
+
+
+class RefundViewSet(NetPilotViewSet):
+    queryset = Refund.objects.select_related("payment__customer")
+    serializer_class = RefundSerializer
+    module = "finance"
+    manage_code = "finance.adjust"
+    view_code = "finance.view"
+    filterset_fields = ["status", "method"]
+    audit_category = "payment"
+
+    def perform_create(self, serializer):
+        r = serializer.save(requested_by=self.request.user)
+        audit("payment.refund_requested", category="payment", target=r, metadata={"amount": str(r.amount)})
+
+    @decorators.action(detail=True, methods=["post"])
+    def approve(self, request, pk=None):
+        self.require("finance.adjust")
+        return response.Response(RefundSerializer(services.approve_refund(self.get_object(), request.user)).data)
+
+    @decorators.action(detail=True, methods=["post"])
+    def reject(self, request, pk=None):
+        self.require("finance.adjust")
+        r = self.get_object()
+        r.status, r.approved_by, r.notes = "rejected", request.user, request.data.get("notes", "")
+        r.save()
+        audit("payment.refund_rejected", category="payment", target=r)
+        return response.Response(RefundSerializer(r).data)
+
+
+class WalletViewSet(NetPilotViewSet):
+    queryset = WalletTransaction.objects.select_related("customer")
+    serializer_class = WalletTransactionSerializer
+    module = "finance"
+    view_code = "finance.view"
+    manage_code = "finance.adjust"
+    owner_field = "customer__user"
+    owner_actions = {"list", "retrieve", "balance"}
+    http_method_names = ["get", "post"]
+    filterset_fields = ["customer", "source"]
+
+    def create(self, request, *args, **kwargs):
+        raise ValidationError("Use the adjust action.")
+
+    @decorators.action(detail=False, methods=["get"])
+    def balance(self, request):
+        customer = getattr(request.user, "customer", None)
+        cid = request.query_params.get("customer")
+        if cid and request.user.has_code("finance.view"):
+            from apps.customers.models import Customer
+
+            customer = get_object_or_404(Customer, pk=cid)
+        if not customer:
+            raise ValidationError("No customer.")
+        return response.Response({"balance": wallet_balance(customer), "currency": "KES",
+                                  "note": "Promotional credit — usable only for NetPilot services; not withdrawable."})
+
+    @decorators.action(detail=False, methods=["post"])
+    def adjust(self, request):
+        self.require("finance.adjust")
+        s = WalletAdjustSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        from apps.customers.models import Customer
+
+        d = s.validated_data
+        customer = get_object_or_404(Customer, pk=d["customer"])
+        if d["amount"] > 0:
+            tx = add_credit(customer, d["amount"], "adjustment", d["reason"], expires_at=d.get("expires_at"),
+                            created_by=request.user)
+        else:
+            from .wallet import spend_credit
+
+            tx = spend_credit(customer, -d["amount"], f"Adjustment: {d['reason']}")
+            audit("wallet.debit_adjustment", category="payment", target=customer, metadata={"amount": str(d["amount"])})
+        return response.Response(WalletTransactionSerializer(tx).data, status=201)
+
+
+class SupplierViewSet(NetPilotViewSet):
+    queryset = Supplier.objects.all()
+    serializer_class = SupplierSerializer
+    module = "finance"
+    search_fields = ["name", "category"]
+
+
+class ExpenseViewSet(NetPilotViewSet):
+    queryset = Expense.objects.select_related("supplier")
+    serializer_class = ExpenseSerializer
+    module = "finance"
+    filterset_fields = ["category", "supplier", "is_capital"]
+    audit_category = "payment"
+
+    def perform_create(self, serializer):
+        e = serializer.save(recorded_by=self.request.user)
+        audit("finance.expense_recorded", category="payment", target=e)
+
+    @decorators.action(detail=False, methods=["get"])
+    def export(self, request):
+        qs = self.filter_queryset(self.get_queryset())
+        return export(request, "expenses", "Expenses", ["Date", "Category", "Supplier", "Description", "Amount", "Capex"],
+                      ((e.expense_date, e.category, getattr(e.supplier, "name", ""), e.description, e.amount, e.is_capital)
+                       for e in qs))
+
+
+class ReconciliationViewSet(NetPilotViewSet):
+    queryset = ReconciliationRun.objects.all()
+    serializer_class = ReconciliationRunSerializer
+    module = "payments"
+    http_method_names = ["get", "post"]
+
+    def create(self, request, *args, **kwargs):
+        self.require("payments.manage")
+        from .reconciliation import run_reconciliation
+
+        run = run_reconciliation(request.user, request.FILES.get("statement"), days=int(request.data.get("days", 2)))
+        return response.Response(ReconciliationRunSerializer(run).data, status=201)
+
+
+class FinanceSummaryView(views.APIView):
+    permission_classes = [HasCode.of("finance.view", "payments.view", "dashboard.view")]
+
+    def get(self, request):
+        return response.Response(financial_summary(int(request.query_params.get("days", 30))))
+
+
+class CashFlowView(views.APIView):
+    permission_classes = [HasCode.of("finance.view")]
+
+    def get(self, request):
+        data = cash_flow(int(request.query_params.get("months", 12)))
+        if request.query_params.get("export"):
+            return export(request, "cash-flow", "Cash flow", ["Month", "Inflow", "Outflow", "Net"],
+                          ((r["month"], r["inflow"], r["outflow"], r["net"]) for r in data))
+        return response.Response(data)
+
+
+class FinancialStatementView(views.APIView):
+    """Downloadable income statement for a period."""
+
+    permission_classes = [HasCode.of("finance.view")]
+
+    def get(self, request):
+        s = financial_summary(int(request.query_params.get("days", 30)))
+        rows = [("Revenue", s["revenue"]), ("Refunds", -s["refunds"])]
+        rows += [(f"Expense: {e['category']}", -e["total"]) for e in s["expenses_by_category"]]
+        rows += [("Net operating income", s["net_operating_income"]), ("MRR", s["monthly_recurring_revenue"])]
+        return export(request, "income-statement", f"Income statement — last {s['period_days']} days", ["Line", "KES"], rows)

@@ -1,0 +1,119 @@
+{
+ "title": "NetPilot operations",
+ "uid": "netpilot-ops",
+ "schemaVersion": 39,
+ "panels": [
+  {
+   "id": 1,
+   "title": "Active subscriptions",
+   "type": "stat",
+   "gridPos": {
+    "x": 0,
+    "y": 0,
+    "w": 6,
+    "h": 5
+   },
+   "datasource": "Prometheus",
+   "targets": [
+    {
+     "expr": "sum(netpilot_subscriptions{status=\"active\"})",
+     "legendFormat": "{{status}}{{severity}}{{terminal}}"
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "title": "Routers offline",
+   "type": "stat",
+   "gridPos": {
+    "x": 6,
+    "y": 0,
+    "w": 6,
+    "h": 5
+   },
+   "datasource": "Prometheus",
+   "targets": [
+    {
+     "expr": "sum(netpilot_routers{status=\"offline\"})",
+     "legendFormat": "{{status}}{{severity}}{{terminal}}"
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "title": "Open critical alerts",
+   "type": "stat",
+   "gridPos": {
+    "x": 12,
+    "y": 0,
+    "w": 6,
+    "h": 5
+   },
+   "datasource": "Prometheus",
+   "targets": [
+    {
+     "expr": "sum(netpilot_open_alerts{severity=\"critical\"})",
+     "legendFormat": "{{status}}{{severity}}{{terminal}}"
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "title": "Open tickets",
+   "type": "stat",
+   "gridPos": {
+    "x": 18,
+    "y": 0,
+    "w": 6,
+    "h": 5
+   },
+   "datasource": "Prometheus",
+   "targets": [
+    {
+     "expr": "netpilot_open_tickets",
+     "legendFormat": "{{status}}{{severity}}{{terminal}}"
+    }
+   ]
+  },
+  {
+   "id": 5,
+   "title": "Starlink latency (ms) \u2014 simulated series are labelled",
+   "type": "timeseries",
+   "gridPos": {
+    "x": 0,
+    "y": 5,
+    "w": 12,
+    "h": 8
+   },
+   "datasource": "Prometheus",
+   "targets": [
+    {
+     "expr": "netpilot_starlink_latency_ms",
+     "legendFormat": "{{status}}{{severity}}{{terminal}}"
+    }
+   ]
+  },
+  {
+   "id": 6,
+   "title": "Payments (24h) by status",
+   "type": "timeseries",
+   "gridPos": {
+    "x": 12,
+    "y": 5,
+    "w": 12,
+    "h": 8
+   },
+   "datasource": "Prometheus",
+   "targets": [
+    {
+     "expr": "netpilot_payments_24h",
+     "legendFormat": "{{status}}{{severity}}{{terminal}}"
+    }
+   ]
+  }
+ ],
+ "time": {
+  "from": "now-24h",
+  "to": "now"
+ }
+}

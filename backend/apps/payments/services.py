@@ -1,0 +1,430 @@
+"""
+Payment orchestration.
+
+Golden rule: a service is fulfilled ONLY when a payment is verified —
+  * a callback that arrived on our secret callback URL, matches a pending payment by
+    CheckoutRequestID, has ResultCode 0, and whose amount equals what we requested; and
+  * in live/sandbox mode, confirmed again with Daraja's STK query API.
+Screenshots, SMS forwards or customer claims never activate anything.
+Fulfilment is idempotent: duplicate callbacks are recorded and ignored.
+"""
+import logging
+import secrets
+from decimal import Decimal
+
+from django.db import IntegrityError, transaction
+from django.utils import timezone
+from rest_framework.exceptions import ValidationError
+
+from apps.accounts.validators import normalize_ke_phone, validate_ke_phone
+from apps.core.audit import audit
+from apps.core.consumers import broadcast
+from apps.core.exceptions import IntegrationError
+
+from .models import Invoice, Payment, PaymentCallback, Receipt, Refund
+from .mpesa import DarajaClient
+
+logger = logging.getLogger("netpilot.payments")
+
+
+def new_reference(prefix="NP"):
+    return f"{prefix}{timezone.now():%y%m%d}{secrets.token_hex(3).upper()}"
+
+
+@transaction.atomic
+def initiate_payment(*, customer=None, purpose, amount=None, product=None, subscription=None, phone, promo_code="",
+                     invoice=None, hotspot_purchase=None, market_order=None, initiated_by=None, idempotency_key=None,
+                     description="NetPilot"):
+    """Create a Payment and send an STK Push. Returns the Payment (status=processing on success)."""
+    from django.core.exceptions import ValidationError as DjangoValidationError
+
+    try:
+        validate_ke_phone(phone)
+    except DjangoValidationError:
+        raise ValidationError({"phone": "Enter a valid Safaricom number, e.g. 0712345678."})
+    phone = normalize_ke_phone(phone)
+    if idempotency_key:
+        existing = Payment.objects.filter(idempotency_key=idempotency_key).first()
+        if existing:
+            return existing
+    gross, discount, extra_days = amount, Decimal(0), 0
+    if product is not None and amount is None:
+        from apps.catalog.services import price_quote
+
+        q = price_quote(product, customer, promo_code)
+        gross, discount, amount, extra_days = q["base_price"], q["discount"], q["total"], q["extra_days"]
+    amount = Decimal(amount)
+    if amount <= 0:
+        raise ValidationError("Amount must be greater than zero.")
+    pay = Payment.objects.create(
+        customer=customer, purpose=purpose, product=product, subscription=subscription, invoice=invoice,
+        hotspot_purchase=hotspot_purchase, market_order=market_order, amount=amount, gross_amount=gross,
+        discount_amount=discount, promo_code=promo_code or "", extra_days=extra_days, phone=phone,
+        reference=new_reference(), initiated_by=initiated_by if getattr(initiated_by, "pk", None) else None,
+        idempotency_key=idempotency_key or secrets.token_hex(16), method="mpesa_stk")
+    client = DarajaClient.from_settings()
+    try:
+        resp = client.stk_push(phone=phone, amount=amount, reference=pay.reference, description=description)
+    except IntegrationError as exc:
+        pay.status, pay.result_description = "failed", str(exc)[:255]
+        pay.save()
+        audit("payment.stk_failed", category="payment", target=pay, metadata={"error": str(exc)})
+        return pay
+    pay.merchant_request_id = resp.get("MerchantRequestID", "")
+    pay.checkout_request_id = resp.get("CheckoutRequestID")
+    pay.status = "processing"
+    pay.is_demo = bool(resp.get("simulated"))
+    pay.result_description = resp.get("CustomerMessage") or resp.get("ResponseDescription", "")
+    pay.save()
+    audit("payment.initiated", category="payment", target=pay, metadata={"amount": str(amount), "purpose": purpose,
+                                                                        "demo": pay.is_demo})
+    return pay
+
+
+def _items(callback_metadata):
+    return {i.get("Name"): i.get("Value") for i in (callback_metadata or {}).get("Item", [])}
+
+
+def process_stk_callback(payload, *, source_ip=None, token_valid=False, ip_allowed=True, kind="stk"):
+    """Handle Daraja STK callback. Returns (http_ok: bool, message)."""
+    cb = PaymentCallback.objects.create(kind=kind, payload=payload, source_ip=source_ip, token_valid=token_valid,
+                                        ip_allowed=ip_allowed)
+    if not token_valid or not ip_allowed:
+        cb.processing_error = "Rejected: invalid callback token or source IP"
+        cb.save()
+        logger.warning("Rejected M-Pesa callback from %s (token_valid=%s ip_allowed=%s)", source_ip, token_valid, ip_allowed)
+        return False, "rejected"
+    try:
+        body = payload["Body"]["stkCallback"]
+        checkout_id = body["CheckoutRequestID"]
+        result_code = str(body["ResultCode"])
+    except (KeyError, TypeError):
+        cb.processing_error = "Malformed payload"
+        cb.save()
+        return True, "malformed"  # acknowledge so Safaricom doesn't retry garbage
+
+    with transaction.atomic():
+        pay = Payment.objects.select_for_update().filter(checkout_request_id=checkout_id).first()
+        cb.payment = pay
+        if not pay:
+            cb.processing_error = "No matching payment"
+            cb.save()
+            return True, "unknown"
+        if pay.status in ("completed", "refunded", "partially_refunded"):
+            cb.is_duplicate = True
+            cb.processed = True
+            cb.save()
+            return True, "duplicate"
+        pay.result_code = result_code
+        pay.result_description = str(body.get("ResultDesc", ""))[:255]
+        if result_code != "0":
+            pay.status = {"1032": "cancelled", "1037": "timeout"}.get(result_code, "failed")
+            pay.save()
+            cb.processed = True
+            cb.save()
+            broadcast(f"user-{pay.customer.user_id}" if pay.customer else "payments", {"type": "payment", "id": pay.id, "status": pay.status})
+            _notify_failure(pay)
+            return True, pay.status
+        items = _items(body.get("CallbackMetadata"))
+        receipt = str(items.get("MpesaReceiptNumber", ""))
+        paid_amount = Decimal(str(items.get("Amount", "0")))
+        if paid_amount != Decimal(pay.amount).quantize(Decimal("1")) and paid_amount != pay.amount:
+            pay.status = "failed"
+            pay.fulfilment_error = f"Amount mismatch: expected {pay.amount}, callback {paid_amount}"
+            pay.save()
+            cb.processing_error = pay.fulfilment_error
+            cb.processed = True
+            cb.save()
+            audit("payment.amount_mismatch", category="payment", target=pay, metadata={"callback_amount": str(paid_amount)})
+            return True, "amount_mismatch"
+        # Second, independent verification against Daraja (skipped only in demo mode).
+        if not pay.is_demo:
+            try:
+                q = DarajaClient.from_settings().stk_query(checkout_id)
+                if str(q.get("ResultCode")) != "0":
+                    pay.status = "failed"
+                    pay.fulfilment_error = f"STK query did not confirm payment: {q.get('ResultDesc')}"
+                    pay.save()
+                    cb.processing_error = pay.fulfilment_error
+                    cb.save()
+                    return True, "unverified"
+                pay.verification_method = "callback+stk_query"
+            except IntegrationError as exc:
+                # Keep it pending-verification; reconciliation task retries the query.
+                pay.status = "processing"
+                pay.fulfilment_error = f"Verification pending: {exc}"
+                pay.mpesa_receipt = receipt or None
+                pay.save()
+                cb.processing_error = pay.fulfilment_error
+                cb.save()
+                return True, "verification_pending"
+        else:
+            pay.verification_method = "demo_simulation"
+        pay.mpesa_receipt = receipt or None
+        pay.payer_name = str(items.get("FirstName", ""))[:120]
+        pay.status = "completed"
+        pay.verified_at = timezone.now()
+        try:
+            with transaction.atomic():
+                pay.save()
+        except IntegrityError:
+            # Same M-Pesa receipt already recorded on another payment → duplicate/replay.
+            cb.is_duplicate, cb.processing_error = True, "Duplicate receipt"
+            cb.save()
+            return True, "duplicate_receipt"
+        cb.processed = True
+        cb.save()
+        audit("payment.verified", category="payment", target=pay, metadata={"receipt": receipt, "method": pay.verification_method})
+        transaction.on_commit(lambda: fulfil_payment(pay.pk))
+    return True, "completed"
+
+
+def _notify_failure(pay):
+    if pay.customer:
+        from apps.notifications.services import notify
+
+        notify(pay.customer.user, "payment_failed", {"amount": pay.amount, "reason": pay.result_description})
+
+
+@transaction.atomic
+def fulfil_payment(payment_id):
+    """Deliver what was paid for. Idempotent via fulfilled_at."""
+    pay = Payment.objects.select_for_update().select_related("customer__user", "subscription", "product").get(pk=payment_id)
+    if pay.status != "completed" or pay.fulfilled_at:
+        return pay
+    try:
+        if pay.purpose in ("subscription", "renewal") and pay.subscription:
+            from apps.subscriptions.services import activate_or_extend, log
+
+            if pay.subscription.status == "pending_installation":
+                # Prepaid before installation: service time starts when the technician completes the install.
+                log(pay.subscription, "prepaid_awaiting_installation", payment=pay.pk)
+            else:
+                activate_or_extend(pay.subscription, payment=pay, extra_days=pay.extra_days)
+        elif pay.purpose == "hotspot" and pay.hotspot_purchase_id:
+            from apps.hotspot.services import fulfil_purchase
+
+            fulfil_purchase(pay.hotspot_purchase, pay)
+        elif pay.purpose == "invoice" and pay.invoice_id:
+            apply_to_invoice(pay.invoice, pay.amount)
+        elif pay.purpose == "marketplace" and pay.market_order_id:
+            from apps.market.services import mark_order_paid
+
+            mark_order_paid(pay.market_order, pay)
+        elif pay.purpose == "academy" and pay.academy_enrollments.exists():
+            from apps.academy.services import activate_paid_enrollments
+
+            activate_paid_enrollments(pay)
+        elif pay.purpose == "topup" and pay.customer:
+            pay.customer.account_balance += pay.amount
+            pay.customer.save(update_fields=["account_balance"])
+        elif pay.product and pay.customer and pay.purpose in ("cloud", "academy", "security"):
+            from apps.subscriptions.models import Subscription
+            from apps.subscriptions.services import activate_or_extend
+
+            sub = pay.subscription or Subscription.objects.create(customer=pay.customer, package=pay.product, status="pending")
+            activate_or_extend(sub, payment=pay)
+        if pay.promo_code and pay.customer:
+            from apps.catalog.services import redeem_promotion
+
+            redeem_promotion(pay.promo_code, pay.customer, pay.reference, pay.discount_amount)
+        issue_receipt(pay)
+        pay.fulfilled_at = timezone.now()
+        pay.fulfilment_error = ""
+        pay.save(update_fields=["fulfilled_at", "fulfilment_error"])
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("Fulfilment failed for payment %s", pay.pk)
+        Payment.objects.filter(pk=pay.pk).update(fulfilment_error=str(exc)[:255])
+        audit("payment.fulfilment_failed", category="payment", target=pay, metadata={"error": str(exc)})
+        return pay
+    if pay.customer:
+        from apps.notifications.services import notify
+
+        notify(pay.customer.user, "payment_confirmation", {"amount": pay.amount, "receipt": pay.mpesa_receipt or pay.reference,
+                                                           "purpose": pay.get_purpose_display()})
+        broadcast(f"user-{pay.customer.user_id}", {"type": "payment", "id": pay.id, "status": "completed"})
+    if pay.customer and pay.customer.partner_id:
+        from apps.partners.services import record_commission
+
+        record_commission(pay)
+    return pay
+
+
+def issue_receipt(pay):
+    if hasattr(pay, "receipt"):
+        return pay.receipt
+    from apps.core.models import CompanyProfile
+
+    company = CompanyProfile.objects.first()
+    vat = Decimal(company.vat_rate if company else 16)
+    tax = (pay.amount * vat / (100 + vat)).quantize(Decimal("0.01")) if (not company or company.prices_include_vat) else Decimal(0)
+    n = Receipt.objects.count() + 1
+    return Receipt.objects.create(number=f"RCT{timezone.now():%y%m}{n:06d}", payment=pay, customer=pay.customer,
+                                  amount=pay.amount, tax_amount=tax,
+                                  description=f"{pay.get_purpose_display()} — {pay.product.name if pay.product else pay.reference}")
+
+
+def apply_to_invoice(invoice, amount):
+    invoice.amount_paid += Decimal(amount)
+    invoice.status = "paid" if invoice.amount_paid >= invoice.total else "partially_paid"
+    invoice.save(update_fields=["amount_paid", "status"])
+
+
+def process_c2b(payload, *, source_ip=None, token_valid=False, ip_allowed=True, confirm=True):
+    """Paybill/Till payments: BillRefNumber = customer account number or a payment reference."""
+    kind = "c2b_confirmation" if confirm else "c2b_validation"
+    cb = PaymentCallback.objects.create(kind=kind, payload=payload, source_ip=source_ip, token_valid=token_valid,
+                                        ip_allowed=ip_allowed)
+    if not token_valid or not ip_allowed:
+        cb.processing_error = "Rejected"
+        cb.save()
+        return {"ResultCode": "C2B00016", "ResultDesc": "Rejected"}
+    ref = str(payload.get("BillRefNumber", "")).strip().upper()
+    from apps.customers.models import Customer
+
+    customer = Customer.objects.filter(account_number__iexact=ref).first()
+    pending = Payment.objects.filter(reference__iexact=ref, status__in=["pending", "processing"]).first()
+    if not confirm:
+        ok = bool(customer or pending)
+        cb.processed = True
+        cb.save()
+        return {"ResultCode": "0" if ok else "C2B00012", "ResultDesc": "Accepted" if ok else "Invalid account number"}
+    receipt = str(payload.get("TransID", ""))
+    if Payment.objects.filter(mpesa_receipt=receipt).exists():
+        cb.is_duplicate = cb.processed = True
+        cb.save()
+        return {"ResultCode": "0", "ResultDesc": "Duplicate ignored"}
+    amount = Decimal(str(payload.get("TransAmount", "0")))
+    with transaction.atomic():
+        if pending and pending.amount == amount:
+            pay = pending
+            pay.method = "mpesa_c2b"
+        else:
+            pay = Payment(customer=customer, purpose="topup" if customer else "other", amount=amount, method="mpesa_c2b",
+                          reference=new_reference("CB"), phone=normalize_ke_phone(str(payload.get("MSISDN", ""))[:15]))
+            if customer:
+                active = customer.subscriptions.filter(status__in=["active", "grace", "suspended", "expired"]).select_related("package").first()
+                if active and amount >= active.package.price:
+                    pay.purpose, pay.subscription, pay.product = "renewal", active, active.package
+        pay.mpesa_receipt = receipt
+        pay.payer_name = " ".join(filter(None, [payload.get("FirstName"), payload.get("LastName")]))[:120]
+        pay.status = "completed" if pay.customer else "unmatched"
+        pay.verified_at = timezone.now()
+        pay.verification_method = "c2b_confirmation"
+        pay.save()
+        cb.payment = pay
+        cb.processed = True
+        cb.save()
+        audit("payment.c2b_received", category="payment", target=pay, metadata={"ref": ref, "matched": bool(customer)})
+        if pay.status == "completed":
+            transaction.on_commit(lambda: fulfil_payment(pay.pk))
+    return {"ResultCode": "0", "ResultDesc": "Accepted"}
+
+
+def simulate_demo_callback(pay, success=True):
+    """DEMO MODE ONLY — builds a Safaricom-shaped callback with a DEMO receipt and processes it."""
+    if not pay.is_demo:
+        raise ValidationError("Simulation is only available for demo-mode payments.")
+    payload = {"Body": {"stkCallback": {
+        "MerchantRequestID": pay.merchant_request_id, "CheckoutRequestID": pay.checkout_request_id,
+        "ResultCode": 0 if success else 1032,
+        "ResultDesc": "Demo payment simulated" if success else "Request cancelled by user (demo)",
+        **({"CallbackMetadata": {"Item": [
+            {"Name": "Amount", "Value": float(pay.amount)},
+            {"Name": "MpesaReceiptNumber", "Value": f"DEMO{secrets.token_hex(3).upper()}"},
+            {"Name": "PhoneNumber", "Value": pay.phone}]}} if success else {})}}}
+    return process_stk_callback(payload, token_valid=True, kind="demo")
+
+
+def verify_pending(pay):
+    """Used by reconciliation: re-query Daraja for payments stuck in processing."""
+    if pay.is_demo or not pay.checkout_request_id:
+        return pay.status
+    try:
+        q = DarajaClient.from_settings().stk_query(pay.checkout_request_id)
+    except IntegrationError:
+        return pay.status
+    code = str(q.get("ResultCode", ""))
+    if code == "0" and pay.mpesa_receipt:
+        with transaction.atomic():
+            pay.status, pay.verified_at, pay.verification_method = "completed", timezone.now(), "stk_query"
+            pay.save()
+            transaction.on_commit(lambda: fulfil_payment(pay.pk))
+    elif code and code != "0":
+        pay.status = {"1032": "cancelled", "1037": "timeout"}.get(code, "failed")
+        pay.result_description = str(q.get("ResultDesc", ""))[:255]
+        pay.save()
+    return pay.status
+
+
+@transaction.atomic
+def record_manual_payment(*, customer, amount, method, reference, purpose="topup", subscription=None, recorded_by):
+    """Cash/bank payments recorded by finance staff (finance.manage). Fully audited."""
+    if method not in ("cash", "bank"):
+        raise ValidationError({"method": "Manual payments must be cash or bank."})
+    pay = Payment.objects.create(customer=customer, amount=amount, method=method, purpose=purpose, subscription=subscription,
+                                 product=subscription.package if subscription else None, status="completed",
+                                 reference=new_reference("MN"), result_description=f"Recorded by staff: {reference}"[:255],
+                                 verified_at=timezone.now(), verification_method="staff_recorded", initiated_by=recorded_by)
+    audit("payment.manual_recorded", category="payment", target=pay, actor=recorded_by,
+          metadata={"method": method, "external_reference": reference})
+    transaction.on_commit(lambda: fulfil_payment(pay.pk))
+    return pay
+
+
+@transaction.atomic
+def approve_refund(refund, approver):
+    if refund.status != "requested":
+        raise ValidationError("Only requested refunds can be approved.")
+    if refund.requested_by_id == approver.pk:
+        raise ValidationError("A refund must be approved by someone other than the requester.")
+    pay = refund.payment
+    if refund.amount > pay.amount - pay.refunded_amount:
+        raise ValidationError("Refund exceeds the refundable amount.")
+    refund.status, refund.approved_by = "approved", approver
+    refund.save()
+    audit("payment.refund_approved", category="payment", target=refund, actor=approver)
+    return process_refund(refund)
+
+
+def process_refund(refund):
+    pay = refund.payment
+    if refund.method == "wallet_credit" and pay.customer:
+        from .wallet import add_credit
+
+        add_credit(pay.customer, refund.amount, "refund", f"Refund for {pay.reference}", reference=f"refund-{refund.pk}",
+                   created_by=refund.approved_by)
+        refund.status = "completed"
+    elif refund.method == "mpesa_reversal":
+        try:
+            resp = DarajaClient.from_settings().reversal(pay.mpesa_receipt, refund.amount, refund.reason)
+            refund.provider_reference = resp.get("ConversationID", "")
+            refund.status = "processing"  # final result arrives on the reversal callback
+        except IntegrationError as exc:
+            refund.status, refund.notes = "failed", str(exc)
+    else:
+        refund.status = "completed"  # manual: finance confirms off-system transfer
+    refund.processed_at = timezone.now()
+    refund.save()
+    if refund.status == "completed":
+        pay.refunded_amount += refund.amount
+        pay.status = "refunded" if pay.refunded_amount >= pay.amount else "partially_refunded"
+        pay.save(update_fields=["refunded_amount", "status"])
+    audit("payment.refund_processed", category="payment", target=refund, metadata={"status": refund.status})
+    return refund
+
+
+def next_invoice_number():
+    n = Invoice.objects.filter(created_at__year=timezone.now().year).count() + 1
+    return f"INV{timezone.now():%y}{n:06d}"
+
+
+def recalc_invoice(invoice):
+    subtotal = tax = Decimal(0)
+    for line in invoice.lines.all():
+        lt = line.line_total
+        subtotal += lt
+        tax += (lt * line.tax_rate / 100).quantize(Decimal("0.01"))
+    invoice.subtotal, invoice.tax_amount, invoice.total = subtotal, tax, subtotal + tax
+    invoice.save(update_fields=["subtotal", "tax_amount", "total"])
+    return invoice

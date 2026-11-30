@@ -1,0 +1,19 @@
+# Single public origin. Set NETPILOT_DOMAIN (e.g. app.netpilot.co.ke) for automatic HTTPS; defaults to :80 locally.
+{$NETPILOT_DOMAIN::80} {
+	encode gzip
+	@backend path /api/* /ws/* /media/* /static/* /django-admin/* /health/
+	handle @backend {
+		reverse_proxy backend:8000
+	}
+	# Prometheus /metrics/ is internal only (scraped on the Docker network), never exposed publicly.
+	@metrics path /metrics/*
+	respond @metrics 404
+	handle {
+		reverse_proxy frontend:3000
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+	}
+}

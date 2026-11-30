@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+backend/db.sqlite3
+backend/media/
+backend/staticfiles/
+.venv/
+venv/
+# Node
+node_modules/
+frontend/.next/
+frontend/out/
+*.tsbuildinfo
+# Env & secrets
+.env
+.env.*
+!.env.example
+.demo-credentials
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
+infra/prometheus/metrics_token

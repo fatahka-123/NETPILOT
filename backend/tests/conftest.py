@@ -1,0 +1,59 @@
+import pytest
+from django.core.management import call_command
+from rest_framework.test import APIClient
+
+PW = "TestPass!2026x"
+
+
+@pytest.fixture
+def seeded(db, settings):
+    settings.CELERY_TASK_ALWAYS_EAGER = True
+    import os
+
+    os.environ["NETPILOT_DEMO_PASSWORD"] = PW
+    call_command("seed_demo", verbosity=0)
+    return True
+
+
+@pytest.fixture
+def roles(db):
+    call_command("seed_demo", "--minimal", verbosity=0)
+
+
+def login(email, password=PW):
+    c = APIClient()
+    r = c.post("/api/v1/accounts/login/", {"email": email, "password": password}, format="json")
+    assert r.status_code == 200, r.content
+    c.credentials(HTTP_AUTHORIZATION=f"Bearer {r.json()['access']}")
+    return c
+
+
+@pytest.fixture
+def as_user():
+    return lambda local: login(f"{local}@demo.netpilot.co.ke")
+
+
+def stk_callback(pay, code=0, amount=None, receipt="QAB1C2D3E4"):
+    body = {"MerchantRequestID": pay.merchant_request_id, "CheckoutRequestID": pay.checkout_request_id, "ResultCode": code,
+            "ResultDesc": "ok" if code == 0 else "Request cancelled by user"}
+    if code == 0:
+        body["CallbackMetadata"] = {"Item": [{"Name": "Amount", "Value": float(amount if amount is not None else pay.amount)},
+                                             {"Name": "MpesaReceiptNumber", "Value": receipt}, {"Name": "PhoneNumber", "Value": 254722000001}]}
+    return {"Body": {"stkCallback": body}}
+
+
+@pytest.fixture(autouse=True)
+def run_on_commit_immediately(monkeypatch):
+    """Tests run inside a transaction; execute on_commit hooks (fulfilment, provisioning) immediately as production would."""
+    from django.db import transaction
+
+    monkeypatch.setattr(transaction, "on_commit", lambda func, using=None, robust=False: func())
+
+
+@pytest.fixture(autouse=True)
+def clear_cache():
+    from django.core.cache import cache
+
+    cache.clear()
+    yield
+    cache.clear()

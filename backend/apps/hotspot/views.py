@@ -1,0 +1,311 @@
+import secrets
+from datetime import timedelta
+
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from rest_framework import decorators, permissions, response, throttling, views
+from rest_framework.exceptions import PermissionDenied, ValidationError
+
+from apps.accounts.validators import normalize_ke_phone, validate_ke_phone
+from apps.core.api import NetPilotViewSet
+from apps.core.middleware import client_ip
+from apps.core.reports import export
+
+from . import services
+from .models import HotspotGuest, HotspotLocation, HotspotPurchase, HotspotSession, Voucher, VoucherBatch
+from .serializers import (HotspotLocationSerializer, HotspotPurchaseSerializer, HotspotSessionSerializer, NearbySerializer,
+                          PortalLocationSerializer, VoucherBatchSerializer, VoucherSerializer)
+
+
+class PortalThrottle(throttling.AnonRateThrottle):
+    rate = "20/min"
+
+
+class HotspotLocationViewSet(NetPilotViewSet):
+    queryset = HotspotLocation.objects.select_related("partner", "router").prefetch_related("packages")
+    serializer_class = HotspotLocationSerializer
+    module = "hotspot"
+    public_actions = {"nearby"}
+    filterset_fields = ["status", "venue_type", "partner"]
+    search_fields = ["name", "address"]
+
+    def staff_queryset(self, qs, user):
+        return qs
+
+    def get_queryset(self):
+        u = self.request.user
+        if u.is_authenticated and not u.has_code("hotspot.view") and u.has_code("hotspot.partner"):
+            return HotspotLocation.objects.filter(partner__user=u)
+        return super().get_queryset()
+
+    def is_allowed(self, action, user):
+        if action in ("list", "retrieve", "stats") and user.has_code("hotspot.partner"):
+            return True
+        return super().is_allowed(action, user)
+
+    def is_allowed_object(self, action, user, obj):
+        if user.has_code("hotspot.view"):
+            return super().is_allowed_object(action, user, obj)
+        return action in ("retrieve", "stats") and obj.partner and obj.partner.user_id == user.pk
+
+    @decorators.action(detail=False, methods=["get"], permission_classes=[permissions.AllowAny])
+    def nearby(self, request):
+        from apps.coverage.services import haversine_km
+
+        lat, lng = request.query_params.get("lat"), request.query_params.get("lng")
+        qs = HotspotLocation.objects.filter(is_public=True).exclude(latitude=None)
+        rows = NearbySerializer(qs, many=True).data
+        if lat and lng:
+            for r in rows:
+                r["distance_km"] = round(haversine_km(lat, lng, r["latitude"], r["longitude"]), 2)
+            rows.sort(key=lambda r: r["distance_km"])
+        return response.Response(rows[:50])
+
+    @decorators.action(detail=True, methods=["get"])
+    def stats(self, request, pk=None):
+        from django.db.models import Count, Sum
+
+        loc = self.get_object()
+        since = timezone.now() - timedelta(days=int(request.query_params.get("days", 30)))
+        purchases = loc.purchases.filter(status="paid", created_at__gte=since)
+        return response.Response({
+            "active_sessions": loc.sessions.filter(status="active").count(),
+            "sessions": loc.sessions.filter(started_at__gte=since).count(),
+            "revenue": purchases.aggregate(s=Sum("amount"))["s"] or 0,
+            "purchases": purchases.count(),
+            "by_package": list(purchases.values("product__name").annotate(n=Count("id"), total=Sum("amount"))),
+            "data_gb": round(sum(loc.sessions.filter(started_at__gte=since).values_list("bytes_in", flat=True)) / 1e9, 2),
+        })
+
+    @decorators.action(detail=True, methods=["get"])
+    def active_sessions(self, request, pk=None):
+        loc = self.get_object()
+        live = []
+        if loc.router:
+            from apps.network import mikrotik
+
+            try:
+                live = mikrotik.call(loc.router, "active_hotspot")
+            except Exception as exc:  # noqa: BLE001
+                live = [{"error": str(exc)}]
+        return response.Response({"sessions": HotspotSessionSerializer(loc.sessions.filter(status="active"), many=True).data,
+                                  "router_active": live})
+
+
+class VoucherBatchViewSet(NetPilotViewSet):
+    queryset = VoucherBatch.objects.select_related("product", "location")
+    serializer_class = VoucherBatchSerializer
+    module = "hotspot"
+
+    def create(self, request, *args, **kwargs):
+        self.require("hotspot.manage")
+        from apps.catalog.models import Product
+
+        product = get_object_or_404(Product, pk=request.data.get("product"))
+        loc = HotspotLocation.objects.filter(pk=request.data.get("location")).first()
+        batch = services.generate_batch(product, int(request.data.get("quantity", 0)), request.user, loc,
+                                        int(request.data.get("valid_days", 90)), request.data.get("name", ""))
+        return response.Response(VoucherBatchSerializer(batch).data, status=201)
+
+    @decorators.action(detail=True, methods=["get"])
+    def export(self, request, pk=None):
+        b = self.get_object()
+        return export(request, f"vouchers-{b.pk}", f"Vouchers — {b.name}", ["Code", "Password", "Package", "Valid until", "Status"],
+                      ((v.code, v.password, b.product.name, v.valid_until, v.status) for v in b.vouchers.all()))
+
+
+class VoucherViewSet(NetPilotViewSet):
+    queryset = Voucher.objects.select_related("product", "location")
+    serializer_class = VoucherSerializer
+    module = "hotspot"
+    owner_field = "user"
+    http_method_names = ["get", "post"]
+    filterset_fields = ["status", "batch", "location", "product"]
+    search_fields = ["code", "phone"]
+
+    def create(self, request, *args, **kwargs):
+        raise ValidationError("Use voucher batches.")
+
+    @decorators.action(detail=True, methods=["post"])
+    def revoke(self, request, pk=None):
+        self.require("hotspot.manage")
+        v = self.get_object()
+        v.status = "revoked"
+        v.save(update_fields=["status"])
+        HotspotSession.objects.filter(voucher=v, status="active").update(status="terminated", ended_at=timezone.now())
+        for loc in HotspotLocation.objects.filter(sessions__voucher=v).distinct():
+            if loc.router:
+                from apps.network import mikrotik
+
+                try:
+                    mikrotik.call(loc.router, "remove_hotspot_user", v.code)
+                except Exception:  # noqa: BLE001
+                    pass
+        return response.Response(VoucherSerializer(v).data)
+
+
+class HotspotSessionViewSet(NetPilotViewSet):
+    queryset = HotspotSession.objects.select_related("location", "voucher")
+    serializer_class = HotspotSessionSerializer
+    module = "hotspot"
+    owner_field = "voucher__user"
+    http_method_names = ["get"]
+    filterset_fields = ["status", "location"]
+
+
+# ------------------------------------------------------------------ captive portal (public)
+class PortalView(views.APIView):
+    permission_classes = [permissions.AllowAny]
+
+    def get(self, request, slug):
+        loc = get_object_or_404(HotspotLocation.objects.prefetch_related("packages__internet"), slug=slug)
+        data = PortalLocationSerializer(loc).data
+        data["privacy_notice"] = ("NetPilot collects your phone number and device MAC address to provide Wi-Fi access, prevent "
+                                  "abuse and meet legal obligations. Connection logs are retained per our data retention policy.")
+        return response.Response(data)
+
+
+class PortalOTPView(views.APIView):
+    permission_classes = [permissions.AllowAny]
+    throttle_classes = [PortalThrottle]
+
+    def post(self, request):
+        phone = request.data.get("phone", "")
+        try:
+            validate_ke_phone(phone)
+        except Exception:
+            raise ValidationError({"phone": "Enter a valid phone number."})
+        if not request.data.get("accept_terms"):
+            raise ValidationError({"accept_terms": "You must accept the terms and privacy notice."})
+        phone = normalize_ke_phone(phone)
+        from apps.accounts.services import issue_otp
+        from apps.notifications.providers import send_sms
+
+        code = issue_otp(phone, "hotspot_login", ttl_minutes=5)
+        send_sms(phone, f"Your NetPilot Wi-Fi code is {code}")
+        return response.Response({"detail": "Code sent."})
+
+
+class PortalVerifyView(views.APIView):
+    permission_classes = [permissions.AllowAny]
+    throttle_classes = [PortalThrottle]
+
+    def post(self, request):
+        phone = normalize_ke_phone(request.data.get("phone", ""))
+        from apps.accounts.services import verify_otp
+
+        if not verify_otp(phone, "hotspot_login", str(request.data.get("code", ""))):
+            raise ValidationError({"code": "Invalid or expired code."})
+        guest = HotspotGuest.objects.create(phone=phone, verified_at=timezone.now(), accepted_terms_at=timezone.now(),
+                                            marketing_consent=bool(request.data.get("marketing_consent")),
+                                            token=secrets.token_urlsafe(32),
+                                            last_location=HotspotLocation.objects.filter(slug=request.data.get("location")).first())
+        return response.Response({"guest_token": guest.token})
+
+
+class PortalPurchaseView(views.APIView):
+    permission_classes = [permissions.AllowAny]
+    throttle_classes = [PortalThrottle]
+
+    def post(self, request):
+        loc = get_object_or_404(HotspotLocation, slug=request.data.get("location"))
+        product = loc.packages.filter(pk=request.data.get("package"), is_active=True).first()
+        if not product:
+            raise ValidationError({"package": "Package not available at this location."})
+        phone = request.data.get("phone", "")
+        user = request.user if request.user.is_authenticated else None
+        purchase = HotspotPurchase.objects.create(location=loc, product=product, phone=normalize_ke_phone(phone),
+                                                  mac_address=request.data.get("mac", "")[:17], ip_address=client_ip(request),
+                                                  user=user, amount=product.price)
+        from apps.payments.services import initiate_payment
+
+        customer = getattr(user, "customer", None) if user else None
+        pay = initiate_payment(customer=customer, purpose="hotspot", amount=product.price, product=product, phone=phone,
+                               hotspot_purchase=purchase, description="NetPilot WiFi")
+        return response.Response({"purchase_id": purchase.id, "payment_id": pay.id, "payment_status": pay.status,
+                                  "demo": pay.is_demo, "message": pay.result_description}, status=201)
+
+
+class PortalPurchaseStatusView(views.APIView):
+    permission_classes = [permissions.AllowAny]
+
+    def get(self, request, pk):
+        p = get_object_or_404(HotspotPurchase, pk=pk)
+        if p.ip_address and p.ip_address != client_ip(request) and not request.user.is_authenticated:
+            raise PermissionDenied()
+        pay = p.payments.order_by("-created_at").first()
+        data = {"status": p.status, "payment_status": pay.status if pay else None, "demo": bool(pay and pay.is_demo)}
+        if p.status == "paid" and p.voucher:
+            data["voucher"] = {"code": p.voucher.code, "password": p.voucher.password}
+        return response.Response(data)
+
+
+class PortalPurchaseSimulateView(views.APIView):
+    """Demo mode only: lets a guest complete the simulated STK prompt from the captive portal."""
+
+    permission_classes = [permissions.AllowAny]
+    throttle_classes = [PortalThrottle]
+
+    def post(self, request, pk):
+        p = get_object_or_404(HotspotPurchase, pk=pk)
+        if p.ip_address and p.ip_address != client_ip(request) and not request.user.is_authenticated:
+            raise PermissionDenied()
+        pay = p.payments.order_by("-created_at").first()
+        if not pay or not pay.is_demo:
+            raise PermissionDenied("Simulation is only available for demo-mode payments.")
+        from apps.payments.services import simulate_demo_callback
+
+        simulate_demo_callback(pay, success=request.data.get("success", True) is not False)
+        p.refresh_from_db()
+        return response.Response({"status": p.status})
+
+
+class PortalLoginView(views.APIView):
+    permission_classes = [permissions.AllowAny]
+    throttle_classes = [PortalThrottle]
+
+    def post(self, request):
+        loc = get_object_or_404(HotspotLocation, slug=request.data.get("location"))
+        return response.Response(services.voucher_login(request.data.get("code", ""), loc, request.data.get("mac", "")[:17],
+                                                        client_ip(request)))
+
+
+class PortalFreeAccessView(views.APIView):
+    permission_classes = [permissions.AllowAny]
+    throttle_classes = [PortalThrottle]
+
+    def post(self, request):
+        loc = get_object_or_404(HotspotLocation, slug=request.data.get("location"))
+        guest = HotspotGuest.objects.filter(token=request.data.get("guest_token"), verified_at__isnull=False).first()
+        if not loc.free_minutes:
+            raise ValidationError("Free access is not offered here.")
+        if not guest:
+            raise ValidationError("Verify your phone number first.")
+        today = timezone.now().replace(hour=0, minute=0, second=0, microsecond=0)
+        if HotspotSession.objects.filter(location=loc, phone=guest.phone, is_free_access=True, started_at__gte=today).exists():
+            raise ValidationError("Free access already used today. Choose a package to continue.")
+        from apps.catalog.models import Product
+
+        product = loc.packages.order_by("price").first() or Product.objects.filter(category="hotspot").order_by("price").first()
+        v = Voucher.objects.create(code=Voucher.new_code(), password=Voucher.new_code()[:6], product=product, location=loc,
+                                   status="sold", phone=guest.phone)
+        now = timezone.now()
+        v.first_used_at, v.expires_at, v.status = now, now + timedelta(minutes=loc.free_minutes), "active"
+        v.save()
+        services.provision_voucher(v, loc)
+        HotspotSession.objects.create(voucher=v, location=loc, phone=guest.phone, mac_address=request.data.get("mac", "")[:17],
+                                      ip_address=client_ip(request), started_at=now, expires_at=v.expires_at, is_free_access=True)
+        return response.Response({"username": v.code, "password": v.password, "expires_at": v.expires_at,
+                                  "login_url": loc.login_url})
+
+
+class MyHotspotView(views.APIView):
+    """Customer view: my vouchers, active sessions and remaining time."""
+
+    def get(self, request):
+        vs = Voucher.objects.filter(user=request.user).order_by("-created_at")[:20] | \
+            Voucher.objects.filter(phone=request.user.phone).exclude(phone="").order_by("-created_at")[:20]
+        now = timezone.now()
+        return response.Response([{"code": v.code, "package": v.product.name, "status": v.status,
+                                   "remaining_seconds": max(0, int((v.expires_at - now).total_seconds())) if v.expires_at else None,
+                                   "location": getattr(v.location, "name", "Any")} for v in vs.distinct()])

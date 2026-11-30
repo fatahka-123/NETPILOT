@@ -1,0 +1,163 @@
+"use client";
+import clsx from "clsx";
+import { Bell, LogOut, Menu, Moon, Search, Sun, X } from "lucide-react";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import { api } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
+import { Loading } from "./ui";
+import { Logo } from "./Logo";
+
+export type NavItem = { href: string; label: string; icon: any; code?: string };
+export type NavGroup = { title?: string; items: NavItem[] };
+
+export function useTheme() {
+  const [dark, setDark] = useState(false);
+  useEffect(() => { setDark(document.documentElement.classList.contains("dark")); }, []);
+  const toggle = () => {
+    const next = !dark;
+    setDark(next);
+    document.documentElement.classList.toggle("dark", next);
+    try { localStorage.setItem("netpilot.theme", next ? "dark" : "light"); } catch { /* ignore */ }
+  };
+  return { dark, toggle };
+}
+
+function GlobalSearch() {
+  const [q, setQ] = useState("");
+  const [res, setRes] = useState<any[]>([]);
+  const router = useRouter();
+  useEffect(() => {
+    if (q.length < 2) { setRes([]); return; }
+    const t = setTimeout(() => api(`/core/search/?q=${encodeURIComponent(q)}`).then((d: any) => setRes(d.results)).catch(() => setRes([])), 250);
+    return () => clearTimeout(t);
+  }, [q]);
+  return (
+    <div className="relative hidden w-full max-w-md md:block">
+      <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+      <input aria-label="Global search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search customers, payments, routers, tickets…" className="input pl-9" />
+      {res.length > 0 && (
+        <div className="card absolute left-0 right-0 top-12 z-40 max-h-80 overflow-y-auto p-1">
+          {res.map((r, i) => (
+            <button key={i} onClick={() => { setQ(""); router.push(r.url); }} className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm hover:bg-slate-50 dark:hover:bg-white/5">
+              <span className="truncate">{r.label}</span><span className="ml-2 text-xs text-slate-400">{r.type}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function NotificationBell() {
+  const [count, setCount] = useState(0);
+  const [open, setOpen] = useState(false);
+  const [items, setItems] = useState<any[]>([]);
+  useEffect(() => {
+    const load = () => api("/notifications/inbox/unread_count/").then((d: any) => setCount(d.count)).catch(() => {});
+    load();
+    const t = setInterval(load, 30000);
+    return () => clearInterval(t);
+  }, []);
+  const openPanel = async () => {
+    setOpen(!open);
+    if (!open) setItems((await api("/notifications/inbox/").catch(() => ({ results: [] }))).results);
+  };
+  return (
+    <div className="relative">
+      <button onClick={openPanel} aria-label={`Notifications (${count} unread)`} className="relative rounded-xl p-2 text-slate-500 hover:bg-slate-100 dark:hover:bg-white/5">
+        <Bell className="h-5 w-5" />
+        {count > 0 && <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white">{count}</span>}
+      </button>
+      {open && (
+        <div className="card absolute right-0 top-12 z-40 w-80 p-2">
+          <div className="flex items-center justify-between px-2 py-1">
+            <p className="text-sm font-semibold">Notifications</p>
+            <button className="text-xs link" onClick={async () => { await api("/notifications/inbox/mark_all_read/", { method: "POST" }); setCount(0); }}>Mark all read</button>
+          </div>
+          <div className="max-h-80 overflow-y-auto">
+            {items.length === 0 ? <p className="p-4 text-center text-sm text-slate-500">You're all caught up.</p> : items.map((n) => (
+              <div key={n.id} className={clsx("rounded-lg px-3 py-2 text-sm", !n.read_at && "bg-electric-50/60 dark:bg-electric-500/10")}>
+                <p className="font-medium">{n.title}</p><p className="text-slate-500">{n.body}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function AppShell({ nav, children, portal, allow }: { nav: NavGroup[]; children: React.ReactNode; portal: string; allow?: (can: (c: string) => boolean, role: string) => boolean }) {
+  const { user, loading, logout, can } = useAuth();
+  const router = useRouter();
+  const path = usePathname();
+  const [open, setOpen] = useState(false);
+  const { dark, toggle } = useTheme();
+
+  useEffect(() => { if (!loading && !user) router.replace(`/login?next=${encodeURIComponent(path)}`); }, [loading, user, router, path]);
+  useEffect(() => setOpen(false), [path]);
+
+  if (loading || !user) return <Loading label="Checking your session…" />;
+  if (allow && !allow(can, user.role)) {
+    return (
+      <div className="mx-auto max-w-md py-24 text-center">
+        <h1 className="text-2xl font-bold">Access restricted</h1>
+        <p className="mt-2 text-slate-500">Your role ({user.role_label}) doesn't have access to the {portal}.</p>
+        <Link href="/" className="link mt-4 inline-block">Go to homepage</Link>
+      </div>
+    );
+  }
+
+  const visible = nav.map((g) => ({ ...g, items: g.items.filter((i) => !i.code || can(i.code)) })).filter((g) => g.items.length);
+  const Sidebar = (
+    <nav aria-label={`${portal} navigation`} className="flex h-full flex-col">
+      <div className="flex h-16 items-center gap-2 px-5"><Link href="/" aria-label="NetPilot home"><Logo /></Link></div>
+      <p className="px-5 pb-2 text-xs font-semibold uppercase tracking-wider text-navy-200/70">{portal}</p>
+      <div className="flex-1 space-y-5 overflow-y-auto px-3 pb-6">
+        {visible.map((g, gi) => (
+          <div key={gi}>
+            {g.title && <p className="mb-1 px-3 text-[11px] font-semibold uppercase tracking-wider text-navy-300/60">{g.title}</p>}
+            {g.items.map((i) => {
+              const active = path === i.href || (i.href.split("/").length > 2 && path.startsWith(i.href + "/"));
+              return (
+                <Link key={i.href} href={i.href} aria-current={active ? "page" : undefined}
+                  className={clsx("flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition", active ? "bg-electric-500 text-white shadow" : "text-navy-100 hover:bg-white/10 hover:text-white")}>
+                  <i.icon className="h-4 w-4 shrink-0" />{i.label}
+                </Link>
+              );
+            })}
+          </div>
+        ))}
+      </div>
+    </nav>
+  );
+
+  return (
+    <div className="min-h-screen lg:pl-64">
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 bg-navy-800 lg:block dark:bg-navy-900">{Sidebar}</aside>
+      {open && (
+        <div className="fixed inset-0 z-40 lg:hidden">
+          <div className="absolute inset-0 bg-navy-950/60" onClick={() => setOpen(false)} />
+          <aside className="absolute inset-y-0 left-0 w-72 bg-navy-800">{Sidebar}<button aria-label="Close menu" onClick={() => setOpen(false)} className="absolute right-3 top-4 text-white"><X /></button></aside>
+        </div>
+      )}
+      <header className="sticky top-0 z-20 flex h-16 items-center gap-3 border-b border-slate-200 bg-white/85 px-4 backdrop-blur dark:border-white/10 dark:bg-navy-950/85 sm:px-6">
+        <button aria-label="Open menu" className="rounded-lg p-2 lg:hidden" onClick={() => setOpen(true)}><Menu className="h-5 w-5" /></button>
+        {user.permissions.length > 0 ? <GlobalSearch /> : <div className="flex-1" />}
+        <div className="ml-auto flex items-center gap-1">
+          {user.is_demo && <span className="mr-2 hidden rounded-full bg-violet-100 px-2.5 py-1 text-xs font-medium text-violet-700 sm:inline dark:bg-violet-500/15 dark:text-violet-300">Demo account</span>}
+          <button onClick={toggle} aria-label="Toggle dark mode" className="rounded-xl p-2 text-slate-500 hover:bg-slate-100 dark:hover:bg-white/5">{dark ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}</button>
+          <NotificationBell />
+          <Link href="/account" className="ml-1 hidden items-center gap-2 rounded-xl px-2 py-1.5 hover:bg-slate-100 sm:flex dark:hover:bg-white/5">
+            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-electric-500 text-sm font-bold text-white">{(user.first_name || user.email)[0].toUpperCase()}</span>
+            <span className="text-left leading-tight"><span className="block text-sm font-semibold">{user.full_name || user.email}</span><span className="block text-xs text-slate-500">{user.role_label}</span></span>
+          </Link>
+          <button onClick={async () => { await logout(); router.push("/login"); }} aria-label="Sign out" className="rounded-xl p-2 text-slate-500 hover:bg-slate-100 dark:hover:bg-white/5"><LogOut className="h-5 w-5" /></button>
+        </div>
+      </header>
+      <main className="mx-auto max-w-7xl p-4 sm:p-6 lg:p-8">{children}</main>
+    </div>
+  );
+}

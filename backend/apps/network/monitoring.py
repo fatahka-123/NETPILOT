@@ -1,0 +1,289 @@
+"""Network monitoring: router/Starlink polling, alert evaluation, outage detection and communication."""
+import logging
+from datetime import timedelta
+
+from django.db.models import Q
+from django.utils import timezone
+
+from apps.core.consumers import broadcast
+from apps.core.exceptions import IntegrationError
+
+from . import mikrotik
+from .models import (AccessPoint, DistributionNode, MetricSample, NetworkAlert, NetworkIncident, NetworkInterface,
+                     Router, StarlinkTerminal)
+
+logger = logging.getLogger("netpilot.monitoring")
+
+# Metrics the official Starlink interfaces may not expose to every account/terminal.
+STARLINK_OPTIONAL_METRICS = ["obstruction_percent", "snr", "downlink_throughput_bps", "uplink_throughput_bps"]
+
+
+def _sample(source_type, source_id, metric, value, simulated, at):
+    if value is None:
+        return
+    MetricSample.objects.create(source_type=source_type, source_id=source_id, metric=metric, value=float(value),
+                                is_simulated=simulated, recorded_at=at)
+
+
+def _parse_uptime(s):
+    if not s or not isinstance(s, str):
+        return None
+    total, num = 0, ""
+    units = {"w": 604800, "d": 86400, "h": 3600, "m": 60, "s": 1}
+    for ch in s:
+        if ch.isdigit():
+            num += ch
+        elif ch in units and num:
+            total += int(num) * units[ch]
+            num = ""
+    return total
+
+
+def raise_alert(kind, message, severity="warning", value=None, **target):
+    existing = NetworkAlert.objects.filter(kind=kind, resolved_at__isnull=True, **target).first()
+    if existing:
+        return existing
+    alert = NetworkAlert.objects.create(kind=kind, message=message, severity=severity, value=value, **target)
+    broadcast("noc", {"type": "alert", "id": alert.id, "kind": kind, "severity": severity, "message": message})
+    if severity == "critical":
+        from apps.notifications.services import notify_staff
+
+        notify_staff("network.view", "network_alert", {"message": message, "severity": severity})
+    return alert
+
+
+def resolve_alerts(kind, **target):
+    NetworkAlert.objects.filter(kind=kind, resolved_at__isnull=True, **target).update(resolved_at=timezone.now())
+
+
+def poll_router(router: Router):
+    now = timezone.now()
+    try:
+        client = mikrotik.client_for(router)
+        res = client.resources()
+        ifaces = client.interfaces()
+        sessions = client.active_ppp()
+        if hasattr(client, "close"):
+            client.close()
+    except IntegrationError as exc:
+        was_online = router.status == "online"
+        router.status = "offline"
+        router.last_poll_error = str(exc)[:255]
+        router.save(update_fields=["status", "last_poll_error"])
+        raise_alert("router_offline", f"Router {router.name} is unreachable", "critical", router=router)
+        if was_online:
+            detect_outage(router)
+        return {"router": router.pk, "status": "offline", "error": str(exc)}
+
+    simulated = bool(res.get("simulated"))
+    prev_status = router.status
+    router.status = "online"
+    router.last_seen_at = now
+    router.last_poll_error = ""
+    router.cpu_load = res.get("cpu_load")
+    router.memory_used_percent = res.get("memory_used_percent")
+    router.uptime_seconds = _parse_uptime(res.get("uptime"))
+    router.routeros_version = (res.get("version") or "")[:30]
+    router.active_sessions = len(sessions)
+    router.save()
+    _sample("router", router.pk, "cpu", router.cpu_load, simulated, now)
+    _sample("router", router.pk, "memory", router.memory_used_percent, simulated, now)
+    _sample("router", router.pk, "sessions", router.active_sessions, simulated, now)
+
+    total_rx_bps = total_tx_bps = 0
+    for i in ifaces:
+        obj, _ = NetworkInterface.objects.get_or_create(router=router, name=i["name"])
+        elapsed = (now - obj.updated_at).total_seconds() if obj.rx_bytes else 0
+        if elapsed > 0 and i["rx_bytes"] >= obj.rx_bytes:
+            obj.rx_bps = int((i["rx_bytes"] - obj.rx_bytes) * 8 / elapsed)
+            obj.tx_bps = int((i["tx_bytes"] - obj.tx_bytes) * 8 / elapsed)
+            total_rx_bps += obj.rx_bps
+            total_tx_bps += obj.tx_bps
+        obj.interface_type, obj.mac_address = i.get("type", "")[:30], i.get("mac", "")[:17]
+        obj.is_running, obj.is_disabled = i["running"], i["disabled"]
+        obj.rx_bytes, obj.tx_bytes = i["rx_bytes"], i["tx_bytes"]
+        obj.rx_errors, obj.tx_errors = i["rx_errors"], i["tx_errors"]
+        obj.save()
+    _sample("router", router.pk, "rx_bps", total_rx_bps, simulated, now)
+    _sample("router", router.pk, "tx_bps", total_tx_bps, simulated, now)
+
+    resolve_alerts("router_offline", router=router)
+    if router.cpu_load is not None and router.cpu_load >= router.cpu_alert_percent:
+        raise_alert("cpu", f"{router.name} CPU at {router.cpu_load}%", "warning", router.cpu_load, router=router)
+    else:
+        resolve_alerts("cpu", router=router)
+    if router.memory_used_percent is not None and router.memory_used_percent >= router.memory_alert_percent:
+        raise_alert("memory", f"{router.name} memory at {router.memory_used_percent}%", "warning", router.memory_used_percent, router=router)
+    else:
+        resolve_alerts("memory", router=router)
+    if prev_status == "offline":
+        auto_resolve_incidents(router)
+    broadcast("noc", {"type": "router", "id": router.pk, "status": router.status, "cpu": router.cpu_load,
+                      "memory": router.memory_used_percent, "sessions": router.active_sessions, "simulated": simulated})
+    return {"router": router.pk, "status": "online", "simulated": simulated}
+
+
+def ingest_starlink(terminal: StarlinkTerminal, metrics: dict, simulated=False):
+    """Store Starlink metrics pushed by an edge agent (starlink-grpc on the LAN) or the demo generator.
+
+    Only metrics actually present are stored; missing ones are recorded as unavailable.
+    """
+    now = timezone.now()
+    known = {"latency_ms", "packet_loss_percent", "downlink_throughput_bps", "uplink_throughput_bps",
+             "obstruction_percent", "uptime_seconds", "snr", "state"}
+    present = {k: v for k, v in metrics.items() if k in known and v is not None}
+    terminal.latest_metrics = {**present, "simulated": simulated, "at": now.isoformat()}
+    terminal.unavailable_metrics = sorted(m for m in known - {"state"} if m not in present)
+    terminal.last_seen_at = now
+    state = str(present.get("state", "CONNECTED")).upper()
+    terminal.status = "online" if state in ("CONNECTED", "ONLINE") else "offline"
+    latency, loss = present.get("latency_ms"), present.get("packet_loss_percent")
+    if terminal.status == "online" and ((latency and latency > terminal.latency_alert_ms) or (loss and loss > terminal.loss_alert_percent)):
+        terminal.status = "degraded"
+    terminal.save()
+    for k, v in present.items():
+        if k != "state":
+            _sample("starlink", terminal.pk, k, v, simulated, now)
+    if terminal.status == "offline":
+        raise_alert("upstream", f"Starlink uplink {terminal.name} is down", "critical", terminal=terminal)
+    elif terminal.status == "degraded":
+        raise_alert("latency", f"Starlink {terminal.name} degraded: {latency} ms latency, {loss}% loss", "warning",
+                    latency, terminal=terminal)
+    else:
+        resolve_alerts("upstream", terminal=terminal)
+        resolve_alerts("latency", terminal=terminal)
+    broadcast("noc", {"type": "starlink", "id": terminal.pk, "status": terminal.status, "metrics": terminal.latest_metrics})
+    return terminal
+
+
+def demo_starlink_metrics(terminal):
+    import math
+    import time
+
+    t = time.time() / 300
+    return {"latency_ms": round(42 + 12 * math.sin(t + terminal.pk), 1),
+            "packet_loss_percent": round(max(0, 0.6 * math.sin(t * 1.7)), 2),
+            "downlink_throughput_bps": int((180 + 60 * math.sin(t)) * 1e6),
+            "uplink_throughput_bps": int((18 + 6 * math.sin(t)) * 1e6), "state": "CONNECTED"}
+
+
+def affected_subscriptions(routers=None, nodes=None, zones=None):
+    from apps.subscriptions.models import Subscription
+
+    q = Q()
+    if routers:
+        q |= Q(pppoe__router__in=routers) | Q(router__in=routers)
+        q |= Q(customer__locations__access_point__router__in=routers)
+    if nodes:
+        q |= Q(customer__locations__access_point__node__in=nodes)
+    if zones:
+        q |= Q(customer__locations__coverage_zone__in=zones) | Q(customer__coverage_zone__in=zones)
+    if not q:
+        return Subscription.objects.none()
+    return Subscription.objects.filter(q, status__in=["active", "grace"]).distinct()
+
+
+def _descendant_routers(router):
+    out, stack = [router], [router]
+    while stack:
+        r = stack.pop()
+        for child in r.children.all():
+            out.append(child)
+            stack.append(child)
+    return out
+
+
+def next_incident_reference():
+    today = timezone.now().strftime("%y%m%d")
+    n = NetworkIncident.objects.filter(reference__startswith=f"INC{today}").count() + 1
+    return f"INC{today}{n:03d}"
+
+
+def detect_outage(router):
+    """Smart outage communication: find affected subscribers, open an incident, notify them."""
+    routers = _descendant_routers(router)
+    subs = affected_subscriptions(routers=routers)
+    open_inc = NetworkIncident.objects.filter(affected_routers=router, status__in=["investigating", "identified"]).first()
+    if open_inc:
+        return open_inc
+    inc = NetworkIncident.objects.create(
+        reference=next_incident_reference(), title=f"Service interruption around {router.node or router.name}",
+        description="Automatically detected: equipment stopped responding to monitoring.",
+        severity="major" if subs.count() > 10 else "minor", started_at=timezone.now(),
+        affected_customer_count=subs.count())
+    inc.affected_routers.set(routers)
+    if router.node:
+        inc.affected_nodes.add(router.node)
+        if router.node.coverage_zone:
+            inc.affected_zones.add(router.node.coverage_zone)
+    NetworkAlert.objects.filter(router__in=routers, resolved_at__isnull=True).update(incident=inc)
+    notify_incident(inc, "service_interruption")
+    return inc
+
+
+def notify_incident(incident, template):
+    from apps.notifications.services import notify
+
+    subs = affected_subscriptions(routers=list(incident.affected_routers.all()), nodes=list(incident.affected_nodes.all()),
+                                  zones=list(incident.affected_zones.all()))
+    seen = set()
+    for sub in subs.select_related("customer__user"):
+        if sub.customer_id in seen:
+            continue
+        seen.add(sub.customer_id)
+        notify(sub.customer.user, template, {"reference": incident.reference, "title": incident.title,
+                                             "eta": incident.expected_resolution_at}, channels=["sms", "in_app", "push"])
+    field = "customers_notified_at" if template == "service_interruption" else "restoration_notified_at"
+    setattr(incident, field, timezone.now())
+    incident.affected_customer_count = max(incident.affected_customer_count, len(seen))
+    incident.save()
+    return len(seen)
+
+
+def auto_resolve_incidents(router):
+    for inc in NetworkIncident.objects.filter(affected_routers=router, status__in=["investigating", "identified", "monitoring"]):
+        if not inc.affected_routers.filter(status="offline").exists():
+            inc.status = "resolved"
+            inc.resolved_at = timezone.now()
+            inc.save()
+            notify_incident(inc, "network_restored")
+            from apps.subscriptions.services import apply_outage_credits
+
+            apply_outage_credits(inc)
+
+
+def availability(source_type, source_id, days=30):
+    """Uptime % from samples: proportion of polling intervals with a sample."""
+    since = timezone.now() - timedelta(days=days)
+    from apps.core.models import IntegrationLog  # noqa: F401
+
+    if source_type == "router":
+        expected = days * 24 * 60
+        got = MetricSample.objects.filter(source_type="router", source_id=source_id, metric="cpu", recorded_at__gte=since).count()
+        return round(min(100.0, 100.0 * got / expected), 2) if expected else None
+    return None
+
+
+def network_overview():
+    from apps.hotspot.models import HotspotSession
+    from apps.subscriptions.models import Subscription
+
+    routers = Router.objects.all()
+    terminals = StarlinkTerminal.objects.all()
+    latest_rx = MetricSample.objects.filter(source_type="router", metric="rx_bps").order_by("-recorded_at")[: max(routers.count(), 1)]
+    return {
+        "routers_total": routers.count(),
+        "routers_online": routers.filter(status="online").count(),
+        "routers_offline": routers.filter(status="offline").count(),
+        "access_points": AccessPoint.objects.count(),
+        "distribution_nodes": DistributionNode.objects.count(),
+        "connected_subscribers": Subscription.objects.filter(status="active").count(),
+        "active_pppoe_sessions": sum(routers.values_list("active_sessions", flat=True)),
+        "active_hotspot_sessions": HotspotSession.objects.filter(status="active").count(),
+        "network_throughput_bps": int(sum(s.value for s in latest_rx)),
+        "upstream": [{"id": t.id, "name": t.name, "status": t.status, "metrics": t.latest_metrics,
+                      "unavailable_metrics": t.unavailable_metrics} for t in terminals],
+        "open_alerts": NetworkAlert.objects.filter(resolved_at__isnull=True).count(),
+        "open_incidents": NetworkIncident.objects.exclude(status="resolved").count(),
+        "simulated": MetricSample.objects.filter(is_simulated=True).exists(),
+    }

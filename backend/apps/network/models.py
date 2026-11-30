@@ -1,0 +1,360 @@
+import secrets
+
+from django.conf import settings
+from django.db import models
+
+from apps.core.crypto import decrypt_value, encrypt_value
+from apps.core.models import Tenant, TimeStampedModel
+
+STATUS_CHOICES = [("online", "Online"), ("offline", "Offline"), ("degraded", "Degraded"), ("unknown", "Unknown"),
+                  ("maintenance", "Maintenance")]
+
+
+class DistributionNode(TimeStampedModel):
+    """A physical site in the network hierarchy: core/POP, tower, distribution point."""
+
+    TYPE_CHOICES = [("core", "Core / upstream site"), ("pop", "Point of presence"), ("tower", "Tower / mast"),
+                    ("distribution", "Distribution point"), ("building", "Building / MDU")]
+    tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT, null=True, blank=True)
+    name = models.CharField(max_length=100)
+    code = models.CharField(max_length=20, unique=True)
+    node_type = models.CharField(max_length=15, choices=TYPE_CHOICES, default="distribution")
+    parent = models.ForeignKey("self", on_delete=models.SET_NULL, null=True, blank=True, related_name="children")
+    coverage_zone = models.ForeignKey("coverage.CoverageZone", on_delete=models.SET_NULL, null=True, blank=True)
+    latitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    longitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    address = models.CharField(max_length=255, blank=True)
+    power_backup = models.CharField(max_length=100, blank=True)
+    status = models.CharField(max_length=12, choices=STATUS_CHOICES, default="unknown")
+    notes = models.TextField(blank=True)
+
+    def __str__(self):
+        return f"{self.code} {self.name}"
+
+
+class StarlinkTerminal(TimeStampedModel):
+    node = models.ForeignKey(DistributionNode, on_delete=models.SET_NULL, null=True, blank=True, related_name="starlink_terminals")
+    name = models.CharField(max_length=100)
+    kit_number = models.CharField(max_length=40, blank=True)
+    serial_number = models.CharField(max_length=60, blank=True)
+    service_plan = models.CharField(max_length=60, blank=True, help_text="e.g. Business / Priority")
+    account_reference = models.CharField(max_length=60, blank=True)
+    dish_ip = models.GenericIPAddressField(null=True, blank=True, default="192.168.100.1")
+    is_primary_uplink = models.BooleanField(default=True)
+    status = models.CharField(max_length=12, choices=STATUS_CHOICES, default="unknown")
+    last_seen_at = models.DateTimeField(null=True, blank=True)
+    latest_metrics = models.JSONField(default=dict, blank=True)
+    unavailable_metrics = models.JSONField(default=list, blank=True,
+                                           help_text="Metrics this terminal/interface does not expose")
+    latency_alert_ms = models.PositiveIntegerField(default=120)
+    loss_alert_percent = models.FloatField(default=5.0)
+
+    def __str__(self):
+        return self.name
+
+
+class Router(TimeStampedModel):
+    ROLE_CHOICES = [("core", "Core / gateway"), ("distribution", "Distribution"), ("access", "Access / AP controller"),
+                    ("hotspot", "Hotspot gateway"), ("cpe", "Customer premises")]
+    tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT, null=True, blank=True)
+    name = models.CharField(max_length=100)
+    role = models.CharField(max_length=15, choices=ROLE_CHOICES, default="distribution")
+    node = models.ForeignKey(DistributionNode, on_delete=models.SET_NULL, null=True, blank=True, related_name="routers")
+    parent = models.ForeignKey("self", on_delete=models.SET_NULL, null=True, blank=True, related_name="children")
+    uplink_terminal = models.ForeignKey(StarlinkTerminal, on_delete=models.SET_NULL, null=True, blank=True)
+    host = models.CharField(max_length=255, help_text="IP or hostname reachable from the NetPilot server/agent")
+    api_port = models.PositiveIntegerField(default=8729)
+    use_ssl = models.BooleanField(default=True)
+    api_username = models.CharField(max_length=64, blank=True)
+    _api_password = models.TextField(blank=True, db_column="api_password")
+    model = models.CharField(max_length=60, blank=True)
+    serial_number = models.CharField(max_length=60, blank=True)
+    routeros_version = models.CharField(max_length=30, blank=True)
+    identity = models.CharField(max_length=100, blank=True)
+    is_managed = models.BooleanField(default=True, help_text="NetPilot may push provisioning to this router")
+    provisioning_method = models.CharField(max_length=10, default="radius",
+                                           choices=[("radius", "RADIUS (recommended)"), ("api", "Local PPP secrets via API")])
+    status = models.CharField(max_length=12, choices=STATUS_CHOICES, default="unknown", db_index=True)
+    last_seen_at = models.DateTimeField(null=True, blank=True)
+    last_poll_error = models.CharField(max_length=255, blank=True)
+    cpu_load = models.FloatField(null=True, blank=True)
+    memory_used_percent = models.FloatField(null=True, blank=True)
+    uptime_seconds = models.BigIntegerField(null=True, blank=True)
+    active_sessions = models.PositiveIntegerField(default=0)
+    cpu_alert_percent = models.PositiveSmallIntegerField(default=85)
+    memory_alert_percent = models.PositiveSmallIntegerField(default=90)
+    latitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    longitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+
+    def __str__(self):
+        return self.name
+
+    @property
+    def api_password(self):
+        return decrypt_value(self._api_password)
+
+    @api_password.setter
+    def api_password(self, value):
+        self._api_password = encrypt_value(value)
+
+
+class AccessPoint(TimeStampedModel):
+    name = models.CharField(max_length=100)
+    router = models.ForeignKey(Router, on_delete=models.SET_NULL, null=True, blank=True, related_name="access_points")
+    node = models.ForeignKey(DistributionNode, on_delete=models.SET_NULL, null=True, blank=True, related_name="access_points")
+    make_model = models.CharField(max_length=80, blank=True)
+    mac_address = models.CharField(max_length=17, blank=True)
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+    ssid = models.CharField(max_length=64, blank=True)
+    frequency_mhz = models.PositiveIntegerField(null=True, blank=True)
+    channel_width_mhz = models.PositiveIntegerField(null=True, blank=True)
+    sector_azimuth = models.PositiveSmallIntegerField(null=True, blank=True)
+    max_clients = models.PositiveIntegerField(default=50)
+    connected_clients = models.PositiveIntegerField(default=0)
+    latitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    longitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    status = models.CharField(max_length=12, choices=STATUS_CHOICES, default="unknown")
+    last_seen_at = models.DateTimeField(null=True, blank=True)
+
+    def __str__(self):
+        return self.name
+
+
+class NetworkInterface(TimeStampedModel):
+    router = models.ForeignKey(Router, on_delete=models.CASCADE, related_name="interfaces")
+    name = models.CharField(max_length=64)
+    interface_type = models.CharField(max_length=30, blank=True)
+    mac_address = models.CharField(max_length=17, blank=True)
+    is_running = models.BooleanField(default=False)
+    is_disabled = models.BooleanField(default=False)
+    rx_bytes = models.BigIntegerField(default=0)
+    tx_bytes = models.BigIntegerField(default=0)
+    rx_errors = models.BigIntegerField(default=0)
+    tx_errors = models.BigIntegerField(default=0)
+    rx_bps = models.BigIntegerField(default=0)
+    tx_bps = models.BigIntegerField(default=0)
+    comment = models.CharField(max_length=255, blank=True)
+
+    class Meta:
+        unique_together = ("router", "name")
+
+
+class VLAN(TimeStampedModel):
+    router = models.ForeignKey(Router, on_delete=models.CASCADE, related_name="vlans")
+    vlan_id = models.PositiveSmallIntegerField()
+    name = models.CharField(max_length=64)
+    interface = models.CharField(max_length=64, blank=True)
+    purpose = models.CharField(max_length=30, default="customers",
+                               choices=[("customers", "Customers"), ("hotspot", "Hotspot"), ("management", "Management"),
+                                        ("business", "Business"), ("cctv", "CCTV"), ("guest", "Guest")])
+    synced = models.BooleanField(default=False)
+
+    class Meta:
+        unique_together = ("router", "vlan_id")
+
+
+class Subnet(TimeStampedModel):
+    router = models.ForeignKey(Router, on_delete=models.CASCADE, related_name="subnets", null=True, blank=True)
+    vlan = models.ForeignKey(VLAN, on_delete=models.SET_NULL, null=True, blank=True)
+    cidr = models.CharField(max_length=43)
+    gateway = models.GenericIPAddressField(null=True, blank=True)
+    purpose = models.CharField(max_length=30, default="customers")
+    pool_name = models.CharField(max_length=64, blank=True)
+    pool_range = models.CharField(max_length=100, blank=True)
+
+    def __str__(self):
+        return self.cidr
+
+
+class PPPoEAccount(TimeStampedModel):
+    SYNC_CHOICES = [("pending", "Pending"), ("synced", "Synced"), ("failed", "Failed"), ("demo", "Demo (not on device)")]
+    subscription = models.OneToOneField("subscriptions.Subscription", on_delete=models.CASCADE, related_name="pppoe")
+    router = models.ForeignKey(Router, on_delete=models.SET_NULL, null=True, blank=True)
+    username = models.CharField(max_length=64, unique=True)
+    _password = models.TextField(db_column="password")
+    profile = models.CharField(max_length=64)
+    remote_address = models.GenericIPAddressField(null=True, blank=True, help_text="Static IP if assigned")
+    is_enabled = models.BooleanField(default=False)
+    sync_status = models.CharField(max_length=10, choices=SYNC_CHOICES, default="pending")
+    last_synced_at = models.DateTimeField(null=True, blank=True)
+    last_sync_error = models.CharField(max_length=255, blank=True)
+
+    @property
+    def password(self):
+        return decrypt_value(self._password)
+
+    @password.setter
+    def password(self, value):
+        self._password = encrypt_value(value)
+
+    @staticmethod
+    def generate_password():
+        return secrets.token_urlsafe(9)
+
+    def __str__(self):
+        return self.username
+
+
+class RadiusAccount(TimeStampedModel):
+    """Local mirror of what NetPilot wrote to FreeRADIUS (radcheck/radreply/radusergroup)."""
+
+    username = models.CharField(max_length=64, unique=True)
+    group = models.CharField(max_length=64)
+    attributes = models.JSONField(default=dict, blank=True, help_text="radreply attributes")
+    is_enabled = models.BooleanField(default=True)
+    service = models.CharField(max_length=10, default="pppoe", choices=[("pppoe", "PPPoE"), ("hotspot", "Hotspot")])
+    sync_status = models.CharField(max_length=10, default="pending")
+    last_synced_at = models.DateTimeField(null=True, blank=True)
+
+
+class MetricSample(models.Model):
+    """Time-series samples. In production, Prometheus also scrapes /metrics; this table drives the UI history."""
+
+    SOURCE_CHOICES = [("router", "Router"), ("starlink", "Starlink"), ("ap", "Access point"), ("subscriber", "Subscriber"),
+                      ("interface", "Interface")]
+    source_type = models.CharField(max_length=12, choices=SOURCE_CHOICES)
+    source_id = models.PositiveIntegerField()
+    metric = models.CharField(max_length=40)
+    value = models.FloatField()
+    is_simulated = models.BooleanField(default=False)
+    recorded_at = models.DateTimeField(db_index=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["source_type", "source_id", "metric", "recorded_at"])]
+        ordering = ["-recorded_at"]
+
+
+class UsageRecord(models.Model):
+    subscription = models.ForeignKey("subscriptions.Subscription", on_delete=models.CASCADE, related_name="usage")
+    period_start = models.DateTimeField()
+    period_end = models.DateTimeField()
+    bytes_in = models.BigIntegerField(default=0, help_text="Downloaded by subscriber")
+    bytes_out = models.BigIntegerField(default=0, help_text="Uploaded by subscriber")
+    session_seconds = models.PositiveIntegerField(default=0)
+    source = models.CharField(max_length=15, default="radius_acct")
+    is_simulated = models.BooleanField(default=False)
+
+    class Meta:
+        indexes = [models.Index(fields=["subscription", "period_start"])]
+        ordering = ["-period_start"]
+
+
+class ConnectionEvent(models.Model):
+    subscription = models.ForeignKey("subscriptions.Subscription", on_delete=models.CASCADE, related_name="connection_events")
+    event = models.CharField(max_length=20)  # connected, disconnected, auth_failed
+    detail = models.CharField(max_length=255, blank=True)
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+    caller_id = models.CharField(max_length=40, blank=True)
+    occurred_at = models.DateTimeField(db_index=True)
+
+    class Meta:
+        ordering = ["-occurred_at"]
+
+
+class AlertRule(TimeStampedModel):
+    METRIC_CHOICES = [("router_offline", "Router offline"), ("cpu", "High CPU"), ("memory", "High memory"),
+                      ("bandwidth", "High bandwidth utilisation"), ("packet_loss", "Packet loss"), ("latency", "Latency"),
+                      ("auth_failures", "Authentication failures"), ("disconnects", "Repeated disconnections"),
+                      ("upstream", "Upstream outage"), ("suspicious", "Suspicious activity")]
+    name = models.CharField(max_length=100)
+    metric = models.CharField(max_length=20, choices=METRIC_CHOICES)
+    threshold = models.FloatField(default=0)
+    window_minutes = models.PositiveSmallIntegerField(default=5)
+    severity = models.CharField(max_length=10, default="warning",
+                                choices=[("info", "Info"), ("warning", "Warning"), ("critical", "Critical")])
+    notify_roles = models.JSONField(default=list, blank=True)
+    is_active = models.BooleanField(default=True)
+
+
+class NetworkAlert(TimeStampedModel):
+    SEVERITY_CHOICES = [("info", "Info"), ("warning", "Warning"), ("critical", "Critical")]
+    kind = models.CharField(max_length=20, choices=AlertRule.METRIC_CHOICES)
+    severity = models.CharField(max_length=10, choices=SEVERITY_CHOICES, default="warning", db_index=True)
+    router = models.ForeignKey(Router, on_delete=models.CASCADE, null=True, blank=True, related_name="alerts")
+    terminal = models.ForeignKey(StarlinkTerminal, on_delete=models.CASCADE, null=True, blank=True, related_name="alerts")
+    access_point = models.ForeignKey(AccessPoint, on_delete=models.CASCADE, null=True, blank=True)
+    message = models.CharField(max_length=255)
+    value = models.FloatField(null=True, blank=True)
+    is_acknowledged = models.BooleanField(default=False)
+    acknowledged_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True)
+    resolved_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    incident = models.ForeignKey("NetworkIncident", on_delete=models.SET_NULL, null=True, blank=True, related_name="alerts")
+
+
+class NetworkIncident(TimeStampedModel):
+    STATUS_CHOICES = [("investigating", "Investigating"), ("identified", "Identified"), ("monitoring", "Monitoring"),
+                      ("resolved", "Resolved")]
+    SEVERITY_CHOICES = [("minor", "Minor"), ("major", "Major"), ("critical", "Critical")]
+    reference = models.CharField(max_length=20, unique=True)
+    title = models.CharField(max_length=200)
+    description = models.TextField(blank=True)
+    severity = models.CharField(max_length=10, choices=SEVERITY_CHOICES, default="minor")
+    status = models.CharField(max_length=15, choices=STATUS_CHOICES, default="investigating", db_index=True)
+    is_planned = models.BooleanField(default=False, help_text="Planned maintenance")
+    is_public = models.BooleanField(default=True, help_text="Show on public status page")
+    affected_routers = models.ManyToManyField(Router, blank=True)
+    affected_nodes = models.ManyToManyField(DistributionNode, blank=True)
+    affected_zones = models.ManyToManyField("coverage.CoverageZone", blank=True)
+    affected_customer_count = models.PositiveIntegerField(default=0)
+    started_at = models.DateTimeField()
+    expected_resolution_at = models.DateTimeField(null=True, blank=True)
+    resolved_at = models.DateTimeField(null=True, blank=True)
+    root_cause = models.TextField(blank=True)
+    assigned_to = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True)
+    customers_notified_at = models.DateTimeField(null=True, blank=True)
+    restoration_notified_at = models.DateTimeField(null=True, blank=True)
+    service_credit_applied = models.BooleanField(default=False)
+
+    def __str__(self):
+        return f"{self.reference} {self.title}"
+
+
+class IncidentUpdate(TimeStampedModel):
+    incident = models.ForeignKey(NetworkIncident, on_delete=models.CASCADE, related_name="updates")
+    status = models.CharField(max_length=15, choices=NetworkIncident.STATUS_CHOICES)
+    message = models.TextField()
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True)
+    notify_customers = models.BooleanField(default=False)
+
+
+class ConfigChange(TimeStampedModel):
+    """Every configuration push to network equipment. Disruptive changes require approval + rollback plan."""
+
+    STATUS_CHOICES = [("pending_approval", "Pending approval"), ("approved", "Approved"), ("rejected", "Rejected"),
+                      ("applied", "Applied"), ("failed", "Failed"), ("rolled_back", "Rolled back")]
+    router = models.ForeignKey(Router, on_delete=models.CASCADE, related_name="config_changes")
+    change_type = models.CharField(max_length=40)  # e.g. ensure_profile, add_vlan, hotspot_profile, raw
+    description = models.CharField(max_length=255)
+    payload = models.JSONField(default=dict)
+    rollback_payload = models.JSONField(default=dict, blank=True)
+    is_disruptive = models.BooleanField(default=False)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="pending_approval", db_index=True)
+    requested_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+")
+    requested_via_ai = models.BooleanField(default=False)
+    approved_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    applied_at = models.DateTimeField(null=True, blank=True)
+    result = models.JSONField(default=dict, blank=True)
+
+
+class ProvisioningJob(TimeStampedModel):
+    ACTION_CHOICES = [("provision", "Provision"), ("suspend", "Suspend"), ("restore", "Restore"),
+                      ("change_profile", "Change profile"), ("deprovision", "Deprovision"), ("fup", "Apply FUP")]
+    STATUS_CHOICES = [("queued", "Queued"), ("running", "Running"), ("succeeded", "Succeeded"), ("failed", "Failed"),
+                      ("rolled_back", "Rolled back"), ("simulated", "Simulated (demo mode)")]
+    subscription = models.ForeignKey("subscriptions.Subscription", on_delete=models.CASCADE, related_name="provisioning_jobs")
+    action = models.CharField(max_length=15, choices=ACTION_CHOICES)
+    status = models.CharField(max_length=12, choices=STATUS_CHOICES, default="queued", db_index=True)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    steps = models.JSONField(default=list, blank=True)
+    error = models.TextField(blank=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+
+
+class AgentToken(TimeStampedModel):
+    """Token used by on-site edge agents (next to a router or Starlink dish) to push metrics to NetPilot."""
+
+    name = models.CharField(max_length=100)
+    token_hash = models.CharField(max_length=128, unique=True)
+    node = models.ForeignKey(DistributionNode, on_delete=models.CASCADE, null=True, blank=True)
+    is_active = models.BooleanField(default=True)
+    last_used_at = models.DateTimeField(null=True, blank=True)

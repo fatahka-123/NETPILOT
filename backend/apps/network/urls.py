@@ -1,0 +1,30 @@
+from django.urls import path
+from rest_framework.routers import DefaultRouter
+
+from . import views
+
+router = DefaultRouter()
+router.register("nodes", views.DistributionNodeViewSet)
+router.register("starlink", views.StarlinkTerminalViewSet)
+router.register("routers", views.RouterViewSet)
+router.register("access-points", views.AccessPointViewSet)
+router.register("interfaces", views.NetworkInterfaceViewSet)
+router.register("vlans", views.VLANViewSet)
+router.register("subnets", views.SubnetViewSet)
+router.register("pppoe", views.PPPoEAccountViewSet)
+router.register("radius", views.RadiusAccountViewSet)
+router.register("usage", views.UsageRecordViewSet)
+router.register("connection-events", views.ConnectionEventViewSet)
+router.register("alert-rules", views.AlertRuleViewSet)
+router.register("alerts", views.NetworkAlertViewSet)
+router.register("incidents", views.NetworkIncidentViewSet)
+router.register("config-changes", views.ConfigChangeViewSet)
+router.register("provisioning-jobs", views.ProvisioningJobViewSet)
+router.register("agent-tokens", views.AgentTokenViewSet)
+
+urlpatterns = [
+    path("overview/", views.OverviewView.as_view()),
+    path("topology/", views.TopologyView.as_view()),
+    path("reports/", views.NetworkReportView.as_view()),
+    path("ingest/", views.AgentIngestView.as_view()),
+] + router.urls

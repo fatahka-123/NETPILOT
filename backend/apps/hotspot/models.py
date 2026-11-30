@@ -1,0 +1,111 @@
+import secrets
+
+from django.conf import settings
+from django.db import models
+
+from apps.core.models import TimeStampedModel
+
+
+class HotspotLocation(TimeStampedModel):
+    STATUS_CHOICES = [("online", "Online"), ("offline", "Offline"), ("maintenance", "Maintenance"), ("unknown", "Unknown")]
+    VENUE_CHOICES = [("mall", "Shopping centre"), ("restaurant", "Restaurant / café"), ("campus", "Campus"), ("transport", "Transport hub"),
+                     ("estate", "Residential estate"), ("public", "Public space"), ("event", "Event venue"), ("other", "Other")]
+    name = models.CharField(max_length=120)
+    slug = models.SlugField(unique=True)
+    venue_type = models.CharField(max_length=12, choices=VENUE_CHOICES, default="other")
+    partner = models.ForeignKey("partners.Partner", on_delete=models.SET_NULL, null=True, blank=True, related_name="hotspot_locations")
+    router = models.ForeignKey("network.Router", on_delete=models.SET_NULL, null=True, blank=True)
+    address = models.CharField(max_length=255)
+    latitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    longitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    status = models.CharField(max_length=12, choices=STATUS_CHOICES, default="unknown")
+    is_public = models.BooleanField(default=True, help_text="Listed in nearby-hotspot discovery")
+    packages = models.ManyToManyField("catalog.Product", blank=True, limit_choices_to={"category": "hotspot"})
+    # captive portal branding
+    portal_title = models.CharField(max_length=120, default="NetPilot Wi-Fi")
+    portal_welcome = models.CharField(max_length=255, blank=True)
+    portal_logo = models.ImageField(upload_to="hotspot/", blank=True)
+    portal_color = models.CharField(max_length=9, default="#1E7BFF")
+    terms_url = models.URLField(blank=True)
+    free_minutes = models.PositiveSmallIntegerField(default=0, help_text="Free guest access per phone per day (0 = off)")
+    max_devices_per_voucher = models.PositiveSmallIntegerField(default=1)
+    commission_percent = models.DecimalField(max_digits=5, decimal_places=2, default=20)
+    login_url = models.CharField(max_length=255, blank=True, help_text="MikroTik hotspot login URL, e.g. http://10.5.50.1/login")
+
+    def __str__(self):
+        return self.name
+
+
+class VoucherBatch(TimeStampedModel):
+    name = models.CharField(max_length=120)
+    product = models.ForeignKey("catalog.Product", on_delete=models.PROTECT)
+    location = models.ForeignKey(HotspotLocation, on_delete=models.SET_NULL, null=True, blank=True)
+    quantity = models.PositiveIntegerField()
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True)
+    valid_until = models.DateTimeField(null=True, blank=True)
+    price_override = models.DecimalField(max_digits=8, decimal_places=2, null=True, blank=True)
+
+
+class Voucher(TimeStampedModel):
+    STATUS_CHOICES = [("available", "Available"), ("sold", "Sold / issued"), ("active", "In use"), ("expired", "Expired"),
+                      ("revoked", "Revoked")]
+    code = models.CharField(max_length=16, unique=True)
+    password = models.CharField(max_length=16)
+    product = models.ForeignKey("catalog.Product", on_delete=models.PROTECT)
+    batch = models.ForeignKey(VoucherBatch, on_delete=models.CASCADE, null=True, blank=True, related_name="vouchers")
+    location = models.ForeignKey(HotspotLocation, on_delete=models.SET_NULL, null=True, blank=True, help_text="Blank = any location")
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default="available", db_index=True)
+    phone = models.CharField(max_length=15, blank=True)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True)
+    first_used_at = models.DateTimeField(null=True, blank=True)
+    expires_at = models.DateTimeField(null=True, blank=True)
+    valid_until = models.DateTimeField(null=True, blank=True, help_text="Must be first used before this")
+    provisioned = models.BooleanField(default=False)
+
+    @staticmethod
+    def new_code():
+        alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+        return "".join(secrets.choice(alphabet) for _ in range(8))
+
+    def __str__(self):
+        return self.code
+
+
+class HotspotPurchase(TimeStampedModel):
+    STATUS_CHOICES = [("pending", "Awaiting payment"), ("paid", "Paid"), ("failed", "Failed")]
+    location = models.ForeignKey(HotspotLocation, on_delete=models.PROTECT, related_name="purchases")
+    product = models.ForeignKey("catalog.Product", on_delete=models.PROTECT)
+    phone = models.CharField(max_length=15)
+    mac_address = models.CharField(max_length=17, blank=True)
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True)
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default="pending")
+    voucher = models.OneToOneField(Voucher, on_delete=models.SET_NULL, null=True, blank=True)
+    amount = models.DecimalField(max_digits=8, decimal_places=2)
+
+
+class HotspotSession(TimeStampedModel):
+    STATUS_CHOICES = [("active", "Active"), ("expired", "Expired"), ("terminated", "Terminated")]
+    voucher = models.ForeignKey(Voucher, on_delete=models.SET_NULL, null=True, blank=True, related_name="sessions")
+    location = models.ForeignKey(HotspotLocation, on_delete=models.CASCADE, related_name="sessions")
+    phone = models.CharField(max_length=15, blank=True)
+    mac_address = models.CharField(max_length=17, blank=True)
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+    started_at = models.DateTimeField()
+    expires_at = models.DateTimeField(db_index=True)
+    ended_at = models.DateTimeField(null=True, blank=True)
+    bytes_in = models.BigIntegerField(default=0)
+    bytes_out = models.BigIntegerField(default=0)
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default="active", db_index=True)
+    is_free_access = models.BooleanField(default=False)
+
+
+class HotspotGuest(TimeStampedModel):
+    """Phone-verified guest (OTP). Stores consent to terms & privacy notice."""
+
+    phone = models.CharField(max_length=15, db_index=True)
+    verified_at = models.DateTimeField(null=True, blank=True)
+    accepted_terms_at = models.DateTimeField(null=True, blank=True)
+    marketing_consent = models.BooleanField(default=False)
+    token = models.CharField(max_length=64, unique=True)
+    last_location = models.ForeignKey(HotspotLocation, on_delete=models.SET_NULL, null=True, blank=True)

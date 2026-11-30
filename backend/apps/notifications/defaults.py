@@ -1,0 +1,106 @@
+"""Built-in templates (English + Kiswahili). Admins can override any of them in NotificationTemplate."""
+
+DEFAULTS = {
+    "registration": {
+        "en": ("Welcome to NetPilot", "Hi {name}, welcome to NetPilot! Your account number is {account_number}. Verification code: {otp}"),
+        "sw": ("Karibu NetPilot", "Habari {name}, karibu NetPilot! Nambari ya akaunti yako ni {account_number}. Nambari ya uthibitisho: {otp}"),
+    },
+    "account_created_by_staff": {
+        "en": ("Your NetPilot account", "Hi {name}, your NetPilot account {account_number} is ready. Set your password with code {otp} at my.netpilot.co.ke"),
+        "sw": ("Akaunti yako ya NetPilot", "Habari {name}, akaunti yako {account_number} iko tayari. Weka nenosiri kwa nambari {otp} kwenye my.netpilot.co.ke"),
+    },
+    "account_verification": {
+        "en": ("Verification code", "Your NetPilot verification code is {otp}. It expires in 10 minutes."),
+        "sw": ("Nambari ya uthibitisho", "Nambari yako ya uthibitisho ya NetPilot ni {otp}. Inaisha baada ya dakika 10."),
+    },
+    "password_reset": {
+        "en": ("Password reset", "Your NetPilot password reset code is {otp}. If you didn't request this, ignore this message."),
+        "sw": ("Kubadilisha nenosiri", "Nambari yako ya kubadilisha nenosiri ni {otp}. Kama hukuomba, puuza ujumbe huu."),
+    },
+    "subscription_activated": {
+        "en": ("Internet activated", "Your {package} plan is active until {expires_at}. Enjoy NetPilot!"),
+        "sw": ("Intaneti imewashwa", "Kifurushi chako cha {package} kinatumika hadi {expires_at}. Furahia NetPilot!"),
+    },
+    "subscription_renewed": {
+        "en": ("Subscription renewed", "Thank you! {package} renewed — now valid until {expires_at}."),
+        "sw": ("Usajili umerudishwa", "Asante! {package} imerudishwa — sasa inatumika hadi {expires_at}."),
+    },
+    "renewal_reminder": {
+        "en": ("Renewal reminder", "Your {package} plan expires {expires_at} (in {hours}h). Renew KES {price} via M-Pesa in the NetPilot app."),
+        "sw": ("Kikumbusho cha kulipia", "Kifurushi chako cha {package} kinaisha {expires_at} (saa {hours}). Lipia KES {price} kupitia M-Pesa."),
+    },
+    "subscription_expired_grace": {
+        "en": ("Subscription expired", "Your {package} plan expired. You have a {hours}-hour grace period — renew now to avoid interruption."),
+        "sw": ("Usajili umeisha", "Kifurushi chako cha {package} kimeisha. Una saa {hours} za ziada — lipia sasa kuepuka kukatizwa."),
+    },
+    "subscription_expired": {
+        "en": ("Service paused", "Your {package} plan has expired and service is paused. Renew any time via M-Pesa to reconnect instantly."),
+        "sw": ("Huduma imesimamishwa", "Kifurushi chako cha {package} kimeisha. Lipia kupitia M-Pesa kuunganishwa tena mara moja."),
+    },
+    "payment_confirmation": {
+        "en": ("Payment received", "We received KES {amount} ({purpose}). Receipt: {receipt}. Thank you!"),
+        "sw": ("Malipo yamepokelewa", "Tumepokea KES {amount} ({purpose}). Risiti: {receipt}. Asante!"),
+    },
+    "payment_failed": {
+        "en": ("Payment not completed", "Your payment of KES {amount} was not completed: {reason}. Please try again."),
+        "sw": ("Malipo hayajakamilika", "Malipo yako ya KES {amount} hayajakamilika: {reason}. Tafadhali jaribu tena."),
+    },
+    "service_interruption": {
+        "en": ("Service interruption", "We're aware of an interruption affecting your area ({reference}). Our team is on it — we'll update you."),
+        "sw": ("Kukatizwa kwa huduma", "Tunafahamu kukatizwa kwa huduma eneo lako ({reference}). Timu yetu inashughulikia."),
+    },
+    "incident_update": {
+        "en": ("Service update", "Update on {reference}: {title}."),
+        "sw": ("Taarifa ya huduma", "Taarifa kuhusu {reference}: {title}."),
+    },
+    "network_restored": {
+        "en": ("Service restored", "Service in your area has been restored ({reference}). Sorry for the inconvenience."),
+        "sw": ("Huduma imerejea", "Huduma eneo lako imerejea ({reference}). Samahani kwa usumbufu."),
+    },
+    "maintenance_scheduled": {
+        "en": ("Planned maintenance", "Planned maintenance {title} on {when}. Brief interruptions possible."),
+        "sw": ("Matengenezo yaliyopangwa", "Matengenezo {title} tarehe {when}. Huenda kukawa na kukatizwa kidogo."),
+    },
+    "ticket_update": {
+        "en": ("Ticket {number} updated", "Your support ticket {number} is now {status}. {message}"),
+        "sw": ("Tiketi {number} imesasishwa", "Tiketi yako {number} sasa iko {status}. {message}"),
+    },
+    "technician_appointment": {
+        "en": ("Technician visit", "A NetPilot technician ({technician}) is scheduled to visit on {when} for {job}."),
+        "sw": ("Ziara ya fundi", "Fundi wa NetPilot ({technician}) atakutembelea {when} kwa {job}."),
+    },
+    "referral_reward": {
+        "en": ("Referral reward", "You earned {reward} because {friend} joined NetPilot with your code. Thank you!"),
+        "sw": ("Zawadi ya rufaa", "Umepata {reward} kwa sababu {friend} amejiunga na NetPilot kwa nambari yako. Asante!"),
+    },
+    "new_offer": {"en": ("{title}", "{body}"), "sw": ("{title}", "{body}")},
+    "security_alert": {
+        "en": ("Security alert", "{message}"),
+        "sw": ("Tahadhari ya usalama", "{message}"),
+    },
+    "network_alert": {"en": ("Network alert ({severity})", "{message}"), "sw": ("Tahadhari ya mtandao ({severity})", "{message}")},
+    "invoice_issued": {
+        "en": ("Invoice {number}", "Invoice {number} for KES {total} is due on {due}."),
+        "sw": ("Ankara {number}", "Ankara {number} ya KES {total} inapaswa kulipwa {due}."),
+    },
+    "fair_usage_applied": {
+        "en": ("Fair usage", "You've passed {threshold} GB this period; speeds are temporarily reduced per our fair usage policy."),
+        "sw": ("Matumizi ya haki", "Umetumia zaidi ya GB {threshold}; kasi imepunguzwa kwa muda kulingana na sera ya matumizi ya haki."),
+    },
+    "hotspot_access": {
+        "en": ("Wi-Fi access", "Your NetPilot Wi-Fi voucher: {code}. Valid for {duration}."),
+        "sw": ("Ufikiaji wa Wi-Fi", "Vocha yako ya Wi-Fi ya NetPilot: {code}. Inatumika kwa {duration}."),
+    },
+    "installation_update": {
+        "en": ("Installation update", "Your installation request {number} is now {status}. {message}"),
+        "sw": ("Taarifa ya ufungaji", "Ombi lako la ufungaji {number} sasa liko {status}. {message}"),
+    },
+    "generic": {"en": ("{title}", "{body}"), "sw": ("{title}", "{body}")},
+}
+
+CATEGORY = {
+    "renewal_reminder": "billing", "payment_confirmation": "billing", "payment_failed": "billing", "invoice_issued": "billing",
+    "service_interruption": "service", "network_restored": "service", "incident_update": "service",
+    "maintenance_scheduled": "service", "new_offer": "marketing", "referral_reward": "rewards",
+    "ticket_update": "support", "technician_appointment": "support", "security_alert": "security",
+}
