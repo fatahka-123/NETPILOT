@@ -151,9 +151,9 @@ class PaymentCallbackViewSet(NetPilotViewSet):
 
 def _callback_checks(request, token):
     expected = settings.MPESA["CALLBACK_TOKEN"]
-    from apps.core.models import IntegrationConfig
+    from .mpesa_settings import mpesa_config
 
-    cfg = IntegrationConfig.objects.filter(kind="mpesa").first()
+    cfg = mpesa_config()
     if cfg and cfg.secrets.get("callback_token"):
         expected = cfg.secrets["callback_token"]
     token_valid = bool(expected) and hmac.compare_digest(str(token), str(expected))
@@ -440,15 +440,23 @@ class PaybillInfoView(views.APIView):
         sub = home_subscription(c)
         mode = integration_mode("mpesa")
         price = sub.package.price if sub else None
+        from .mpesa_settings import business_number, mpesa_config
+
+        biz = business_number()
+        cfg = mpesa_config()
         return response.Response({
-            "business_number": settings.MPESA.get("SHORTCODE") or None, "account_number": c.account_number, "mode": mode,
+            "business_number": biz or None, "account_name": (cfg and cfg.config.get("account_name")) or "NetPilot",
+            "payment_type": "Till" if cfg and cfg.config.get("transaction_type") == "CustomerBuyGoodsOnline" else "Paybill", "account_number": c.account_number, "mode": mode,
             "account_balance": str(c.account_balance), "subscription": sub and {
                 "id": sub.id, "package": sub.package.name, "price": str(price), "status": sub.status, "expires_at": sub.expires_at},
             "amount_to_renew": str(max(0, (price or 0) - c.account_balance)) if sub else None,
-            "steps": ["Open M-Pesa → Lipa na M-Pesa → Pay Bill",
-                      f"Business number: {settings.MPESA.get('SHORTCODE')}" if settings.MPESA.get("SHORTCODE")
-                      else "Business number: shown here once NetPilot's Paybill is connected",
-                      f"Account number: {c.account_number}", "Enter the amount and your PIN"],
+            "steps": (["Open M-Pesa → Lipa na M-Pesa → Buy Goods and Services", f"Till number: {biz}",
+                       "Enter the amount and your PIN",
+                       "Then tell support your M-Pesa code so it can be added to your account"]
+                      if cfg and cfg.config.get("transaction_type") == "CustomerBuyGoodsOnline" and biz else
+                      ["Open M-Pesa → Lipa na M-Pesa → Pay Bill",
+                       f"Business number: {biz}" if biz else "Business number: shown here once NetPilot's Paybill is connected",
+                       f"Account number: {c.account_number}", "Enter the amount and your PIN"]),
             "how_it_works": "Payments to your account number are added to your balance. Each time the balance covers your "
                             "package price, your internet is renewed automatically — pay in full, in parts, or ahead."})
 
@@ -461,6 +469,8 @@ class PaybillSimulateView(views.APIView):
     throttle_classes = [throttling.UserRateThrottle]
 
     def post(self, request):
+        from .mpesa_settings import business_number
+
         import secrets
         from decimal import Decimal, InvalidOperation
 
@@ -476,7 +486,7 @@ class PaybillSimulateView(views.APIView):
         if amount < 1 or amount > 150000:
             raise ValidationError({"amount": "Enter between KES 1 and 150,000."})
         payload = {"TransactionType": "Pay Bill", "TransID": "DEMO" + secrets.token_hex(4).upper(), "TransAmount": str(amount),
-                   "BusinessShortCode": settings.MPESA.get("SHORTCODE") or "DEMO", "BillRefNumber": c.account_number,
+                   "BusinessShortCode": business_number() or "DEMO", "BillRefNumber": c.account_number,
                    "MSISDN": c.user.phone or "254700000000", "FirstName": c.user.first_name or "Demo"}
         result = services.process_c2b(payload, source_ip=client_ip(request), token_valid=True, ip_allowed=True, confirm=True)
         pay = Payment.objects.filter(mpesa_receipt=payload["TransID"]).first()

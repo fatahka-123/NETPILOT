@@ -29,6 +29,11 @@ export class ApiError extends Error {
 const KEY = "netpilot.tokens";
 type Tokens = { access: string; refresh: string };
 
+function hadSession(): boolean {
+  if (typeof window === "undefined") return false;
+  try { return sessionStorage.getItem("netpilot.signedIn") === "1"; } catch { return false; }
+}
+
 export const tokens = {
   get(): Tokens | null {
     if (typeof window === "undefined") return null;
@@ -37,10 +42,17 @@ export const tokens = {
   set(t: Tokens | null) {
     if (typeof window === "undefined") return;
     if (t) localStorage.setItem(KEY, JSON.stringify(t)); else localStorage.removeItem(KEY);
+    try { if (t) sessionStorage.setItem("netpilot.signedIn", "1"); else sessionStorage.removeItem("netpilot.signedIn"); } catch { /* private mode */ }
   },
 };
 
 let refreshing: Promise<boolean> | null = null;
+
+function sessionEnded() {
+  tokens.set(null);
+  // Session ended (expired, signed out elsewhere, or the server was reset): tell the app to ask for a new sign-in.
+  if (typeof window !== "undefined") window.dispatchEvent(new Event("netpilot:session-expired"));
+}
 
 async function refresh(): Promise<boolean> {
   const t = tokens.get();
@@ -48,12 +60,7 @@ async function refresh(): Promise<boolean> {
   refreshing ??= fetch(`${API_BASE}/api/v1/accounts/refresh/`, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ refresh: t.refresh }),
   }).then(async (r) => {
-    if (!r.ok) {
-      tokens.set(null);
-      // Session ended (expired, signed out elsewhere, or the server was reset): tell the app to ask for a new sign-in.
-      if (typeof window !== "undefined") window.dispatchEvent(new Event("netpilot:session-expired"));
-      return false;
-    }
+    if (!r.ok) { sessionEnded(); return false; }
     tokens.set(await r.json());
     return true;
   }).finally(() => { refreshing = null; });
@@ -71,6 +78,9 @@ export async function api<T = any>(path: string, opts: RequestInit & { json?: an
   if (res.status === 401 && retry && t?.refresh) {
     if (await refresh()) return api<T>(path, opts, false);
   }
+  // Signed-in pages whose sign-in is gone (another tab signed out, or the server was reset) go back to sign-in
+  // instead of failing quietly with "Authentication credentials were not provided".
+  if (res.status === 401 && !/\/accounts\/(login|register|refresh|otp|password|mfa)/.test(url) && (t || hadSession())) sessionEnded();
   if (opts.raw) {
     if (!res.ok) throw new ApiError(res.status, await res.text());
     return res as any;

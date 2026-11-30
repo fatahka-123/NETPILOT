@@ -7,7 +7,7 @@ from django.contrib.auth.models import AnonymousUser
 
 @database_sync_to_async
 def _user_from_token(token):
-    from rest_framework_simplejwt.authentication import JWTAuthentication
+    from apps.accounts.authentication import NetPilotJWTAuthentication as JWTAuthentication
 
     try:
         auth = JWTAuthentication()

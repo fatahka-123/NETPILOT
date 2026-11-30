@@ -19,8 +19,9 @@ export default function PaybillCard({ compact = false, onPaid }: { compact?: boo
       action={data.mode === "demo" && <Badge tone="amber">Demo mode</Badge>}>
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="rounded-xl bg-slate-50 p-3 dark:bg-white/5">
-          <p className="text-xs text-slate-500">Business number</p>
+          <p className="text-xs text-slate-500">{data.payment_type === "Till" ? "Till number" : "Business (Paybill) number"}</p>
           <p className="font-mono text-xl font-bold">{data.business_number || "—"}</p>
+          {data.business_number && data.account_name && <p className="text-xs text-slate-500">{data.account_name}</p>}
           {!data.business_number && <p className="text-xs text-slate-500">Shown once the M-Pesa Paybill is connected.</p>}
         </div>
         <div className="rounded-xl bg-electric-50 p-3 dark:bg-electric-500/10">

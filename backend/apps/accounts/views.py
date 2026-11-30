@@ -111,7 +111,11 @@ class RefreshView(views.APIView):
         session = UserSession.objects.filter(jti=old["jti"], revoked_at__isnull=True).first()
         if not session:
             return response.Response({"error": "revoked", "detail": "Session revoked."}, status=401)
-        user = User.objects.get(pk=old["user_id"])
+        from .authentication import issued_before_account
+
+        user = User.objects.filter(pk=old.get("user_id")).first()
+        if not user or issued_before_account(old, user):
+            return response.Response({"error": "invalid_token", "detail": "Session expired."}, status=401)
         if not user.is_active:
             return response.Response({"error": "inactive"}, status=401)
         old.blacklist()

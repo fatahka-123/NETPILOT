@@ -40,9 +40,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       try { sessionStorage.setItem("netpilot.expired", "1"); } catch { /* storage blocked */ }
       setUser(null);
     };
+    // Another tab signed out (or its session ended): follow it. Another tab signed in: pick that up.
+    const otherTab = (e: StorageEvent) => {
+      if (e.key !== "netpilot.tokens") return;
+      if (!e.newValue) expired(); else reload();
+    };
     window.addEventListener("netpilot:session-expired", expired);
-    return () => window.removeEventListener("netpilot:session-expired", expired);
-  }, []);
+    window.addEventListener("storage", otherTab);
+    return () => { window.removeEventListener("netpilot:session-expired", expired); window.removeEventListener("storage", otherTab); };
+  }, [reload]);
 
   const login = async (email: string, password: string, mfa_code?: string) => {
     const r = await post("/accounts/login/", { email, password, mfa_code });

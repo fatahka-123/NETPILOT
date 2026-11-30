@@ -26,7 +26,7 @@ class SubscriptionViewSet(NetPilotViewSet):
     module = "subscriptions"
     owner_field = "customer__user"
     # Customers change packages through upgrade_quote/upgrade (pay the difference); change_package is staff-only.
-    owner_actions = {"list", "retrieve", "subscribe", "renew", "upgrade_quote", "upgrade", "schedule_change", "cancel",
+    owner_actions = {"list", "retrieve", "subscribe", "renew", "upgrade_quote", "change_options", "upgrade", "schedule_change", "cancel",
                      "events", "diagnose", "toggle_auto_renew"}
     audit_category = "subscription"
     filterset_fields = ["status", "package", "customer", "is_trial", "auto_renew"]
@@ -96,6 +96,11 @@ class SubscriptionViewSet(NetPilotViewSet):
     def upgrade_quote(self, request, pk=None):
         """What changing to ?to=<package id> would cost now, with a plain-language breakdown."""
         return response.Response(services.quote_package_change(self.get_object(), self._target_package(request)))
+
+    @decorators.action(detail=True, methods=["get"])
+    def change_options(self, request, pk=None):
+        """Every package this subscription can move to, each with the amount to top up now or the saving per period."""
+        return response.Response(services.package_change_options(self.get_object()))
 
     @decorators.action(detail=True, methods=["post"])
     def upgrade(self, request, pk=None):

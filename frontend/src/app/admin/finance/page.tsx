@@ -1,5 +1,6 @@
 "use client";
 import { Lines, Bars } from "@/components/Charts";
+import MpesaSettings from "@/components/MpesaSettings";
 import ResourcePage, { dateCol, statusCol } from "@/components/ResourcePage";
 import TabbedPage from "@/components/TabbedPage";
 import { Badge, Button, Card, DemoBadge, Loading, Stat, Table } from "@/components/ui";
@@ -63,6 +64,7 @@ export default function Finance() {
     { value: "reconciliation", label: "Reconciliation", render: () => <ResourcePage title="Reconciliation runs" subtitle="Re-verifies pending STK payments with Daraja and flags unfulfilled or unmatched transactions." endpoint="/payments/reconciliations/" canCreate={can("payments.manage")} createLabel="Run reconciliation"
       columns={[dateCol("created_at", "Run"), { key: "checked", label: "Checked" }, { key: "matched", label: "Matched" }, { key: "resolved", label: "Resolved" }, { key: "unmatched", label: "Unmatched" }, { key: "discrepancies", label: "Issues", render: (r: any) => r.discrepancies.length ? <Badge tone="red">{r.discrepancies.length}</Badge> : <Badge tone="green">0</Badge> }]}
       fields={[{ name: "days", type: "number", hint: "Look-back window (days)" }]} defaults={{ days: 2 }} /> },
+    ...(can("payments.view") ? [{ value: "mpesa", label: "M-Pesa settings", render: () => <MpesaSettings /> }] : []),
     { value: "callbacks", label: "M-Pesa callbacks", render: () => <ResourcePage title="Callback log" endpoint="/payments/callbacks/" filters={[{ name: "kind", label: "Kind", options: ["stk", "c2b_validation", "c2b_confirmation", "reversal", "demo"] }]}
       columns={[dateCol("received_at", "Received"), { key: "kind", label: "Kind" }, { key: "token_valid", label: "Token", render: (c: any) => <Badge>{c.token_valid ? "ok" : "rejected"}</Badge> }, { key: "is_duplicate", label: "Duplicate", render: (c: any) => c.is_duplicate ? "Yes" : "" }, { key: "processed", label: "Processed", render: (c: any) => c.processed ? "Yes" : "No" }, { key: "processing_error", label: "Error" }]} /> },
   ]} />;

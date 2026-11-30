@@ -317,6 +317,22 @@ def apply_account_balance(customer, *, payment=None, max_periods=12):
         return periods
 
 
+def _price_label(pkg):
+    per = {"hour": "an hour", "day": "a day", "week": "a week", "month": "a month", "quarter": "a quarter",
+           "year": "a year"}.get(pkg.billing_period, "")
+    return f"KES {Decimal(pkg.price):,.0f}" + (f" {per}" if per else "")
+
+
+def audience_fits(pkg, customer):
+    """Business and institution packages are for those customers; home-type packages (student, gaming…) for homes."""
+    a = pkg.audience or "all"
+    if a == "all":
+        return True
+    if a in ("business", "institutional"):
+        return customer.customer_type == a
+    return customer.customer_type in ("residential", "hotspot") and a in ("residential", "student", "gaming")
+
+
 def _per_minute(pkg):
     return Decimal(pkg.price) / Decimal(pkg.service_minutes or 1)
 
@@ -334,32 +350,62 @@ def quote_package_change(sub, new_package):
         raise ValidationError({"package": "You're already on this package."})
     if new_package.category != old.category:
         raise ValidationError({"package": "You can only switch between packages of the same type."})
-    if not new_package.is_active or not new_package.is_available(sub.customer.coverage_zone):
+    if not new_package.is_active or not new_package.is_available(sub.customer.coverage_zone) \
+            or not audience_fits(new_package, sub.customer):
         raise ValidationError({"package": "This package isn't available in your area."})
     now = timezone.now()
     live = sub.status in ("active", "grace") and sub.expires_at and sub.expires_at > now
     remaining_min = Decimal((sub.expires_at - now).total_seconds() / 60) if live else Decimal(0)
     unused = (_per_minute(old) * remaining_min).quantize(Decimal("0.01"))
     new_cost = (_per_minute(new_package) * remaining_min).quantize(Decimal("0.01"))
-    q = {"subscription": sub.pk, "current_package": {"id": old.pk, "name": old.name, "price": str(old.price)},
-         "new_package": {"id": new_package.pk, "name": new_package.name, "price": str(new_package.price)},
+    if new_package.billing_period == old.billing_period and new_package.billing_period not in ("once", ""):
+        diff, period = (Decimal(new_package.price) - Decimal(old.price)).quantize(Decimal("1")), new_package.billing_period
+    else:  # different billing periods (e.g. weekly vs monthly): compare what each costs over a 30-day month
+        month = Decimal(30 * 24 * 60)
+        diff, period = ((_per_minute(new_package) - _per_minute(old)) * month).quantize(Decimal("1")), "month"
+    renew_on = timezone.localtime(sub.expires_at).strftime("%d %b %Y") if sub.expires_at else ""
+    q = {"subscription": sub.pk, "current_package": {"id": old.pk, "name": old.name, "price": str(old.price),
+                                                  "price_label": _price_label(old)},
+         "new_package": {"id": new_package.pk, "name": new_package.name, "price": str(new_package.price),
+                         "price_label": _price_label(new_package)},
          "days_remaining": round(float(remaining_min) / 1440, 2), "expires_at": sub.expires_at,
-         "credit_for_unused_time": str(unused), "cost_of_new_package_for_remaining_time": str(new_cost)}
+         "credit_for_unused_time": str(unused), "cost_of_new_package_for_remaining_time": str(new_cost),
+         # Price difference every billing period: positive = pay more, negative = save.
+         "price_difference": str(diff), "saving_per_period": str(max(Decimal(0), -diff)),
+         "extra_per_period": str(max(Decimal(0), diff)), "period": period,
+         "next_renewal_amount": str(new_package.price), "next_renewal_date": sub.expires_at if live else None}
     if not live:
+        more = (f"KES {diff:,.0f} more than" if diff > 0 else f"KES {-diff:,.0f} less than" if diff < 0 else "the same as")
         q.update(kind="switch", amount_due="0", applies="now",
-                 explanation=f"Your service isn't running, so we'll switch you to {new_package.name} now. "
-                             f"Renew at {new_package.price} to start using it.")
+                 explanation=f"Your service isn't running, so we'll switch you to {new_package.name} now. Renew at "
+                             f"KES {Decimal(new_package.price):,.0f} to start using it — {more} {old.name}.")
     elif new_cost > unused:
         due = max(1, math.ceil(new_cost - unused))
         q.update(kind="upgrade", amount_due=str(due), applies="after_payment",
                  explanation=f"You have {q['days_remaining']} days left on {old.name} (worth KES {unused}). The same time on "
-                             f"{new_package.name} costs KES {new_cost}, so you pay the difference of KES {due}. Your renewal "
-                             f"date stays {timezone.localtime(sub.expires_at):%d %b %Y}.")
+                             f"{new_package.name} costs KES {new_cost}, so you top up the difference of KES {due} now. "
+                             f"Your renewal date stays {renew_on}; after that you pay {_price_label(new_package)} "
+                             f"(KES {diff:,.0f} more a {period}).")
     else:
         q.update(kind="downgrade", amount_due="0", applies="next_renewal",
-                 explanation=f"{new_package.name} costs less, so there's nothing to pay now. You keep {old.name} until "
-                             f"{timezone.localtime(sub.expires_at):%d %b %Y}, then renew on {new_package.name}.")
+                 explanation=f"Nothing to pay now. You keep {old.name} until {renew_on}, then renew on {new_package.name} "
+                             f"at {_price_label(new_package)} instead of {_price_label(old)} — you save KES {-diff:,.0f} a {period}.")
     return q
+
+
+def package_change_options(sub):
+    """Quotes for every package the customer could move to, cheapest first — what to top up or what they'd save."""
+    from rest_framework.exceptions import ValidationError
+
+    from apps.catalog.models import Product
+
+    out = []
+    for p in Product.objects.filter(is_active=True, category=sub.package.category).exclude(pk=sub.package_id).order_by("price"):
+        try:
+            out.append(quote_package_change(sub, p))
+        except ValidationError:
+            continue  # not available in this area
+    return out
 
 
 def apply_paid_upgrade(sub, new_package, payment):
