@@ -18,7 +18,7 @@ export default function PublicLayout({ children }: { children: React.ReactNode }
   const { user } = useAuth();
   const [open, setOpen] = useState(false);
   const path = usePathname();
-  useEffect(() => setOpen(false), [path]);
+  useEffect(() => { setOpen(false); }, [path]);
   useEffect(() => { if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {}); }, []);
   return (
     <div className="flex min-h-screen flex-col bg-white dark:bg-navy-950">

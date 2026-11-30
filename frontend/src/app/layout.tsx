@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { ToastProvider } from "@/components/ui";
 import { AuthProvider } from "@/lib/auth";
-import { appearanceScript } from "@/lib/theme";
+import { appearanceScript } from "@/lib/theme-script";
 import "./globals.css";
 
 

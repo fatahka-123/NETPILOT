@@ -22,8 +22,7 @@ const MODE_KEY = "netpilot.theme"; // kept from the earlier light/dark toggle so
 const PALETTE_KEY = "netpilot.palette";
 const EVENT = "netpilot:appearance";
 
-/** Inline script for <head>: applies the stored appearance before React hydrates (no flash). */
-export const appearanceScript = `try{var d=document.documentElement,m=localStorage.getItem('${MODE_KEY}')||'system',p=localStorage.getItem('${PALETTE_KEY}')||'netpilot';if(m==='dark'||(m==='system'&&matchMedia('(prefers-color-scheme: dark)').matches))d.classList.add('dark');d.setAttribute('data-theme',p)}catch(e){}`;
+export { appearanceScript } from "./theme-script";
 
 function read(): { mode: Mode; theme: ThemeId } {
   try {

@@ -85,7 +85,7 @@ export default function AppShell({ nav, children, portal, allow }: { nav: NavGro
   const [open, setOpen] = useState(false);
 
   useEffect(() => { if (!loading && !user) router.replace(`/login?next=${encodeURIComponent(path)}`); }, [loading, user, router, path]);
-  useEffect(() => setOpen(false), [path]);
+  useEffect(() => { setOpen(false); }, [path]);
 
   if (loading || !user) return <Loading label="Checking your session…" />;
   if (allow && !allow(can, user.role)) {

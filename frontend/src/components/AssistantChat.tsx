@@ -13,7 +13,7 @@ export default function AssistantChat({ assistant = "customer", compact, publicM
   const [busy, setBusy] = useState(false);
   const [demo, setDemo] = useState(false);
   const end = useRef<HTMLDivElement>(null);
-  useEffect(() => end.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }), [msgs]);
+  useEffect(() => { end.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }); }, [msgs]);
 
   const send = async (e: React.FormEvent) => {
     e.preventDefault();
