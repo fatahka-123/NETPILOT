@@ -46,7 +46,7 @@ flowchart LR
   AG -->|reads API| MT
   AG -->|POST /api/v1/network/ingest| CADDY
   API <-->|STK Push / Query / C2B| EXT1
-  EXT1 -->|callbacks /api/v1/payments/mpesa/callback/...| CADDY
+  EXT1 -->|callbacks /api/v1/payments/pay/notify/...| CADDY
   W --> EXT2
   API --> EXT3
   PROM -->|/metrics bearer| API

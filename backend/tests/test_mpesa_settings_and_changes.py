@@ -172,7 +172,7 @@ def test_sandbox_setup_and_test_stk_push(seeded, monkeypatch, settings):
     body = stk[2]
     assert body["BusinessShortCode"] == "174379" and body["PartyB"] == "174379"
     assert body["TransactionType"] == "CustomerPayBillOnline" and body["Amount"] == 1 and body["PartyA"] == "254708374149"
-    assert body["CallBackURL"].startswith("https://netpilot-test.onrender.com/api/v1/payments/mpesa/callback/stk/")
+    assert body["CallBackURL"].startswith("https://netpilot-test.onrender.com/api/v1/payments/pay/notify/stk/")
     assert len(body["Timestamp"]) == 14
     from apps.payments.mpesa_settings import SANDBOX
     assert base64.b64decode(body["Password"]).decode() == f"174379{SANDBOX['passkey']}{body['Timestamp']}"
@@ -230,3 +230,16 @@ def test_environment_values_apply_after_a_reset(seeded, settings):
     assert integration_mode("mpesa") == "sandbox"
     info = login("john@demo.netpilot.co.ke").get("/api/v1/payments/paybill/").json()
     assert info["business_number"] == "174379" and info["account_name"] == "NETPILOT LTD" and info["mode"] == "sandbox"
+
+
+def test_callback_urls_avoid_words_safaricom_rejects():
+    """Daraja rejects C2B register URLs containing e.g. 'mpesa' or 'safaricom' (Bad Request - Invalid ValidationURL)."""
+    from apps.payments.mpesa import DarajaClient
+
+    client = DarajaClient.__new__(DarajaClient)
+    client.callback_base = "https://netpilot-test.onrender.com"
+    client.callback_token = "0123abcd" * 8
+    for kind in ("stk", "c2b-confirmation", "c2b-validation", "reversal"):
+        url = client.callback_url(kind).lower()
+        for banned in ("mpesa", "m-pesa", "safaricom", "exec", "cmd", "sql", "query"):
+            assert banned not in url, (kind, banned)

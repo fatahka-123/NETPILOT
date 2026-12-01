@@ -146,7 +146,7 @@ class DarajaClient:
         return timezone.localtime(timezone=ZoneInfo("Africa/Nairobi")).strftime("%Y%m%d%H%M%S")
 
     def callback_url(self, kind):
-        return f"{self.callback_base}/api/v1/payments/mpesa/callback/{kind}/{self.callback_token}/"
+        return f"{self.callback_base}/api/v1/payments/pay/notify/{kind}/{self.callback_token}/"
 
     def stk_push(self, *, phone, amount: Decimal, reference, description):
         amount_int = int(Decimal(amount).quantize(Decimal("1")))

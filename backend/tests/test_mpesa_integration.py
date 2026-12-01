@@ -138,7 +138,7 @@ def test_valid_stk_push_uses_database_price_and_correct_daraja_request(daraja):
     assert headers["Authorization"] == "Bearer tok1"
     assert body["BusinessShortCode"] == body["PartyB"] == "174379" and body["Amount"] == int(sub.package.price)
     assert body["PartyA"] == body["PhoneNumber"] == "254722000002" and body["AccountReference"] == c.account_number
-    assert body["CallBackURL"] == f"{SITE}/api/v1/payments/mpesa/callback/stk/{daraja.token}/"
+    assert body["CallBackURL"] == f"{SITE}/api/v1/payments/pay/notify/stk/{daraja.token}/"
     assert base64.b64decode(body["Password"]).decode() == f"174379{SANDBOX['passkey']}{body['Timestamp']}"
     oauth = [x for x in daraja.calls if x[0] == "GET"][-1]
     assert oauth[1].startswith("https://sandbox.safaricom.co.ke/oauth/v1/generate") and oauth[2] == ("sbx-key", "sbx-secret-value")

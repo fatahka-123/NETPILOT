@@ -88,7 +88,7 @@ def describe(cfg):
         "account_name": shared["account_name"], "account_reference": shared["account_reference"],
         "transaction_description": shared["transaction_description"], "timeout_minutes": shared["timeout_minutes"],
         "currency": "KES", "callback_base_url": base,
-        "callback_urls": {k: f"{base}/api/v1/payments/mpesa/callback/{k}/••••••/"
+        "callback_urls": {k: f"{base}/api/v1/payments/pay/notify/{k}/••••••/"
                           for k in ("stk", "c2b-confirmation", "c2b-validation")},
         "callback_token_set": bool(shared["callback_token"]),
         "callback_status": _callback_status(),
@@ -209,7 +209,7 @@ class MpesaSettingsView(views.APIView):
             else:
                 conf["callback_base_url"] = url
         if not sec.get("callback_token") and not settings.MPESA["CALLBACK_TOKEN"]:
-            sec["callback_token"] = pysecrets.token_urlsafe(32)
+            sec["callback_token"] = pysecrets.token_hex(32)  # hex: never contains words Safaricom blocks
 
         mode = d.get("mode") or active_environment(cfg)
         if mode not in MODES:
@@ -273,7 +273,7 @@ class MpesaSettingsTestView(views.APIView):
                                        store_number="")
                 senvs["sandbox"]["passkey"] = SANDBOX["passkey"]
                 if not sec.get("callback_token") and not settings.MPESA["CALLBACK_TOKEN"]:
-                    sec["callback_token"] = pysecrets.token_urlsafe(32)
+                    sec["callback_token"] = pysecrets.token_hex(32)  # hex: never contains words Safaricom blocks
                 _save(cfg, conf, envs, senvs, sec)
                 ready = not missing_for("sandbox", cfg)
                 cfg.save()
@@ -288,7 +288,7 @@ class MpesaSettingsTestView(views.APIView):
                 return self._ok(cfg, action, "M-Pesa payments are switched off. Customers see a clear message.")
             if action == "rotate-callback-token":
                 sec = dict(cfg.secrets)
-                sec["callback_token"] = pysecrets.token_urlsafe(32)
+                sec["callback_token"] = pysecrets.token_hex(32)  # hex: never contains words Safaricom blocks
                 cfg.secrets = sec
                 conf = dict(cfg.config)
                 conf.pop("c2b_registered", None)

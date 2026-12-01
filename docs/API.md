@@ -10,7 +10,7 @@ Base URL: `/api/v1/`. Every app is mounted at `/api/v1/<app>/`. Full machine-rea
 - **Errors:** `{"detail": "…"}` or field errors `{"field": ["…"]}`; 401 unauthenticated, 403 missing permission code, 404 outside owner scope, 429 throttled.
 - **Permissions:** each endpoint requires a permission code (see [RBAC.md](RBAC.md)) or owner scope; public endpoints are marked `AllowAny` in the spec.
 - **Money** is KES as decimal strings; **phones** are accepted in any Kenyan format and stored as `2547XXXXXXXX`; times are ISO-8601 (Africa/Nairobi).
-- **Webhooks in:** M-Pesa `POST /api/v1/payments/mpesa/callback/<kind>/<token>/` (kind = stk | c2b_validation | c2b_confirmation | reversal).
+- **Webhooks in:** M-Pesa `POST /api/v1/payments/pay/notify/<kind>/<token>/` (kind = stk | c2b_validation | c2b_confirmation | reversal).
 - **WebSockets:** `ws/noc/?token=<jwt>` (staff, network events), `ws/me/?token=<jwt>` (per-user events).
 
 ## Endpoints by module
@@ -581,7 +581,7 @@ Base URL: `/api/v1/`. Every app is mounted at `/api/v1/<app>/`. Full machine-rea
 | `/api/v1/payments/invoices/{id}/issue/` | POST |
 | `/api/v1/payments/invoices/{id}/pdf/` | GET |
 | `/api/v1/payments/invoices/{id}/void/` | POST |
-| `/api/v1/payments/mpesa/callback/{kind}/{token}/` | POST |
+| `/api/v1/payments/pay/notify/{kind}/{token}/` | POST |
 | `/api/v1/payments/payments/` | GET POST |
 | `/api/v1/payments/payments/export/` | GET |
 | `/api/v1/payments/payments/pay/` | POST |

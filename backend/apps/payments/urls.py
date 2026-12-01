@@ -15,7 +15,10 @@ router.register("expenses", views.ExpenseViewSet)
 router.register("reconciliations", views.ReconciliationViewSet)
 
 urlpatterns = [
-    path("mpesa/callback/<str:kind>/<str:token>/", views.MpesaCallbackView.as_view(), name="mpesa-callback"),
+    # Safaricom rejects C2B (Paybill) URLs containing words such as "mpesa" or "safaricom",
+    # so callbacks are registered on a neutral path. The old path stays for in-flight requests.
+    path("pay/notify/<str:kind>/<str:token>/", views.MpesaCallbackView.as_view(), name="mpesa-callback"),
+    path("mpesa/callback/<str:kind>/<str:token>/", views.MpesaCallbackView.as_view(), name="mpesa-callback-legacy"),
     path("paybill/", views.PaybillInfoView.as_view()),
     path("mpesa-settings/", mpesa_settings.MpesaSettingsView.as_view()),
     path("mpesa-overview/", mpesa_dashboard.MpesaOverviewView.as_view()),

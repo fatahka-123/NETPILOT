@@ -16,7 +16,7 @@ Code: `backend/apps/payments/mpesa.py` (Daraja client), `services.py` (initiate,
 | Reversal | `/mpesa/reversal/v1/request` | Refunds after two-person approval (`finance.refund` + approver) |
 
 ## Security of callbacks
-1. Callback URLs contain a long random secret: `MPESA_CALLBACK_BASE_URL/api/v1/payments/mpesa/callback/<kind>/<MPESA_CALLBACK_TOKEN>/`.
+1. Callback URLs contain a long random secret: `MPESA_CALLBACK_BASE_URL/api/v1/payments/pay/notify/<kind>/<MPESA_CALLBACK_TOKEN>/`.
    Wrong token → stored as rejected, never processed.
 2. Optional source-IP allow-list (`MPESA_ALLOWED_CALLBACK_IPS`).
 3. Every raw callback is stored (`PaymentCallback`) for audit, including rejected and duplicate ones.
