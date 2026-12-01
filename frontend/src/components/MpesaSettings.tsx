@@ -28,9 +28,12 @@ export default function MpesaSettings() {
   const [tab, setTab] = useState<"sandbox" | "live">("sandbox");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState("");
+  // Fill the form from the saved settings only when the user hasn't typed anything since: background refreshes
+  // must never wipe a key that is being pasted in.
+  const touched = useRef(false);
 
   useEffect(() => {
-    if (!data) return;
+    if (!data || touched.current) return;
     const envs: any = {};
     for (const e of ["sandbox", "live"]) {
       const d = data.environments[e];
@@ -44,8 +47,8 @@ export default function MpesaSettings() {
 
   if (error) return <ErrorState error={error} retry={reload} />;
   if (!data || !form) return <Loading />;
-  const set = (k: string, v: any) => setForm((f: any) => ({ ...f, [k]: v }));
-  const setEnv = (e: string, k: string, v: any) => setForm((f: any) => ({ ...f, environments: { ...f.environments, [e]: { ...f.environments[e], [k]: v } } }));
+  const set = (k: string, v: any) => { touched.current = true; setForm((f: any) => ({ ...f, [k]: v })); };
+  const setEnv = (e: string, k: string, v: any) => { touched.current = true; setForm((f: any) => ({ ...f, environments: { ...f.environments, [e]: { ...f.environments[e], [k]: v } } })); };
   const env = form.environments[tab];
   const info = data.environments[tab];
   const isTill = env.transaction_type === "CustomerBuyGoodsOnline";
@@ -55,6 +58,7 @@ export default function MpesaSettings() {
     e?.preventDefault(); setBusy("save"); setErrors({});
     try {
       const r = await api<any>("/payments/mpesa-settings/", { method: "PUT", json: form });
+      touched.current = false;  // saved: show the stored values again (secret boxes go back to "saved")
       toast(r.persisted?.available && !r.persisted.ok ? "Saved and in use now, but copying to the server settings failed — they may not survive a restart."
         : `Saved. Every account now uses ${r.mode === "disabled" ? "no M-Pesa" : r.mode}.`);
       reload();

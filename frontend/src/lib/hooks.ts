@@ -32,10 +32,12 @@ export function useApi<T = any>(path: string | null, deps: any[] = []) {
   return { data, error, loading, reload: load, setData };
 }
 
-/** Portal-wide auto-refresh: every `ms` while the tab is visible, skipped while the user is typing in a form,
- *  and right away when the tab comes back into view. Users can switch it off (remembered per browser). */
-export function useAutoRefresh(ms = 15000) {
+/** Portal-wide auto-refresh: every `ms` while the tab is visible, and right away when the tab comes back into view.
+ *  It pauses as soon as the user types in any form on the page (so nothing they've entered is ever overwritten)
+ *  and resumes after they save, leave the page, or click "resume". Users can also switch it off entirely. */
+export function useAutoRefresh(ms = 15000, path = "") {
   const [enabled, setEnabled] = useState(true);
+  const [editing, setEditing] = useState(false);
   const [last, setLast] = useState(() => Date.now());
   useEffect(() => {
     try { setEnabled(localStorage.getItem("netpilot.autoRefresh") !== "off"); } catch { /* storage blocked */ }
@@ -44,19 +46,32 @@ export function useAutoRefresh(ms = 15000) {
     try { localStorage.setItem("netpilot.autoRefresh", v ? "off" : "on"); } catch { /* storage blocked */ }
     return !v;
   });
+  // Typing in a form marks the page as being edited; saving (submit) or moving to another page clears it.
+  useEffect(() => { setEditing(false); }, [path]);
   useEffect(() => {
-    if (!enabled) return;
-    const editing = () => {
+    const typed = (e: Event) => {
+      const el = e.target as HTMLElement | null;
+      if (el && (["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName) || el.isContentEditable)
+          && !el.closest("[data-no-edit-pause]")) setEditing(true);
+    };
+    const saved = () => setTimeout(() => setEditing(false), 1500);
+    document.addEventListener("input", typed, true);
+    document.addEventListener("submit", saved, true);
+    return () => { document.removeEventListener("input", typed, true); document.removeEventListener("submit", saved, true); };
+  }, []);
+  useEffect(() => {
+    if (!enabled || editing) return;
+    const focused = () => {
       const el = document.activeElement as HTMLElement | null;
       return !!el && (["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName) || el.isContentEditable);
     };
     const fire = () => { window.dispatchEvent(new Event(REFRESH_EVENT)); setLast(Date.now()); };
-    const timer = setInterval(() => { if (document.visibilityState === "visible" && !editing()) fire(); }, ms);
+    const timer = setInterval(() => { if (document.visibilityState === "visible" && !focused()) fire(); }, ms);
     const back = () => { if (document.visibilityState === "visible") fire(); };
     document.addEventListener("visibilitychange", back);
     return () => { clearInterval(timer); document.removeEventListener("visibilitychange", back); };
-  }, [enabled, ms]);
-  return { enabled, toggle, last };
+  }, [enabled, editing, ms]);
+  return { enabled, editing, toggle, resume: () => setEditing(false), last };
 }
 
 export function usePoll(fn: () => Promise<boolean | void>, ms: number, active: boolean) {

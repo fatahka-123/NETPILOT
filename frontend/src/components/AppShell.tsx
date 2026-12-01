@@ -25,7 +25,7 @@ function GlobalSearch() {
     return () => clearTimeout(t);
   }, [q]);
   return (
-    <div className="relative hidden w-full max-w-md md:block">
+    <div className="relative hidden w-full max-w-md md:block" data-no-edit-pause>
       <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
       <input aria-label="Global search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search customers, payments, routers, tickets…" className="input pl-9" />
       {res.length > 0 && (
@@ -43,17 +43,21 @@ function GlobalSearch() {
 
 /** Runs the portal's 15-second auto-refresh and shows when the page was last updated; click to pause/resume. */
 function LiveIndicator() {
-  const { enabled, toggle, last } = useAutoRefresh(15000);
+  const path = usePathname();
+  const { enabled, editing, toggle, resume, last } = useAutoRefresh(15000, path);
   const [, tick] = useState(0);
   useEffect(() => { const t = setInterval(() => tick((n) => n + 1), 1000); return () => clearInterval(t); }, []);
   const secs = Math.max(0, Math.round((Date.now() - last) / 1000));
+  const paused = enabled && editing;
   return (
-    <button type="button" onClick={toggle} data-testid="auto-refresh"
-      title={enabled ? "This page updates itself every 15 seconds. Click to pause." : "Auto-refresh is paused. Click to resume."}
+    <button type="button" onClick={paused ? resume : toggle} data-testid="auto-refresh"
+      title={paused ? "Updates are paused so nothing you're typing is lost. They resume when you save or leave this page — click to resume now (unsaved typing may be replaced)."
+        : enabled ? "This page updates itself every 15 seconds. Click to switch off." : "Auto-refresh is off. Click to switch on."}
       className={clsx("mr-1 hidden items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium md:flex",
-        enabled ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300" : "bg-slate-100 text-slate-500 dark:bg-white/5")}>
-      <RefreshCw className={clsx("h-3 w-3", enabled && secs < 2 && "animate-spin")} />
-      {enabled ? `Live · ${secs < 5 ? "just now" : `${secs}s ago`}` : "Auto-refresh off"}
+        paused ? "bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300"
+          : enabled ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300" : "bg-slate-100 text-slate-500 dark:bg-white/5")}>
+      <RefreshCw className={clsx("h-3 w-3", enabled && !paused && secs < 2 && "animate-spin")} />
+      {paused ? "Paused while you edit" : enabled ? `Live · ${secs < 5 ? "just now" : `${secs}s ago`}` : "Auto-refresh off"}
     </button>
   );
 }
