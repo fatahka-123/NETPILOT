@@ -50,7 +50,7 @@ Saving never claims it works: only *Test connection* and a real test payment pro
 
 NetPilot builds them from your website address (default: the site's own address) plus a long secret:
 
-- STK callback: `https://<your-site>/api/v1/payments/mpesa/callback/stk/<secret>/`
+- STK callback: `https://<your-site>/api/v1/payments/pay/notify/stk/<secret>/` (the path avoids the word "mpesa", which Safaricom refuses in registered addresses)
 - Paybill confirmation / validation: `…/c2b-confirmation/<secret>/`, `…/c2b-validation/<secret>/`
 
 They must be **https**. The STK callback is sent with each payment automatically. For Paybill payments (customers

@@ -35154,6 +35154,48 @@ paths:
                 type: object
                 additionalProperties: {}
           description: ''
+  /api/v1/payments/pay/notify/{kind}/{token}/:
+    post:
+      operationId: v1_payments_pay_notify_create
+      description: Public endpoints Safaricom calls. Protected by an unguessable token
+        in the URL and optional IP allow-list.
+      parameters:
+      - in: path
+        name: kind
+        schema:
+          type: string
+        required: true
+      - in: path
+        name: token
+        schema:
+          type: string
+        required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
   /api/v1/payments/paybill/:
     get:
       operationId: v1_payments_paybill_retrieve
