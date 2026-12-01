@@ -21,6 +21,17 @@ SANDBOX = {"shortcode": "174379", "passkey": "bfb279f9aa9bdbcf158e97dd71a467cd2e
 REQUIRED = ("shortcode", "consumer_key", "consumer_secret", "passkey")
 
 
+def derived_callback_token(cfg=None):
+    """A stable secret for the callback URL, derived from the server's secret key (and the ISP), used when none was
+    saved. It survives restarts on hosts that reset the database, so confirmations sent before a restart still match,
+    and it is hex — it can never contain words Safaricom blocks in registered URLs."""
+    import hashlib
+    import hmac
+
+    scope = f"netpilot-mpesa-callback:{getattr(cfg, 'tenant_id', None) or 'platform'}"
+    return hmac.new(settings.SECRET_KEY.encode(), scope.encode(), hashlib.sha256).hexdigest()
+
+
 def get_config(tenant=None, create=False):
     """The tenant's own configuration if it has one, else the platform default."""
     qs = IntegrationConfig.objects.filter(kind="mpesa")
@@ -94,7 +105,7 @@ def resolve(environment, cfg=None, tenant=None):
     out["transaction_type"] = out["transaction_type"] or legacy.get("TRANSACTION_TYPE") or "CustomerPayBillOnline"
     out.update(
         callback_base_url=(conf.get("callback_base_url") or legacy.get("CALLBACK_BASE_URL") or settings.PUBLIC_SITE_URL).rstrip("/"),
-        callback_token=sec.get("callback_token") or legacy.get("CALLBACK_TOKEN", ""),
+        callback_token=sec.get("callback_token") or legacy.get("CALLBACK_TOKEN", "") or derived_callback_token(cfg),
         account_name=conf.get("account_name") or legacy.get("ACCOUNT_NAME", ""),
         account_reference=conf.get("account_reference") or legacy.get("ACCOUNT_REFERENCE") or "account_number",
         transaction_description=conf.get("transaction_description") or legacy.get("TRANSACTION_DESCRIPTION") or "NetPilot",
@@ -132,4 +143,9 @@ def config_for_callback_token(token):
             found = cfg
     if found is None and settings.MPESA.get("CALLBACK_TOKEN") and hmac.compare_digest(str(token), str(settings.MPESA["CALLBACK_TOKEN"])):
         found = get_config() or IntegrationConfig(kind="mpesa", name="environment")
+    if found is None:  # the derived (unsaved) token of any configuration, or of the platform default
+        for cfg in list(IntegrationConfig.objects.filter(kind="mpesa")) + [None]:
+            if hmac.compare_digest(str(token), derived_callback_token(cfg)):
+                found = cfg or get_config() or IntegrationConfig(kind="mpesa", name="derived")
+                break
     return found
