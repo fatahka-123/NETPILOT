@@ -1,4 +1,6 @@
 "use client";
+import { useAuth } from "@/lib/auth";
+import { CUSTOMER_ROLES } from "@/lib/portals";
 import { Sparkles } from "lucide-react";
 import { useState } from "react";
 import PackageCard from "@/components/public/PackageCard";
@@ -18,6 +20,8 @@ export default function Packages() {
   const url = tab === "bundles" ? "/catalog/bundles/" : tab === "hotspot" ? "/catalog/products/?category=hotspot"
     : tab === "short" ? "/catalog/products/?category=internet&audience=all" : `/catalog/products/?category=internet&audience=${tab}`;
   const { data, loading } = useApi<any>(url);
+  const { user } = useAuth();
+  const customer = !!user && CUSTOMER_ROLES.includes(user.role);  // already signed in: go to checkout, not sign-up
   const [need, setNeed] = useState({ household_members: 3, devices: 6, streaming: "hd", gaming: false, remote_work: false, budget: "" });
   const [rec, setRec] = useState<any>(null);
   const [err, setErr] = useState("");
@@ -34,7 +38,7 @@ export default function Packages() {
             <p className="text-3xl font-extrabold">{kes(b.price)}<span className="text-base font-medium text-slate-500">/month</span></p>
             {Number(b.savings) > 0 && <p className="mt-1 text-sm font-medium text-emerald-600">Save {kes(b.savings)} vs separately</p>}
             <ul className="mt-3 space-y-1 text-sm">{b.product_details.map((p: any) => <li key={p.id}>• {p.name}</li>)}</ul>
-            <Button href={`/join?bundle=${b.id}`} className="mt-5 w-full">Choose bundle</Button>
+            <Button href={customer ? `/portal/subscribe` : `/join?bundle=${b.id}`} className="mt-5 w-full">Choose bundle</Button>
           </Card>))}</div>
       ) : (
         <div className="grid gap-6 md:grid-cols-3">{items.map((p: any) => <PackageCard key={p.id} p={p} href={tab === "hotspot" ? "/coverage#hotspots" : undefined} cta={tab === "hotspot" ? "Find a hotspot" : "Choose plan"} />)}</div>
@@ -77,7 +81,7 @@ export default function Packages() {
                   {i === 0 && <p className="text-xs font-semibold text-electric-600">Best fit</p>}
                   <p className="font-semibold">{r.name}</p><p className="text-sm text-slate-500">{Number(r.download_mbps)} Mbps · {kes(r.price)}/{r.period}</p>
                   <p className="mt-1 text-xs text-slate-500">{({ good: "Comfortably meets your needs", more_than_needed: "More than you need", insufficient: "May struggle at peak use", over_budget: "Above your budget" } as any)[r.fit]}</p>
-                  <Button href={`/join?package=${r.product_id}`} size="sm" className="mt-3">Choose</Button>
+                  <Button href={customer ? `/portal/subscribe?package=${r.product_id}` : `/join?package=${r.product_id}`} size="sm" className="mt-3">Choose</Button>
                 </div>))}</div>
             </div>
           )}

@@ -2,10 +2,30 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import PaymentFlow from "@/components/PaymentFlow";
+import PackageCard from "@/components/public/PackageCard";
+import { useAuth } from "@/lib/auth";
 import { Alert, Button, Card, Field, Input, Loading, PageHeader } from "@/components/ui";
 import { get, post } from "@/lib/api";
 import { kes } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
+
+/** Packages for this customer, inside the portal: choosing one goes straight to checkout (no sign-up). */
+function ChoosePackage() {
+  const { user } = useAuth();
+  const audience = user?.role === "business_customer" ? "business" : "residential";
+  const { data, loading } = useApi<any>(`/catalog/products/?category=internet&audience=${audience}`);
+  if (loading) return <Loading />;
+  const list = (data?.results ?? data ?? []).filter((x: any) => x.is_active !== false);
+  return (
+    <div>
+      <PageHeader title="Choose a package" subtitle="Pick a plan to continue to payment. You're already signed in — no new account needed." back="/portal" />
+      {list.length === 0 ? <Alert tone="info">No packages are available for your account right now. Please contact support.</Alert> :
+        <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-3">
+          {list.map((x: any) => <PackageCard key={x.id} p={x} cta="Choose this package" href={`/portal/subscribe?package=${x.id}`} />)}
+        </div>}
+    </div>
+  );
+}
 
 function Subscribe() {
   const sp = useSearchParams();
@@ -16,11 +36,11 @@ function Subscribe() {
   const [quote, setQuote] = useState<any>(null);
   const [err, setErr] = useState("");
   const [result, setResult] = useState<any>(null);
-  if (!pkgId) return <Alert tone="warning">Choose a package first. <a className="underline" href="/packages">Browse packages</a></Alert>;
+  if (!pkgId) return <ChoosePackage />;
   if (loading || !p) return <Loading />;
   return (
     <div className="mx-auto max-w-xl">
-      <PageHeader title="Subscribe" subtitle={p.name} back="/packages" />
+      <PageHeader title="Subscribe" subtitle={p.name} back="/portal/subscribe" />
       <Card>
         <p className="text-3xl font-extrabold">{kes(quote?.total ?? p.price)}<span className="text-base font-medium text-slate-500">/{p.billing_period}</span></p>
         {quote?.discount > 0 && <p className="text-sm text-emerald-600">Promo {quote.promo}: −{kes(quote.discount)}</p>}

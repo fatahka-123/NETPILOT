@@ -39,7 +39,7 @@ export default function PortalDashboard() {
       <div className="grid gap-6 lg:grid-cols-3">
         <Card className="lg:col-span-2" title="My internet" action={sub && <Badge>{sub.status}</Badge>}>
           {!sub ? (
-            <Empty title="No active package" action={<Button href="/packages">Choose a package</Button>}>Pick a package to get connected.</Empty>
+            <Empty title="No active package" action={<Button href="/portal/subscribe">Choose a package</Button>}>Pick a package to get connected.</Empty>
           ) : (
             <div className="grid gap-6 sm:grid-cols-2">
               <div>

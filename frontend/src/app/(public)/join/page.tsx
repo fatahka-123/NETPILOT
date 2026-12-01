@@ -1,7 +1,8 @@
 "use client";
+import { CUSTOMER_ROLES } from "@/lib/portals";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { Alert, Button, Card, Field, Input, Select } from "@/components/ui";
 import { ApiError } from "@/lib/api";
 import { homeFor, useAuth } from "@/lib/auth";
@@ -10,7 +11,13 @@ import { validKePhone } from "@/lib/format";
 function JoinForm() {
   const sp = useSearchParams();
   const router = useRouter();
-  const { register } = useAuth();
+  const { register, user, loading: authLoading } = useAuth();
+  // Already signed in? Don't start a new account: customers go to checkout for the chosen package, others home.
+  useEffect(() => {
+    if (authLoading || !user) return;
+    const pkg = sp.get("package");
+    router.replace(CUSTOMER_ROLES.includes(user.role) ? `/portal/subscribe${pkg ? `?package=${pkg}` : ""}` : homeFor(user));
+  }, [authLoading, user, sp, router]);
   const [d, setD] = useState({ first_name: "", last_name: "", email: "", phone: "", password: "", customer_type: sp.get("type") === "business" ? "business" : "residential",
     referral_code: sp.get("ref") || "", accept_privacy: false, marketing_consent: false, language: "en" });
   const [errors, setErrors] = useState<Record<string, string>>({});
