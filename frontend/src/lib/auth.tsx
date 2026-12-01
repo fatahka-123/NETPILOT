@@ -40,15 +40,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       try { sessionStorage.setItem("netpilot.expired", "1"); } catch { /* storage blocked */ }
       setUser(null);
     };
-    // Another tab signed out (or its session ended): follow it. Another tab signed in: pick that up.
+    // Another tab signed this tab's account out: follow it. A sign-in as someone else in another tab is ignored —
+    // this tab keeps its own account and portal.
+    const mine = tokens.userId();
     const otherTab = (e: StorageEvent) => {
-      if (e.key !== "netpilot.tokens") return;
-      if (!e.newValue) expired(); else reload();
+      if (e.key !== "netpilot.sessions" || !mine) return;
+      let store: Record<string, unknown> = {};
+      try { store = JSON.parse(e.newValue || "{}") || {}; } catch { /* ignore */ }
+      if (!store[mine]) expired();
     };
     window.addEventListener("netpilot:session-expired", expired);
     window.addEventListener("storage", otherTab);
     return () => { window.removeEventListener("netpilot:session-expired", expired); window.removeEventListener("storage", otherTab); };
-  }, [reload]);
+  }, [reload, user?.id]);
 
   const login = async (email: string, password: string, mfa_code?: string) => {
     const r = await post("/accounts/login/", { email, password, mfa_code });

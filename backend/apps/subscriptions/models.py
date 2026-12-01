@@ -5,7 +5,10 @@ from apps.core.models import TimeStampedModel
 
 
 class Subscription(TimeStampedModel):
-    STATUS_CHOICES = [("pending", "Pending activation"), ("pending_installation", "Pending installation"),
+    # awaiting_payment: a package the customer chose but hasn't paid for yet. It is an order, not their service:
+    # nothing is scheduled or activated until Safaricom confirms the payment, and it lapses after 24 hours.
+    STATUS_CHOICES = [("awaiting_payment", "Awaiting payment"), ("pending", "Pending activation"),
+                      ("pending_installation", "Pending installation"),
                       ("active", "Active"), ("grace", "Grace period"), ("suspended", "Suspended"),
                       ("expired", "Expired"), ("cancelled", "Cancelled")]
     customer = models.ForeignKey("customers.Customer", on_delete=models.CASCADE, related_name="subscriptions")

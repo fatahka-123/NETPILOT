@@ -1,4 +1,6 @@
 "use client";
+import UnpaidOrders from "@/components/UnpaidOrders";
+import { serviceSubscription } from "@/lib/subscriptions";
 import { Eye } from "lucide-react";
 import { useState } from "react";
 import { Alert, Badge, Button, Card, Empty, Field, Input, Loading, Modal, PageHeader, Select, Table, useToast } from "@/components/ui";
@@ -18,9 +20,9 @@ export default function SubscriptionPage() {
   const [creds, setCreds] = useState<any>(null);
   const events = useApi<any>(sel ? `/subscriptions/subscriptions/${sel.id}/events/` : null, [sel?.id]);
   const list = subs.data?.results ?? [];
-  const sub = sel || list[0];
+  const sub = sel || serviceSubscription(list);
   if (subs.loading) return <Loading />;
-  if (!sub) return <Empty title="No subscription yet" action={<Button href="/packages">Browse packages</Button>} />;
+  if (!sub) return <div className="space-y-4"><UnpaidOrders subs={list} onChange={subs.reload} /><Empty title="No subscription yet" action={<Button href="/portal/subscribe">Browse packages</Button>} /></div>;
 
   const act = async (path: string, body: any, msg: string) => {
     try { await post(`/subscriptions/subscriptions/${sub.id}/${path}/`, body); toast(msg); setModal(""); subs.reload(); setSel(null); }
@@ -29,7 +31,8 @@ export default function SubscriptionPage() {
 
   return (
     <div>
-      <PageHeader title="My subscription" actions={list.length > 1 && <Select aria-label="Subscription" value={sub.id} onChange={(e) => setSel(list.find((s: any) => s.id == e.target.value))} options={list.map((s: any) => ({ value: s.id, label: `${s.package_name} (${s.status})` }))} />} />
+      <PageHeader title="My subscription" actions={list.length > 1 && <Select aria-label="Subscription" value={sub.id} onChange={(e) => setSel(list.find((s: any) => s.id == e.target.value))} options={list.filter((s: any) => s.status !== "awaiting_payment").map((s: any) => ({ value: s.id, label: `${s.package_name} (${s.status})` }))} />} />
+      <UnpaidOrders subs={list} onChange={subs.reload} />
       <div className="grid gap-6 lg:grid-cols-3">
         <Card className="lg:col-span-2" title={sub.package_name} action={<Badge>{sub.status}</Badge>}>
           <dl className="grid gap-4 text-sm sm:grid-cols-3">

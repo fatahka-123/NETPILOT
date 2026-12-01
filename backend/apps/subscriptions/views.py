@@ -26,7 +26,7 @@ class SubscriptionViewSet(NetPilotViewSet):
     module = "subscriptions"
     owner_field = "customer__user"
     # Customers change packages through upgrade_quote/upgrade (pay the difference); change_package is staff-only.
-    owner_actions = {"list", "retrieve", "subscribe", "renew", "upgrade_quote", "change_options", "upgrade", "schedule_change", "cancel",
+    owner_actions = {"list", "retrieve", "subscribe", "renew", "cancel_order", "upgrade_quote", "change_options", "upgrade", "schedule_change", "cancel",
                      "events", "diagnose", "toggle_auto_renew"}
     audit_category = "subscription"
     filterset_fields = ["status", "package", "customer", "is_trial", "auto_renew"]
@@ -55,11 +55,12 @@ class SubscriptionViewSet(NetPilotViewSet):
         product = Product.objects.filter(pk=s.validated_data["package"], is_active=True).first()
         if not product or not product.is_available(customer.coverage_zone):
             raise ValidationError({"package": "This package is not available."})
-        needs_install = (product.category == "internet" and customer.customer_type != "hotspot"
-                         and not customer.installation_requests.filter(status="completed").exists()
-                         and not customer.subscriptions.filter(starts_at__isnull=False).exists())
-        sub = Subscription.objects.create(customer=customer, package=product, location_id=s.validated_data.get("location"),
-                                          status="pending_installation" if needs_install else "pending")
+        # A package choice is an order until it's paid: reuse an open unpaid order for the same package
+        # instead of piling up new ones, and never show it as the customer's service before payment.
+        sub = customer.subscriptions.filter(package=product, status="awaiting_payment").order_by("-created_at").first()
+        if sub is None:
+            sub = Subscription.objects.create(customer=customer, package=product, status="awaiting_payment",
+                                              location_id=s.validated_data.get("location"))
         services.log(sub, "created", request.user)
         payload = {"subscription": SubscriptionSerializer(sub).data}
         if s.validated_data["pay_now"]:
@@ -72,6 +73,19 @@ class SubscriptionViewSet(NetPilotViewSet):
 
             payload["payment"] = PaymentSerializer(pay).data
         return response.Response(payload, status=status.HTTP_201_CREATED)
+
+    @decorators.action(detail=True, methods=["post"])
+    def cancel_order(self, request, pk=None):
+        """Customer cancels a package they chose but haven't paid for (nothing was charged)."""
+        sub = self.get_object()
+        if sub.status != "awaiting_payment":
+            raise ValidationError("Only unpaid orders can be cancelled here.")
+        if sub.payments.filter(status__in=["processing", "pending"]).exists():
+            raise ValidationError("A payment for this order is still being confirmed. Please wait a minute.")
+        sub.status = "cancelled"
+        sub.save(update_fields=["status", "updated_at"])
+        services.log(sub, "order_cancelled", request.user)
+        return response.Response(SubscriptionSerializer(sub).data)
 
     @decorators.action(detail=True, methods=["post"])
     def renew(self, request, pk=None):

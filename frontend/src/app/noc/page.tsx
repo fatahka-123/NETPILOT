@@ -6,7 +6,7 @@ import { Lines } from "@/components/Charts";
 import { Badge, Card, DemoBadge, Loading, PageHeader, Stat, Table } from "@/components/ui";
 import { post } from "@/lib/api";
 import { dt, mbps } from "@/lib/format";
-import { useApi, useLiveSocket, usePoll } from "@/lib/hooks";
+import { useApi, useLiveSocket } from "@/lib/hooks";
 
 export default function NOC() {
   const ov = useApi<any>("/network/overview/");
@@ -15,7 +15,7 @@ export default function NOC() {
   const sl = useApi<any>(ov.data?.upstream?.[0] ? `/network/starlink/${ov.data.upstream[0].id}/history/?hours=24` : null, [ov.data?.upstream?.[0]?.id]);
   const [live, setLive] = useState<any[]>([]);
   useLiveSocket("/ws/noc/", (m) => { setLive((x) => [m, ...x].slice(0, 20)); if (m.type === "alert") alerts.reload(); });
-  usePoll(async () => { ov.reload(); routers.reload(); return false; }, 30000, true);
+  // Refreshed by the portal-wide 15-second auto-refresh (and live socket events).
   if (ov.loading) return <Loading />;
   const o = ov.data;
   const latency = (sl.data?.series?.latency_ms ?? []).map((p: any) => ({ t: new Date(p.t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }), latency: +p.v.toFixed(1) }));

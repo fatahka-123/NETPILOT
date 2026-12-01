@@ -175,7 +175,8 @@ def test_rejected_stk_push_marks_payment_failed(daraja):
 
 
 def test_expired_token_is_refreshed_once(daraja):
-    renew()  # caches a token
+    first = Payment.objects.get(pk=renew().json()["id"])  # caches a token
+    callback(daraja, first, code=1032)  # finished, so the next renewal gets its own prompt
     daraja.stk = "expired_token_once"
     pay = Payment.objects.get(pk=renew().json()["id"])
     assert pay.status == "processing" and daraja.tokens_issued == 2

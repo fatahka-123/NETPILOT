@@ -42430,6 +42430,7 @@ paths:
           type: string
           enum:
           - active
+          - awaiting_payment
           - cancelled
           - expired
           - grace
@@ -42437,6 +42438,7 @@ paths:
           - pending_installation
           - suspended
         description: |-
+          * `awaiting_payment` - Awaiting payment
           * `pending` - Pending activation
           * `pending_installation` - Pending installation
           * `active` - Active
@@ -42643,6 +42645,41 @@ paths:
         public_actions      actions available without authentication (e.g. public catalog list).
         public_queryset     optional callable filtering what anonymous users see.
         audit_category      audit log category.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this subscription.
+        required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubscriptionRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/SubscriptionRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/SubscriptionRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Subscription'
+          description: ''
+  /api/v1/subscriptions/subscriptions/{id}/cancel_order/:
+    post:
+      operationId: v1_subscriptions_subscriptions_cancel_order_create
+      description: Customer cancels a package they chose but haven't paid for (nothing
+        was charged).
       parameters:
       - in: path
         name: id
@@ -64061,6 +64098,11 @@ components:
         receipt_id:
           type: string
           readOnly: true
+        reused:
+          type: string
+          readOnly: true
+          description: True when an open prompt for the same thing was returned instead
+            of a new one
         public_id:
           type: string
           format: uuid
@@ -64262,6 +64304,7 @@ components:
       - refunded_amount
       - result_code
       - result_description
+      - reused
       - status
       - subscription
       - updated_at
@@ -69605,6 +69648,9 @@ components:
         package_name:
           type: string
           readOnly: true
+        package_category:
+          type: string
+          readOnly: true
         package_price:
           type: string
           format: decimal
@@ -69710,6 +69756,7 @@ components:
       - id
       - is_demo
       - package
+      - package_category
       - package_name
       - package_price
       - pppoe_username
@@ -69747,6 +69794,7 @@ components:
       - package
     SubscriptionStatusEnum:
       enum:
+      - awaiting_payment
       - pending
       - pending_installation
       - active
@@ -69756,6 +69804,7 @@ components:
       - cancelled
       type: string
       description: |-
+        * `awaiting_payment` - Awaiting payment
         * `pending` - Pending activation
         * `pending_installation` - Pending installation
         * `active` - Active

@@ -12,6 +12,7 @@ CancellationRequestSerializer = model_serializer(CancellationRequest, read_only=
 
 class SubscriptionSerializer(serializers.ModelSerializer):
     package_name = serializers.CharField(source="package.name", read_only=True)
+    package_category = serializers.CharField(source="package.category", read_only=True)
     package_price = serializers.DecimalField(source="package.price", max_digits=10, decimal_places=2, read_only=True)
     billing_period = serializers.CharField(source="package.billing_period", read_only=True)
     customer_account = serializers.CharField(source="customer.account_number", read_only=True)

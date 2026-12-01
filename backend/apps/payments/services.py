@@ -34,6 +34,20 @@ def new_reference(prefix="NP"):
 
 
 @transaction.atomic
+def _in_flight(customer, purpose, subscription, invoice, amount):
+    """A payment for the same purpose/target/amount whose prompt may still be open (within the payment timeout)."""
+    from .mpesa_config import resolve
+
+    window = timedelta(minutes=resolve("live")["timeout_minutes"] + 2)
+    qs = Payment.objects.filter(customer=customer, purpose=purpose, amount=amount, status__in=["processing", "pending"],
+                                created_at__gte=timezone.now() - window)
+    if subscription is not None:
+        qs = qs.filter(subscription=subscription)
+    if invoice is not None:
+        qs = qs.filter(invoice=invoice)
+    return qs.order_by("-created_at").first()
+
+
 def initiate_payment(*, customer=None, purpose, amount=None, product=None, subscription=None, phone, promo_code="",
                      invoice=None, hotspot_purchase=None, market_order=None, initiated_by=None, idempotency_key=None,
                      description=None, tenant=None):
@@ -58,12 +72,23 @@ def initiate_payment(*, customer=None, purpose, amount=None, product=None, subsc
     amount = Decimal(amount)
     if amount <= 0:
         raise ValidationError("Amount must be greater than zero.")
-    pay = Payment.objects.create(
-        customer=customer, purpose=purpose, product=product, subscription=subscription, invoice=invoice,
-        hotspot_purchase=hotspot_purchase, market_order=market_order, amount=amount, gross_amount=gross,
-        discount_amount=discount, promo_code=promo_code or "", extra_days=extra_days, phone=phone,
-        reference=new_reference(), initiated_by=initiated_by if getattr(initiated_by, "pk", None) else None,
-        idempotency_key=idempotency_key or secrets.token_hex(16), method="mpesa_stk")
+    with transaction.atomic():
+        if customer is not None:
+            # One payment at a time per customer: serialises double taps and parallel tabs.
+            from apps.customers.models import Customer
+
+            Customer.objects.select_for_update().filter(pk=customer.pk).first()
+            in_flight = _in_flight(customer, purpose, subscription, invoice, amount)
+            if in_flight:
+                # A prompt for the same thing is still waiting for the PIN: follow it, never send a second one.
+                in_flight.reused = True
+                return in_flight
+        pay = Payment.objects.create(
+            customer=customer, purpose=purpose, product=product, subscription=subscription, invoice=invoice,
+            hotspot_purchase=hotspot_purchase, market_order=market_order, amount=amount, gross_amount=gross,
+            discount_amount=discount, promo_code=promo_code or "", extra_days=extra_days, phone=phone,
+            reference=new_reference(), initiated_by=initiated_by if getattr(initiated_by, "pk", None) else None,
+            idempotency_key=idempotency_key or secrets.token_hex(16), method="mpesa_stk")
     client = DarajaClient.from_settings(tenant=tenant if tenant is not None else getattr(customer, "tenant", None))
     pay.environment = client.mode if client.mode in ("demo", "sandbox", "live") else ""
     conf = getattr(client, "settings", {}) or {}
@@ -291,7 +316,11 @@ def fulfil_payment(payment_id):
         if pay.purpose in ("subscription", "renewal") and pay.subscription:
             from apps.subscriptions.services import activate_or_extend, log
 
-            if pay.subscription.status == "pending_installation":
+            if pay.subscription.status == "awaiting_payment":
+                from apps.subscriptions.services import confirm_paid_order
+
+                confirm_paid_order(pay.subscription, pay)
+            elif pay.subscription.status == "pending_installation":
                 # Prepaid before installation: service time starts when the technician completes the install.
                 log(pay.subscription, "prepaid_awaiting_installation", payment=pay.pk)
             else:

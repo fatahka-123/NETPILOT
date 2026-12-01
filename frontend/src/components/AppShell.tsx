@@ -1,12 +1,14 @@
 "use client";
+import { canOpen } from "@/lib/portals";
 import clsx from "clsx";
-import { Bell, LogOut, Menu, Search, X } from "lucide-react";
+import { Bell, LogOut, Menu, RefreshCw, Search, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
-import { useAuth } from "@/lib/auth";
-import { Loading } from "./ui";
+import { useAutoRefresh } from "@/lib/hooks";
+import { homeFor, useAuth } from "@/lib/auth";
+import { Button, Loading } from "./ui";
 import { Logo } from "./Logo";
 import ThemeSwitcher from "./ThemeSwitcher";
 
@@ -36,6 +38,23 @@ function GlobalSearch() {
         </div>
       )}
     </div>
+  );
+}
+
+/** Runs the portal's 15-second auto-refresh and shows when the page was last updated; click to pause/resume. */
+function LiveIndicator() {
+  const { enabled, toggle, last } = useAutoRefresh(15000);
+  const [, tick] = useState(0);
+  useEffect(() => { const t = setInterval(() => tick((n) => n + 1), 1000); return () => clearInterval(t); }, []);
+  const secs = Math.max(0, Math.round((Date.now() - last) / 1000));
+  return (
+    <button type="button" onClick={toggle} data-testid="auto-refresh"
+      title={enabled ? "This page updates itself every 15 seconds. Click to pause." : "Auto-refresh is paused. Click to resume."}
+      className={clsx("mr-1 hidden items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium md:flex",
+        enabled ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300" : "bg-slate-100 text-slate-500 dark:bg-white/5")}>
+      <RefreshCw className={clsx("h-3 w-3", enabled && secs < 2 && "animate-spin")} />
+      {enabled ? `Live · ${secs < 5 ? "just now" : `${secs}s ago`}` : "Auto-refresh off"}
+    </button>
   );
 }
 
@@ -88,12 +107,17 @@ export default function AppShell({ nav, children, portal, allow }: { nav: NavGro
   useEffect(() => { setOpen(false); }, [path]);
 
   if (loading || !user) return <Loading label="Checking your session…" />;
-  if (allow && !allow(can, user.role)) {
+  if ((allow && !allow(can, user.role)) || !canOpen(path, user)) {
+    // This tab's account doesn't belong in this portal. Never show another portal's pages or slip into a
+    // different portal: offer this account's own portal, or signing in here with the right account.
     return (
-      <div className="mx-auto max-w-md py-24 text-center">
-        <h1 className="text-2xl font-bold">Access restricted</h1>
-        <p className="mt-2 text-slate-500">Your role ({user.role_label}) doesn't have access to the {portal}.</p>
-        <Link href="/" className="link mt-4 inline-block">Go to homepage</Link>
+      <div className="mx-auto max-w-md px-4 py-24 text-center">
+        <h1 className="text-2xl font-bold">This is the {portal}</h1>
+        <p className="mt-2 text-slate-500">You're signed in here as <b>{user.full_name || user.email}</b> ({user.role_label}), which doesn't have access to it.</p>
+        <div className="mt-6 flex flex-wrap justify-center gap-2">
+          <Button onClick={async () => { await logout(); router.replace(`/login?next=${encodeURIComponent(path)}`); }}>Sign in with a different account</Button>
+          <Button variant="outline" href={homeFor(user)}>Go to my portal</Button>
+        </div>
       </div>
     );
   }
@@ -136,6 +160,7 @@ export default function AppShell({ nav, children, portal, allow }: { nav: NavGro
         {user.permissions.length > 0 ? <GlobalSearch /> : <div className="flex-1" />}
         <div className="ml-auto flex items-center gap-1">
           {user.is_demo && <span className="mr-2 hidden rounded-full bg-violet-100 px-2.5 py-1 text-xs font-medium text-violet-700 sm:inline dark:bg-violet-500/15 dark:text-violet-300">Demo account</span>}
+          <LiveIndicator />
           <ThemeSwitcher />
           <NotificationBell />
           <Link href="/account" className="ml-1 hidden items-center gap-2 rounded-xl px-2 py-1.5 hover:bg-slate-100 sm:flex dark:hover:bg-white/5">

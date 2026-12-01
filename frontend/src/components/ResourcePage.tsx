@@ -8,6 +8,7 @@ import { Download, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { ApiError, api, del, download, patch, post } from "@/lib/api";
 import { dt, title as titleCase } from "@/lib/format";
+import { REFRESH_EVENT } from "@/lib/hooks";
 import { Alert, Badge, Button, Card, Column, DemoBadge, ErrorState, Field, Input, Loading, Modal, PageHeader, Pagination, Select, Table, Textarea, useToast } from "./ui";
 
 export type FieldDef = {
@@ -130,6 +131,15 @@ export default function ResourcePage<T extends { id?: any; is_demo?: boolean }>(
     setLoading(false);
   };
   useEffect(() => { load(); /* eslint-disable-next-line */ }, [url]);
+  // Portal auto-refresh: update the rows quietly; keep what's shown if a refresh fails; pause while editing.
+  useEffect(() => {
+    const on = async () => {
+      if (editing || prompting) return;
+      try { setData(await api(url)); setError(null); } catch { /* keep current rows */ }
+    };
+    window.addEventListener(REFRESH_EVENT, on);
+    return () => window.removeEventListener(REFRESH_EVENT, on);
+  }, [url, editing, prompting]);
 
   const rows: T[] = data?.results ?? (Array.isArray(data) ? data : []);
   const lookup = p.lookup || "id";

@@ -1,4 +1,5 @@
 "use client";
+import { canOpen } from "@/lib/portals";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
@@ -29,7 +30,8 @@ function LoginForm() {
     try {
       const u = await login(email, password, needMfa ? mfa : undefined);
       const next = sp.get("next");
-      router.push(next && next.startsWith("/") ? next : homeFor(u));
+      // Only go back to the page that asked for sign-in if this account may open it; otherwise its own portal.
+      router.push(next && next.startsWith("/") && canOpen(next, u) ? next : homeFor(u));
     } catch (e: any) {
       if (e instanceof ApiError && e.data?.error === "mfa_required") { setNeedMfa(true); setErr(""); }
       else setErr(e.message);

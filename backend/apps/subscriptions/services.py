@@ -282,6 +282,49 @@ def check_fair_usage(sub):
 # Account-number (Paybill) payments and paid upgrades
 # --------------------------------------------------------------------------------------------------------------
 _HOME_ORDER = ["active", "grace", "suspended", "expired", "pending", "pending_installation"]
+UNPAID_ORDER_HOURS = 24
+
+
+def needs_installation(customer, product):
+    """A first home-internet package for a customer who has never been installed needs a technician visit."""
+    return (product.category == "internet" and customer.customer_type != "hotspot"
+            and not customer.installation_requests.filter(status="completed").exists()
+            and not customer.subscriptions.filter(starts_at__isnull=False).exists())
+
+
+def confirm_paid_order(sub, payment):
+    """Payment for an order was verified: now (and only now) it becomes the customer's service."""
+    from apps.notifications.services import notify
+
+    if needs_installation(sub.customer, sub.package):
+        sub.status = "pending_installation"
+        sub.save(update_fields=["status", "updated_at"])
+        log(sub, "paid_order_awaiting_installation", payment=payment.pk)
+        notify(sub.customer.user, "generic", {"title": "Payment received — let's get you installed",
+                                              "body": f"Thank you! {sub.package.name} is paid. Book or track your "
+                                                      "installation in the portal; your service time starts when it's installed."})
+        return sub
+    sub.status = "pending"
+    sub.save(update_fields=["status", "updated_at"])
+    return activate_or_extend(sub, payment=payment, extra_days=payment.extra_days)
+
+
+def cancel_unpaid_orders(hours=UNPAID_ORDER_HOURS):
+    """Orders with no successful payment after `hours` lapse (nothing was charged)."""
+    from django.db.models import Exists, OuterRef
+
+    from apps.payments.models import Payment
+
+    open_pay = Payment.objects.filter(subscription=OuterRef("pk"), status__in=["processing", "pending", "completed", "review"])
+    stale = Subscription.objects.filter(status="awaiting_payment", created_at__lt=timezone.now() - timedelta(hours=hours)) \
+        .annotate(has_pay=Exists(open_pay)).filter(has_pay=False)
+    n = 0
+    for sub in stale:
+        sub.status = "cancelled"
+        sub.save(update_fields=["status", "updated_at"])
+        log(sub, "unpaid_order_lapsed")
+        n += 1
+    return n
 
 
 def home_subscription(customer):

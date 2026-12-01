@@ -13,3 +13,11 @@ def send_renewal_reminders():
     from .services import send_renewal_reminders as run
 
     return run()
+
+
+@shared_task
+def cancel_unpaid_orders():
+    """Packages chosen but never paid lapse after 24 hours (nothing was charged)."""
+    from .services import cancel_unpaid_orders as run
+
+    return run()

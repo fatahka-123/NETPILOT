@@ -26,8 +26,44 @@ export class ApiError extends Error {
   }
 }
 
-const KEY = "netpilot.tokens";
+/* Sign-in storage, one session per browser tab.
+ *
+ * Every signed-in account keeps its tokens in localStorage under SESSIONS, keyed by user id (read from the token).
+ * Each tab remembers which account *it* uses (sessionStorage), so signing in as someone else in another tab never
+ * switches this tab to a different person or portal. A new tab starts with the most recently used account. */
+const SESSIONS = "netpilot.sessions";
+const LAST = "netpilot.lastUser";
+const ACTIVE = "netpilot.activeUser";
 type Tokens = { access: string; refresh: string };
+type Store = Record<string, Tokens>;
+
+export function tokenUserId(t: Tokens | null | undefined): string | null {
+  try {
+    const part = t?.access?.split(".")[1];
+    if (!part) return null;
+    const json = JSON.parse(atob(part.replace(/-/g, "+").replace(/_/g, "/")));
+    return json.user_id != null ? String(json.user_id) : null;
+  } catch { return null; }
+}
+
+function readStore(): Store {
+  try { return JSON.parse(localStorage.getItem(SESSIONS) || "{}") || {}; } catch { return {}; }
+}
+function writeStore(s: Store) {
+  try { localStorage.setItem(SESSIONS, JSON.stringify(s)); } catch { /* storage blocked */ }
+}
+function activeId(): string | null {
+  try { return sessionStorage.getItem(ACTIVE) || localStorage.getItem(LAST); } catch { return null; }
+}
+(function migrate() { // sessions saved by earlier versions under one shared key
+  if (typeof window === "undefined") return;
+  try {
+    const old = JSON.parse(localStorage.getItem("netpilot.tokens") || "null");
+    localStorage.removeItem("netpilot.tokens");
+    const id = tokenUserId(old);
+    if (old && id) { const s = readStore(); s[id] = old; writeStore(s); localStorage.setItem(LAST, id); }
+  } catch { /* ignore */ }
+})();
 
 function hadSession(): boolean {
   if (typeof window === "undefined") return false;
@@ -35,14 +71,34 @@ function hadSession(): boolean {
 }
 
 export const tokens = {
+  /** This tab's account id (null when signed out). */
+  userId(): string | null {
+    if (typeof window === "undefined") return null;
+    const id = activeId();
+    return id && readStore()[id] ? id : null;
+  },
   get(): Tokens | null {
     if (typeof window === "undefined") return null;
-    try { return JSON.parse(localStorage.getItem(KEY) || "null"); } catch { return null; }
+    const id = activeId();
+    return id ? readStore()[id] ?? null : null;
   },
+  /** Save tokens for this tab's account (sign-in, or a refresh). null signs this tab's account out. */
   set(t: Tokens | null) {
     if (typeof window === "undefined") return;
-    if (t) localStorage.setItem(KEY, JSON.stringify(t)); else localStorage.removeItem(KEY);
-    try { if (t) sessionStorage.setItem("netpilot.signedIn", "1"); else sessionStorage.removeItem("netpilot.signedIn"); } catch { /* private mode */ }
+    const store = readStore();
+    if (t) {
+      const id = tokenUserId(t) ?? activeId() ?? "unknown";
+      store[id] = t;
+      writeStore(store);
+      try { sessionStorage.setItem(ACTIVE, id); localStorage.setItem(LAST, id); sessionStorage.setItem("netpilot.signedIn", "1"); } catch { /* private mode */ }
+    } else {
+      const id = activeId();
+      if (id) { delete store[id]; writeStore(store); }
+      try {
+        sessionStorage.removeItem(ACTIVE); sessionStorage.removeItem("netpilot.signedIn");
+        if (localStorage.getItem(LAST) === id) localStorage.removeItem(LAST);
+      } catch { /* private mode */ }
+    }
   },
 };
 
@@ -50,7 +106,7 @@ let refreshing: Promise<boolean> | null = null;
 
 function sessionEnded() {
   tokens.set(null);
-  // Session ended (expired, signed out elsewhere, or the server was reset): tell the app to ask for a new sign-in.
+  // Session ended (expired, signed out, or the server was reset): tell the app to ask for a new sign-in.
   if (typeof window !== "undefined") window.dispatchEvent(new Event("netpilot:session-expired"));
 }
 
@@ -60,7 +116,14 @@ async function refresh(): Promise<boolean> {
   refreshing ??= fetch(`${API_BASE}/api/v1/accounts/refresh/`, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ refresh: t.refresh }),
   }).then(async (r) => {
-    if (!r.ok) { sessionEnded(); return false; }
+    if (!r.ok) {
+      // Another tab on the same account may have just renewed the session (refresh tokens are single-use):
+      // use its new tokens rather than signing out.
+      const now = tokens.get();
+      if (now?.refresh && now.refresh !== t.refresh) return true;
+      sessionEnded();
+      return false;
+    }
     tokens.set(await r.json());
     return true;
   }).finally(() => { refreshing = null; });

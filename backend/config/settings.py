@@ -254,6 +254,7 @@ CELERY_BEAT_SCHEDULE = {
     "poll-starlink": {"task": "apps.network.tasks.poll_starlink_terminals", "schedule": 60.0},
     "reconcile-payments": {"task": "apps.payments.tasks.reconcile_pending_payments", "schedule": 120.0},
     "retry-payment-activation": {"task": "apps.payments.tasks.retry_payment_provisioning", "schedule": 60.0},
+    "cancel-unpaid-orders": {"task": "apps.subscriptions.tasks.cancel_unpaid_orders", "schedule": 3600.0},
     "expire-hotspot-sessions": {"task": "apps.hotspot.tasks.expire_sessions", "schedule": 60.0},
     "expire-credits": {"task": "apps.payments.tasks.expire_wallet_credits", "schedule": 86400.0},
     "dispatch-notifications": {"task": "apps.notifications.tasks.dispatch_pending", "schedule": 30.0},

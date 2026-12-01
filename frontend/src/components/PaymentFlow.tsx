@@ -102,6 +102,7 @@ export default function PaymentFlow({ amount, start, onDone, label = "Pay with M
         <div className="rounded-2xl border border-electric-200 bg-electric-50 p-5 text-center dark:border-electric-500/30 dark:bg-electric-500/10">
           <Spinner className="mx-auto h-8 w-8" />
           <p className="mt-3 font-semibold">{pay.unconfirmed_request ? "Waiting for M-Pesa" : "STK push sent — check your phone"}</p>
+          {pay.reused && <Alert tone="info" className="mt-3 text-left">A payment prompt for this is already open on your phone, so we didn't send another (you won't be charged twice). Enter your PIN there. If you cancelled it, wait a minute and try again.</Alert>}
           <p className="text-sm text-slate-600 dark:text-slate-300">{pay.unconfirmed_request
             ? "Safaricom was slow to answer. If a prompt appears, enter your PIN — it will still be recorded. Please don't start another payment for a few minutes."
             : `Enter your M-Pesa PIN on the prompt sent to ${phone}. Only enter your PIN on the Safaricom prompt — NetPilot will never ask for it. We'll confirm automatically.`}</p>

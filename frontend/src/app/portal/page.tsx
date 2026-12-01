@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useState } from "react";
 import { AreaSeries, Gauge } from "@/components/Charts";
 import PaymentFlow from "@/components/PaymentFlow";
+import UnpaidOrders from "@/components/UnpaidOrders";
+import { serviceSubscription } from "@/lib/subscriptions";
 import { Alert, Badge, Button, Card, DemoBadge, Empty, Loading, Modal, PageHeader, Stat } from "@/components/ui";
 import { post } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -25,12 +27,13 @@ export default function PortalDashboard() {
 
   if (me.loading) return <Loading />;
   if (me.error) return <Empty title="No customer account linked">This sign-in isn't linked to an internet account. <Link className="link" href="/join">Create one</Link>.</Empty>;
-  const sub = (subs.data?.results ?? []).find((s: any) => ["active", "grace", "suspended", "expired", "pending", "pending_installation"].includes(s.status));
+  const sub = serviceSubscription(subs.data?.results);
   const overview = me.data;
 
   return (
     <div>
       <PageHeader title={`Hi ${user?.first_name || "there"} 👋`} subtitle={`Account ${overview.account_number}`} actions={<DemoBadge show={overview.is_demo} />} />
+      <UnpaidOrders subs={subs.data?.results} onChange={() => { subs.reload(); pays.reload(); }} />
       {incidents.data?.active?.length > 0 && <Alert tone="warning" className="mb-6">Service notice: {incidents.data.active[0].title}. <Link href="/status" className="underline">Details</Link></Alert>}
 
       <div className="grid gap-6 lg:grid-cols-3">

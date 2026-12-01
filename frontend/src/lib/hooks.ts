@@ -1,20 +1,62 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api } from "./api";
+import { api, tokens } from "./api";
+
+/** Fired by the portal shell every 15 seconds (when auto-refresh is on and the tab is visible). */
+export const REFRESH_EVENT = "netpilot:refresh";
 
 export function useApi<T = any>(path: string | null, deps: any[] = []) {
   const [data, setData] = useState<T | undefined>();
   const [error, setError] = useState<Error | null>(null);
   const [loading, setLoading] = useState(!!path);
+  const hasData = useRef(false);
   const load = useCallback(async () => {
     if (!path) return;
     setLoading(true);
-    try { setData(await api<T>(path)); setError(null); } catch (e: any) { setError(e); }
+    try { setData(await api<T>(path)); hasData.current = true; setError(null); } catch (e: any) { setError(e); }
     setLoading(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [path, ...deps]);
+  // Background refresh: no spinner, and a failed refresh keeps the data already on screen.
+  const silent = useCallback(async () => {
+    if (!path) return;
+    try { setData(await api<T>(path)); hasData.current = true; setError(null); } catch (e: any) { if (!hasData.current) setError(e); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [path, ...deps]);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    const on = () => { silent(); };
+    window.addEventListener(REFRESH_EVENT, on);
+    return () => window.removeEventListener(REFRESH_EVENT, on);
+  }, [silent]);
   return { data, error, loading, reload: load, setData };
+}
+
+/** Portal-wide auto-refresh: every `ms` while the tab is visible, skipped while the user is typing in a form,
+ *  and right away when the tab comes back into view. Users can switch it off (remembered per browser). */
+export function useAutoRefresh(ms = 15000) {
+  const [enabled, setEnabled] = useState(true);
+  const [last, setLast] = useState(() => Date.now());
+  useEffect(() => {
+    try { setEnabled(localStorage.getItem("netpilot.autoRefresh") !== "off"); } catch { /* storage blocked */ }
+  }, []);
+  const toggle = () => setEnabled((v) => {
+    try { localStorage.setItem("netpilot.autoRefresh", v ? "off" : "on"); } catch { /* storage blocked */ }
+    return !v;
+  });
+  useEffect(() => {
+    if (!enabled) return;
+    const editing = () => {
+      const el = document.activeElement as HTMLElement | null;
+      return !!el && (["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName) || el.isContentEditable);
+    };
+    const fire = () => { window.dispatchEvent(new Event(REFRESH_EVENT)); setLast(Date.now()); };
+    const timer = setInterval(() => { if (document.visibilityState === "visible" && !editing()) fire(); }, ms);
+    const back = () => { if (document.visibilityState === "visible") fire(); };
+    document.addEventListener("visibilitychange", back);
+    return () => { clearInterval(timer); document.removeEventListener("visibilitychange", back); };
+  }, [enabled, ms]);
+  return { enabled, toggle, last };
 }
 
 export function usePoll(fn: () => Promise<boolean | void>, ms: number, active: boolean) {
@@ -35,9 +77,8 @@ export function usePoll(fn: () => Promise<boolean | void>, ms: number, active: b
 
 export function useLiveSocket(path: string, onMessage: (data: any) => void) {
   useEffect(() => {
-    const raw = typeof window !== "undefined" ? localStorage.getItem("netpilot.tokens") : null;
-    if (!raw) return;
-    const { access } = JSON.parse(raw);
+    const access = tokens.get()?.access;  // this tab's own account
+    if (!access) return;
     const proto = location.protocol === "https:" ? "wss" : "ws";
     // Dev: Next on :3000, Django/Channels on :8000. Production: the reverse proxy routes /ws/ on the same origin.
     const base = process.env.NEXT_PUBLIC_WS_URL || (location.port === "3000" ? `${proto}://${location.hostname}:8000` : `${proto}://${location.host}`);

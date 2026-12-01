@@ -11,6 +11,7 @@ class PaymentSerializer(serializers.ModelSerializer):
     purpose_label = serializers.CharField(source="get_purpose_display", read_only=True)
     receipt_number = serializers.SerializerMethodField()
     receipt_id = serializers.SerializerMethodField()
+    reused = serializers.SerializerMethodField(help_text="True when an open prompt for the same thing was returned instead of a new one")
 
     class Meta:
         model = Payment
@@ -20,6 +21,9 @@ class PaymentSerializer(serializers.ModelSerializer):
     def get_receipt_number(self, obj):
         r = getattr(obj, "receipt", None)
         return r.number if r else None
+
+    def get_reused(self, obj):
+        return bool(getattr(obj, "reused", False))
 
     def get_receipt_id(self, obj):
         r = getattr(obj, "receipt", None)
