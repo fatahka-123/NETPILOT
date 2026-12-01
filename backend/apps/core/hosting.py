@@ -21,17 +21,22 @@ def persist_env(values: dict) -> dict:
     """Write {NAME: value} to the host environment. Empty values are skipped. Returns {"ok", "saved", "failed"}."""
     if not persistence_available():
         return {"ok": False, "available": False, "saved": [], "failed": []}
-    key, service = os.environ["RENDER_API_KEY"], os.environ["RENDER_SERVICE_ID"]
+    key, service = os.environ["RENDER_API_KEY"].strip(), os.environ["RENDER_SERVICE_ID"].strip()
     saved, failed = [], []
     for name, value in values.items():
         if value in (None, ""):
             continue
         try:
             r = requests.put(f"{API}/services/{service}/env-vars/{name}", json={"value": str(value)}, timeout=10,
-                             headers={"Authorization": f"Bearer {key}", "Accept": "application/json"})
+                             headers={"Authorization": f"Bearer {key}", "Accept": "application/json",
+                                      "User-Agent": "NetPilot/1.0"})
             (saved if r.status_code < 300 else failed).append(name)
             if r.status_code >= 300:
-                log.warning("Render env update %s failed: %s", name, r.status_code)
+                log.warning("Render env update %s failed: %s %s (service %s, key ...%s)", name, r.status_code,
+                            r.text[:300].replace("\n", " "), service, key[-4:])
+                if r.status_code in (401, 403):  # the key itself is refused: the rest would fail the same way
+                    failed += [n for n, v in values.items() if v not in (None, "") and n not in saved + failed]
+                    break
         except requests.RequestException as exc:
             failed.append(name)
             log.warning("Render env update %s failed: %s", name, exc)
