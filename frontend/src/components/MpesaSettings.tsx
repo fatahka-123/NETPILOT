@@ -57,7 +57,9 @@ export default function MpesaSettings() {
   const save = async (e?: React.FormEvent) => {
     e?.preventDefault(); setBusy("save"); setErrors({});
     try {
-      const r = await api<any>("/payments/mpesa-settings/", { method: "PUT", json: form });
+      // Send the environment only if it was changed here, so the server setting stays in charge otherwise.
+      const { mode, ...rest } = form;
+      const r = await api<any>("/payments/mpesa-settings/", { method: "PUT", json: mode !== data.mode ? form : rest });
       touched.current = false;  // saved: show the stored values again (secret boxes go back to "saved")
       toast(r.persisted?.available && !r.persisted.ok ? "Saved and in use now, but copying to the server settings failed — they may not survive a restart."
         : `Saved. Every account now uses ${r.mode === "disabled" ? "no M-Pesa" : r.mode}.`);
@@ -102,7 +104,7 @@ export default function MpesaSettings() {
 
       <Card title="Which M-Pesa to use" subtitle="Changing this switches every customer's payments at once. Sandbox and live keep separate keys, so they can never be mixed.">
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Active environment" error={errors.mode}>
+          <Field label="Active environment" error={errors.mode} hint={data.mode_source === "server settings" ? "Set by the server settings (Render → Environment → MPESA_ENVIRONMENT). Choosing here overrides it." : data.mode_source === "settings page" ? "Chosen on this page." : undefined}>
             <Select disabled={!editable} value={form.mode} onChange={(e) => set("mode", e.target.value)} options={data.modes} />
           </Field>
           <Field label="Name customers see" hint="Shown with the Paybill number, e.g. NETPILOT LTD" error={errors.account_name}>

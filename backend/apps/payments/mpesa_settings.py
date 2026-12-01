@@ -18,8 +18,12 @@ from apps.core.exceptions import IntegrationError
 from apps.core.hosting import persist_env, persistence_available
 from apps.core.models import IntegrationConfig
 
+import logging
+
 from .mpesa_config import (ENV_FIELDS, ENVIRONMENTS, MODES, SANDBOX, SECRET_FIELDS, TYPES, _parts, active_environment,
-                           get_config, missing_for, resolve)
+                           environment_source, get_config, missing_for, resolve)
+
+logger = logging.getLogger("netpilot.mpesa")
 
 LABELS = {"shortcode": "Paybill/Till number", "consumer_key": "consumer key", "consumer_secret": "consumer secret",
           "passkey": "passkey"}
@@ -80,7 +84,7 @@ def describe(cfg):
             "from_server": [f for f in ENV_FIELDS if per_env.get(f.upper()) and not envs[e].get(f)],
         }
     return {
-        "mode": active, "modes": [{"value": "disabled", "label": "Off (no M-Pesa payments)"},
+        "mode": active, "mode_source": environment_source(cfg), "modes": [{"value": "disabled", "label": "Off (no M-Pesa payments)"},
                                   {"value": "demo", "label": "Demo (simulated)"},
                                   {"value": "sandbox", "label": "Sandbox (Safaricom test system)"},
                                   {"value": "live", "label": "Live (real money)"}],
@@ -223,8 +227,10 @@ class MpesaSettingsView(views.APIView):
                 errors["callback_base_url"] = ["Safaricom only sends confirmations to an https address, e.g. https://netpilot.co.ke"]
         if errors:
             raise ValidationError(errors)
-        if mode != cfg.mode:
-            changed.append(f"mode:{cfg.mode}->{mode}")
+        if mode != active_environment(cfg):
+            changed.append(f"mode:{active_environment(cfg)}->{mode}")
+        if "mode" in d:  # the admin picked it here: from now on this page decides, not the server setting
+            cfg.config = {**(cfg.config or {}), "mode_chosen": True}
         cfg.mode = mode
         if any(c.split(".")[-1] in ("consumer_key", "consumer_secret", "shortcode") or c.startswith("mode") for c in changed):
             cfg.status, cfg.last_error = ("ok" if mode in ("demo", "disabled") else "unconfigured"), ""
@@ -283,6 +289,7 @@ class MpesaSettingsTestView(views.APIView):
                     "Now paste the consumer key and secret from your Daraja sandbox app and save."))
             if action == "disable":
                 cfg.mode = "disabled"
+                cfg.config = {**(cfg.config or {}), "mode_chosen": True}
                 cfg.save()
                 _persist(cfg)
                 return self._ok(cfg, action, "M-Pesa payments are switched off. Customers see a clear message.")
@@ -299,11 +306,13 @@ class MpesaSettingsTestView(views.APIView):
                                              "Register Paybill confirmations so Paybill payments use it too.")
             raise ValidationError({"action": ["Unknown action."]})
         except IntegrationError as e:
+            logger.warning("M-Pesa %s (%s) failed: %s", action, env, e)  # message only; keys are never logged
             cfg.status, cfg.last_error, cfg.last_error_at = "error", str(e)[:500], timezone.now()
             cfg.save(update_fields=["status", "last_error", "last_error_at", "updated_at"])
             return response.Response({"ok": False, "message": str(e), "settings": describe(cfg)}, status=400)
 
     def _ok(self, cfg, action, message, **extra):
+        logger.info("M-Pesa %s ok: %s", action, message)
         cfg.status, cfg.last_error, cfg.last_success_at = "ok", "", timezone.now()
         cfg.save()
         audit(f"payments.mpesa_{action.replace('-', '_')}", category="finance", target=cfg)

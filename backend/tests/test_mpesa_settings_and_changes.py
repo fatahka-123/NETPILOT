@@ -243,3 +243,26 @@ def test_callback_urls_avoid_words_safaricom_rejects():
         url = client.callback_url(kind).lower()
         for banned in ("mpesa", "m-pesa", "safaricom", "exec", "cmd", "sql", "query"):
             assert banned not in url, (kind, banned)
+
+
+def test_failed_test_never_switches_away_from_the_server_environment(seeded, settings, monkeypatch):
+    """A failed 'Test connection' used to make the database row win, quietly switching payments to demo."""
+    import requests
+
+    settings.MPESA = {**settings.MPESA, "MODE": "sandbox"}
+    settings.MPESA_ENVIRONMENTS = {**settings.MPESA_ENVIRONMENTS,
+                                   "sandbox": {**settings.MPESA_ENVIRONMENTS["sandbox"], "CONSUMER_KEY": "k", "CONSUMER_SECRET": "s"}}
+    settings.PUBLIC_SITE_URL = "https://np-test.example.com"
+    monkeypatch.setattr(requests, "get", lambda *a, **k: _Resp({"errorMessage": "Invalid credentials"}, 400))
+    fin = login("finance@demo.netpilot.co.ke")
+    assert fin.post("/api/v1/payments/mpesa-settings/test/", {"environment": "sandbox"}, format="json").status_code == 400
+    from apps.core.integrations import integration_mode
+
+    assert integration_mode("mpesa") == "sandbox"
+    body = fin.get("/api/v1/payments/mpesa-settings/").json()
+    assert body["mode"] == "sandbox" and body["mode_source"] == "server settings"
+    # Saving other fields keeps the server setting in charge; choosing an environment on the page overrides it.
+    fin.put("/api/v1/payments/mpesa-settings/", {"account_name": "NETPILOT"}, format="json")
+    assert integration_mode("mpesa") == "sandbox"
+    fin.put("/api/v1/payments/mpesa-settings/", {"mode": "demo"}, format="json")
+    assert integration_mode("mpesa") == "demo"

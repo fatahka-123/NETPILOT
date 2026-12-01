@@ -108,6 +108,7 @@ def initiate_payment(*, customer=None, purpose, amount=None, product=None, subsc
             return pay
         pay.status, pay.result_description = "failed", str(exc)[:255]
         pay.save()
+        logger.warning("STK push %s (%s) refused: %s", pay.reference, pay.environment or client.mode, exc)
         audit("payment.stk_failed", category="payment", target=pay, metadata={"error": str(exc)})
         return pay
     pay.merchant_request_id = resp.get("MerchantRequestID", "")
@@ -116,6 +117,8 @@ def initiate_payment(*, customer=None, purpose, amount=None, product=None, subsc
     pay.is_demo = bool(resp.get("simulated"))
     if pay.is_demo:
         pay.environment = "demo"
+    logger.info("STK push %s sent (%s): checkout %s, %s", pay.reference, pay.environment,
+                resp.get("CheckoutRequestID"), resp.get("ResponseDescription") or resp.get("CustomerMessage") or "")
     pay.result_description = resp.get("CustomerMessage") or resp.get("ResponseDescription", "")
     pay.save()
     audit("payment.initiated", category="payment", target=pay, metadata={"amount": str(amount), "purpose": purpose,

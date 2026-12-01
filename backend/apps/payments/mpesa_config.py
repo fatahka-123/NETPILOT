@@ -52,12 +52,25 @@ def is_untouched(cfg):
 
 
 def active_environment(cfg=None, tenant=None):
-    """disabled / demo / sandbox / live. A never-configured placeholder row defers to the server environment."""
+    """disabled / demo / sandbox / live.
+
+    An environment an admin explicitly chose on the M-Pesa settings page wins. Otherwise the server setting
+    (MPESA_ENVIRONMENT) applies, so a status written by a failed test or a health check can never quietly
+    switch payments to a different environment."""
     cfg = cfg if cfg is not None else get_config(tenant)
-    env_mode = settings.MPESA.get("MODE") or "demo"
-    if cfg is None or (is_untouched(cfg) and env_mode):
-        return env_mode if env_mode in MODES else "demo"
-    return cfg.mode if cfg.mode in MODES else "demo"
+    env_mode = settings.MPESA.get("MODE") or ""
+    if cfg is not None and (cfg.config or {}).get("mode_chosen") and cfg.mode in MODES:
+        return cfg.mode
+    if env_mode in MODES:
+        return env_mode
+    return cfg.mode if cfg is not None and cfg.mode in MODES else "demo"
+
+
+def environment_source(cfg=None, tenant=None):
+    cfg = cfg if cfg is not None else get_config(tenant)
+    if cfg is not None and (cfg.config or {}).get("mode_chosen"):
+        return "settings page"
+    return "server settings" if settings.MPESA.get("MODE") in MODES else "default"
 
 
 def resolve(environment, cfg=None, tenant=None):
