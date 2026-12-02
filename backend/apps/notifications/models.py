@@ -92,3 +92,53 @@ class Broadcast(TimeStampedModel):
     ai_generated = models.BooleanField(default=False)
     recipients = models.PositiveIntegerField(default=0)
     sent_at = models.DateTimeField(null=True, blank=True)
+
+
+class WhatsAppConversation(TimeStampedModel):
+    """One WhatsApp number talking to NetPilot: the self-service bot, or a staff member after a handover."""
+
+    STATE_CHOICES = [("menu", "Menu"), ("renew_confirm", "Confirming renewal"), ("fault_category", "Choosing fault type"),
+                     ("fault_details", "Describing fault"), ("handover", "With a staff member"), ("closed", "Closed")]
+    phone = models.CharField(max_length=20, unique=True)
+    profile_name = models.CharField(max_length=120, blank=True)
+    customer = models.ForeignKey("customers.Customer", on_delete=models.SET_NULL, null=True, blank=True,
+                                 related_name="whatsapp_conversations")
+    state = models.CharField(max_length=20, choices=STATE_CHOICES, default="menu", db_index=True)
+    context = models.JSONField(default=dict, blank=True)
+    assigned_to = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                    related_name="whatsapp_conversations")
+    ticket = models.ForeignKey("support.Ticket", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    last_inbound_at = models.DateTimeField(null=True, blank=True)
+    last_message_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    unread = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ["-last_message_at"]
+
+    def __str__(self):
+        return f"WhatsApp {self.phone}"
+
+
+class WhatsAppMessage(models.Model):
+    DIRECTION_CHOICES = [("in", "From customer"), ("out", "To customer")]
+    conversation = models.ForeignKey(WhatsAppConversation, on_delete=models.CASCADE, related_name="messages")
+    direction = models.CharField(max_length=3, choices=DIRECTION_CHOICES)
+    body = models.TextField()
+    wa_id = models.CharField(max_length=120, blank=True, db_index=True)
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True)
+    is_bot = models.BooleanField(default=False)
+    status = models.CharField(max_length=15, default="sent")
+    error = models.CharField(max_length=255, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at"]
+
+
+class WhatsAppLinkCode(models.Model):
+    """A short code a signed-in customer sends from WhatsApp to link a number that isn't their registered one."""
+
+    customer = models.ForeignKey("customers.Customer", on_delete=models.CASCADE, related_name="+")
+    code = models.CharField(max_length=10, unique=True)
+    expires_at = models.DateTimeField()
+    created_at = models.DateTimeField(auto_now_add=True)

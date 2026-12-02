@@ -3,6 +3,7 @@ import { MessageSquare, Paperclip, Star, Wrench } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import AssistantChat from "@/components/AssistantChat";
+import WhatsAppLink from "@/components/WhatsAppLink";
 import { Alert, Badge, Button, Card, Field, Input, Loading, Modal, PageHeader, Select, Table, Textarea, useToast } from "@/components/ui";
 import { get, post, upload } from "@/lib/api";
 import { dt } from "@/lib/format";
@@ -96,6 +97,7 @@ function SupportInner() {
             { key: "updated_at", label: "Updated", render: (t: any) => dt(t.updated_at) }]} />
         </Card>
         <div className="space-y-6">
+          <WhatsAppLink compact />
           <Card title="NetPilot assistant"><AssistantChat assistant="customer" compact /></Card>
           <Card title="Live agent"><LiveChat /></Card>
         </div>

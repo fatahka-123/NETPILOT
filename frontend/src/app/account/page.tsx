@@ -1,4 +1,6 @@
 "use client";
+import WhatsAppLink from "@/components/WhatsAppLink";
+import { CUSTOMER_ROLES } from "@/lib/portals";
 import { QRCodeSVG } from "qrcode.react";
 import { useState } from "react";
 import { AppearancePicker } from "@/components/ThemeSwitcher";
@@ -89,7 +91,7 @@ export default function AccountPage() {
   return (
     <AppShell portal="My account" nav={[{ items: [{ href: user ? homeFor(user) : "/", label: "Back to my portal", icon: ArrowLeft }] }]}>
       <PageHeader title="My account" subtitle={user?.email} />
-      <Tabs tabs={[{ value: "profile", label: "Profile" }, { value: "security", label: "Security" }, { value: "appearance", label: "Appearance" }, { value: "notifications", label: "Notifications" }, { value: "privacy", label: "Privacy" }]} value={tab} onChange={setTab} />
+      <Tabs tabs={[{ value: "profile", label: "Profile" }, { value: "security", label: "Security" }, { value: "appearance", label: "Appearance" }, { value: "notifications", label: "Notifications" }, ...(user && CUSTOMER_ROLES.includes(user.role) ? [{ value: "whatsapp", label: "WhatsApp" }] : []), { value: "privacy", label: "Privacy" }]} value={tab} onChange={setTab} />
       {tab === "profile" && user && (
         <Card title="Profile">
           {!user.phone && <Alert tone="warning" className="mb-4">Add a phone number to receive SMS alerts and pay with M-Pesa.</Alert>}
@@ -100,6 +102,7 @@ export default function AccountPage() {
       {tab === "security" && <Security />}
       {tab === "appearance" && <Card title="Appearance" subtitle="Choose light, dark or follow your device, and a colour theme. Saved on this device." className="max-w-xl"><AppearancePicker /></Card>}
       {tab === "notifications" && <Preferences />}
+      {tab === "whatsapp" && <div className="max-w-2xl"><WhatsAppLink /></div>}
       {tab === "privacy" && <Privacy />}
     </AppShell>
   );

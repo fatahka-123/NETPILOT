@@ -302,7 +302,22 @@ def _alert_review(pay, reason):
                                                channels=("in_app", "email")))
 
 
+def _whatsapp_update(pay):
+    pid = pay.pk
+
+    def run():
+        try:
+            from apps.notifications.whatsapp_bot import payment_update
+
+            payment_update(Payment.objects.select_related("subscription__package").get(pk=pid))
+        except Exception:  # noqa: BLE001 — a chat message must never affect the payment
+            logger.exception("WhatsApp payment update failed for %s", pid)
+
+    transaction.on_commit(run)
+
+
 def _notify_failure(pay):
+    _whatsapp_update(pay)
     if pay.customer:
         from apps.notifications.services import notify
 
@@ -392,6 +407,7 @@ def fulfil_payment(payment_id):
         notify(pay.customer.user, "payment_confirmation", {"amount": pay.amount, "receipt": pay.mpesa_receipt or pay.reference,
                                                            "purpose": pay.get_purpose_display()})
         broadcast(f"user-{pay.customer.user_id}", {"type": "payment", "id": pay.id, "status": "completed"})
+    _whatsapp_update(pay)
     if pay.customer and pay.customer.partner_id:
         from apps.partners.services import record_commission
 

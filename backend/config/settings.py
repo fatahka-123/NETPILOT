@@ -322,6 +322,9 @@ WHATSAPP = {
     "MODE": env("WHATSAPP_MODE", "demo"),
     "PHONE_NUMBER_ID": env("WHATSAPP_PHONE_NUMBER_ID", ""),
     "ACCESS_TOKEN": env("WHATSAPP_ACCESS_TOKEN", ""),
+    "APP_SECRET": env("WHATSAPP_APP_SECRET", ""),
+    "VERIFY_TOKEN": env("WHATSAPP_VERIFY_TOKEN", ""),
+    "BUSINESS_NUMBER": env("WHATSAPP_BUSINESS_NUMBER", ""),
 }
 AI = {
     "MODE": env("AI_MODE", "demo"),

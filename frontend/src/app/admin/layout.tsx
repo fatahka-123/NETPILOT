@@ -1,5 +1,5 @@
 "use client";
-import { Award, BarChart3, Boxes, Briefcase, Building2, ClipboardList, Cpu, FileText, Handshake, LayoutDashboard, Map, Package, Settings, ShieldCheck, Users, Wallet, Wifi } from "lucide-react";
+import { Award, BarChart3, Boxes, Briefcase, Building2, ClipboardList, Cpu, FileText, Handshake, LayoutDashboard, Map, MessageCircle, Package, Settings, ShieldCheck, Users, Wallet, Wifi } from "lucide-react";
 import AppShell from "@/components/AppShell";
 import { STAFF_ROLES } from "@/lib/auth";
 
@@ -12,6 +12,7 @@ const NAV = [
     { href: "/admin/sales", label: "Sales & coverage", icon: Map, code: "coverage.view" },
     { href: "/admin/hotspots", label: "Hotspots", icon: Wifi, code: "hotspot.view" },
     { href: "/admin/business", label: "Business accounts", icon: Building2, code: "business.manage" },
+    { href: "/admin/whatsapp", label: "WhatsApp", icon: MessageCircle, code: "support.view" },
   ] },
   { title: "Finance", items: [{ href: "/admin/finance", label: "NetPilot Pay & finance", icon: Wallet, code: "payments.view" }] },
   { title: "Growth", items: [

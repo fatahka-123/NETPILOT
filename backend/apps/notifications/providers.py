@@ -45,22 +45,26 @@ def sms_balance(cfg):
     return resp.json().get("UserData", {}).get("balance")
 
 
-def send_whatsapp(to, text, template_name=""):
-    mode = integration_mode("whatsapp")
-    if mode == "demo":
+def send_whatsapp(to, text, template_name="", simulate=False):
+    from .whatsapp_config import GRAPH, resolve
+
+    conf = resolve()
+    mode = conf["mode"]
+    if mode == "demo" or simulate:
         return {"status": "simulated"}
-    conf = settings.WHATSAPP
-    if not (conf["PHONE_NUMBER_ID"] and conf["ACCESS_TOKEN"]):
+    if mode == "disabled":
+        raise IntegrationError("WhatsApp disabled", kind="whatsapp", retryable=False)
+    if not (conf["phone_number_id"] and conf["access_token"]):
         raise IntegrationError("WhatsApp Business credentials not configured", kind="whatsapp", retryable=False)
     # Business-initiated messages outside the 24h window must use an approved template.
     body = ({"type": "template", "template": {"name": template_name, "language": {"code": "en"},
                                                "components": [{"type": "body", "parameters": [{"type": "text", "text": text[:1000]}]}]}}
-            if template_name else {"type": "text", "text": {"body": text[:4096]}})
+            if template_name else {"type": "text", "text": {"body": text[:4096], "preview_url": False}})
     with logged_call("whatsapp", "send", mode=mode, request_summary={"to": to[-4:]}) as rec:
-        resp = requests.post(f"https://graph.facebook.com/v20.0/{conf['PHONE_NUMBER_ID']}/messages", timeout=20,
-                             headers={"Authorization": f"Bearer {conf['ACCESS_TOKEN']}"},
+        resp = requests.post(f"{GRAPH}/{conf['phone_number_id']}/messages", timeout=20,
+                             headers={"Authorization": f"Bearer {conf['access_token']}"},
                              json={"messaging_product": "whatsapp", "to": to.lstrip("+"), **body})
-        data = resp.json()
+        data = resp.json() if resp.content else {}
         rec["response"] = {"status": resp.status_code}
         if resp.status_code >= 400:
             raise IntegrationError(f"WhatsApp error: {data.get('error', {}).get('message')}", kind="whatsapp")
