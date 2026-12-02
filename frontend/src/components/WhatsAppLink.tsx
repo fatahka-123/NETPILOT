@@ -26,7 +26,7 @@ export default function WhatsAppLink({ compact = false }: { compact?: boolean })
   if (!data.available) {
     return compact ? null : (
       <Card title={<span className="flex items-center gap-2"><MessageCircle className="h-5 w-5 text-green-600" />WhatsApp</span>}>
-        <p className="text-sm text-slate-500">WhatsApp support is coming soon.</p>
+        <p className="text-sm text-slate-500">WhatsApp chat is being set up and will be available here soon. Until then, use Support for tickets and live chat.</p>
       </Card>);
   }
   return (

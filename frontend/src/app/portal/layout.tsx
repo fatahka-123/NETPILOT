@@ -1,5 +1,5 @@
 "use client";
-import { Activity, Camera, Cloud, CreditCard, Gift, Headphones, Home, LayoutDashboard, Lightbulb, Package, Wifi, Wrench } from "lucide-react";
+import { Activity, Camera, Cloud, CreditCard, Gift, Headphones, Home, LayoutDashboard, Lightbulb, MessageCircle, Package, Wifi, Wrench } from "lucide-react";
 import AppShell from "@/components/AppShell";
 
 const NAV = [
@@ -9,6 +9,7 @@ const NAV = [
     { href: "/portal/internet", label: "Internet & speed", icon: Activity },
     { href: "/portal/payments", label: "Payments & bills", icon: CreditCard },
     { href: "/portal/support", label: "Support", icon: Headphones },
+    { href: "/portal/whatsapp", label: "WhatsApp", icon: MessageCircle },
     { href: "/portal/installation", label: "Installation", icon: Wrench },
   ] },
   { title: "My services", items: [
