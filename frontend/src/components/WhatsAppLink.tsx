@@ -1,11 +1,19 @@
 "use client";
 import { useState } from "react";
-import { Bell, MessageCircle, Phone } from "lucide-react";
+import { Bell, CreditCard, Headphones, MessageCircle, Package, Phone, Search, Wrench } from "lucide-react";
 import { Alert, Badge, Button, Card, useToast } from "@/components/ui";
 import { del, patch, post } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { CUSTOMER_ROLES } from "@/lib/portals";
 import { useApi } from "@/lib/hooks";
+
+const QUICK = [
+  { text: "5", label: "Talk to a person", hint: "Our support team replies in the chat", icon: Headphones },
+  { text: "3", label: "Report a problem", hint: "Opens a support ticket", icon: Wrench },
+  { text: "4", label: "Track my request", hint: "Tickets, installation, technician visit", icon: Search },
+  { text: "2", label: "Renew / pay", hint: "M-Pesa prompt on your phone", icon: CreditCard },
+  { text: "1", label: "My plan & balance", hint: "Package, expiry and balance", icon: Package },
+];
 
 const pretty = (p: string) => (p?.startsWith("254") ? `0${p.slice(3, 6)} ${p.slice(6, 9)} ${p.slice(9)}` : `+${p}`);
 
@@ -63,10 +71,21 @@ function WhatsAppSettingsCard({ data, linked, code, getCode, unlink }: { data: a
       subtitle="Check your plan, renew with M-Pesa, report a problem and track your technician — just send “hi”.">
       <div className="space-y-5 text-sm">
         {data.available ? (
-          <div className="flex flex-wrap items-center gap-3">
-            <a href={data.chat_link} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 rounded-xl bg-[#25D366] px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-[#1ebe5b]"><MessageCircle className="h-4 w-4" />Chat on WhatsApp</a>
-            <span className="text-slate-500">{pretty(data.business_number)}</span>
-            {data.demo && <Badge tone="violet">demo</Badge>}
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <a href={data.chat_link} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 rounded-xl bg-[#25D366] px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-[#1ebe5b]"><MessageCircle className="h-4 w-4" />Chat on WhatsApp</a>
+              <span className="text-slate-500">{pretty(data.business_number)}</span>
+              {data.demo && <Badge tone="violet">demo</Badge>}
+            </div>
+            <div>
+              <h3 className="mb-2 font-semibold">Need help? Tap what you need — WhatsApp opens with your request ready to send</h3>
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                {QUICK.map(({ text, label, hint, icon: Icon }) => (
+                  <a key={text} href={`https://wa.me/${data.business_number}?text=${encodeURIComponent(text)}`} target="_blank" rel="noopener noreferrer"
+                    className="flex items-start gap-2 rounded-xl border border-slate-200 p-3 hover:border-green-500 hover:bg-green-50 dark:border-white/10 dark:hover:bg-green-900/20">
+                    <Icon className="mt-0.5 h-4 w-4 shrink-0 text-green-600" /><span><b className="block">{label}</b><span className="text-xs text-slate-500">{hint}</span></span></a>))}
+              </div>
+            </div>
           </div>
         ) : (
           <Alert tone="info">WhatsApp chat is being switched on. You can set up your number and alerts below now; the chat button appears here as soon as it's live.
