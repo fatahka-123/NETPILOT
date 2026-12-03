@@ -141,13 +141,15 @@ def set_access(subscription, enabled: bool, action):
     router = acct.router or _pick_router(subscription)
     job = _Job(subscription, action)
     try:
+        # Blocking access is never rolled back: if the live session can't be kicked yet, the login stays blocked and
+        # the account stays marked enabled here, so subscriptions.enforce_cutoffs retries the whole suspension.
         if router.provisioning_method == "radius":
             job.step("radius.set_enabled", lambda: (radius.set_enabled(acct.username, enabled) or
                                                     {"enabled": enabled, "simulated": integration_mode("freeradius") == "demo"}),
-                     undo=lambda: radius.set_enabled(acct.username, not enabled))
+                     undo=(lambda: radius.set_enabled(acct.username, not enabled)) if enabled else None)
         else:
             job.step("router.set_disabled", lambda: mikrotik.call(router, "set_ppp_secret_disabled", acct.username, not enabled),
-                     undo=lambda: mikrotik.call(router, "set_ppp_secret_disabled", acct.username, enabled))
+                     undo=(lambda: mikrotik.call(router, "set_ppp_secret_disabled", acct.username, enabled)) if enabled else None)
         if not enabled:
             # Disconnect the live session so the suspension takes effect immediately.
             job.step("router.kick_session", lambda: mikrotik.call(router, "kick_active_session", acct.username))

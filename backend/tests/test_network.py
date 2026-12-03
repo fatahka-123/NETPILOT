@@ -68,12 +68,14 @@ def test_failed_router_communication_rolls_back(sub):
 
 
 @pytest.mark.django_db
-def test_rollback_executes_undo_on_later_failure(sub):
+def test_suspend_keeps_login_blocked_when_kick_fails(sub):
+    """Cutting a customer off is never undone: if the live session can't be kicked, the login stays blocked and the
+    suspension is retried (subscriptions.enforce_cutoffs)."""
     Router.objects.update(provisioning_method="api")
     calls = []
 
     def flaky(router, method, *a, **kw):
-        calls.append(method)
+        calls.append((method, a))
         if method == "kick_active_session":
             raise IntegrationError("lost connection", kind="mikrotik")
         return {"ok": True}
@@ -82,8 +84,33 @@ def test_rollback_executes_undo_on_later_failure(sub):
     with mock.patch("apps.network.mikrotik.call", side_effect=flaky):
         with pytest.raises(IntegrationError):
             provisioning.suspend(sub)
-    assert "set_ppp_secret_disabled" in calls and calls.count("set_ppp_secret_disabled") == 2  # applied then undone
-    assert ProvisioningJob.objects.filter(subscription=sub, action="suspend").latest("created_at").status == "rolled_back"
+    disables = [a for m, a in calls if m == "set_ppp_secret_disabled"]
+    assert len(disables) == 1 and disables[0][1] is True  # blocked once, not re-enabled
+    assert ProvisioningJob.objects.filter(subscription=sub, action="suspend").latest("created_at").status == "failed"
+    sub.pppoe.refresh_from_db()
+    assert sub.pppoe.is_enabled  # still marked connected so the cut-off is retried
+
+
+@pytest.mark.django_db
+def test_rollback_executes_undo_on_later_failure(sub):
+    """Other jobs still roll back: a provisioning that fails part-way removes what it created."""
+    Router.objects.update(provisioning_method="api")
+    if hasattr(sub, "pppoe"):
+        sub.pppoe.delete()
+        sub.refresh_from_db()
+    calls = []
+
+    def flaky(router, method, *a, **kw):
+        calls.append(method)
+        if method not in ("upsert_ppp_secret", "remove_ppp_secret", "ensure_ppp_profile"):
+            raise IntegrationError("lost connection", kind="mikrotik")
+        return {"ok": True}
+
+    with mock.patch("apps.network.mikrotik.call", side_effect=flaky):
+        with pytest.raises(IntegrationError):
+            provisioning.provision(sub)
+    assert "remove_ppp_secret" in calls  # created, then undone
+    assert ProvisioningJob.objects.filter(subscription=sub, action="provision").latest("created_at").status == "rolled_back"
 
 
 @pytest.mark.django_db

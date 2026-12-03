@@ -21,3 +21,10 @@ def cancel_unpaid_orders():
     from .services import cancel_unpaid_orders as run
 
     return run()
+
+
+@shared_task
+def enforce_cutoffs():
+    from .services import enforce_cutoffs as run
+
+    return run()

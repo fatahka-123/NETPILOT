@@ -156,6 +156,23 @@ def process_expirations():
     return processed
 
 
+NO_ACCESS = ("expired", "suspended", "cancelled")
+
+
+def enforce_cutoffs(limit=200):
+    """Every couple of minutes: make sure customers whose plan has ended are really off the network.
+
+    Picks up any expired/suspended/cancelled subscription whose connection is still enabled — because the router
+    or RADIUS couldn't be reached when it ended — and blocks it again and disconnects the live session.
+    """
+    n = 0
+    for sub in (Subscription.objects.filter(status__in=NO_ACCESS, pppoe__is_enabled=True)
+                .select_related("package", "pppoe__router")[:limit]):
+        if _network(sub, "suspend") is not None:
+            n += 1
+    return n
+
+
 @transaction.atomic
 def _expire(sub):
     sub.status = "expired"
