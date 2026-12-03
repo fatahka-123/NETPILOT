@@ -13,7 +13,8 @@ import { Percent, TrendingUp, Wallet, XCircle } from "lucide-react";
 
 function Overview() {
   const { data: s } = useApi<any>("/payments/summary/");
-  const { data: cf } = useApi<any>("/payments/cash-flow/");
+  const { can } = useAuth();
+  const { data: cf } = useApi<any>(can("finance.view") ? "/payments/cash-flow/" : null);
   if (!s) return <Loading />;
   return (
     <div className="space-y-6">
@@ -25,7 +26,7 @@ function Overview() {
         <Stat icon={XCircle} label="Net operating income" value={kes(s.net_operating_income)} hint={`Expenses ${kes(s.expenses)} · Refunds ${kes(s.refunds)}`} tone={Number(s.net_operating_income) >= 0 ? "green" : "red"} />
       </div>
       <div className="grid gap-6 lg:grid-cols-2">
-        <Card title="Cash flow (12 months)"><Lines data={(cf ?? []).map((r: any) => ({ ...r, inflow: Number(r.inflow), outflow: Number(r.outflow) }))} x="month" ys={[{ key: "inflow", color: "#10B981", name: "Inflow" }, { key: "outflow", color: "#EF4444", name: "Outflow" }]} format={(v) => `${(v / 1000).toFixed(0)}k`} /></Card>
+        {can("finance.view") && <Card title="Cash flow (12 months)"><Lines data={(cf ?? []).map((r: any) => ({ ...r, inflow: Number(r.inflow), outflow: Number(r.outflow) }))} x="month" ys={[{ key: "inflow", color: "#10B981", name: "Inflow" }, { key: "outflow", color: "#EF4444", name: "Outflow" }]} format={(v) => `${(v / 1000).toFixed(0)}k`} /></Card>}
         <Card title="Revenue by customer segment"><Bars data={s.by_segment.map((x: any) => ({ name: x.customer__customer_type, total: Number(x.total) }))} x="name" y="total" format={(v) => `${(v / 1000).toFixed(0)}k`} /></Card>
         <Card title="Revenue by purpose"><Table rows={s.by_purpose} columns={[{ key: "purpose", label: "Purpose" }, { key: "count", label: "Payments" }, { key: "total", label: "Total", render: (r: any) => kes(r.total) }]} /></Card>
         <Card title="Expenses by category"><Table rows={s.expenses_by_category} columns={[{ key: "category", label: "Category" }, { key: "total", label: "Total", render: (r: any) => kes(r.total) }]} /></Card>

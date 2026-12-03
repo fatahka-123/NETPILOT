@@ -5,6 +5,7 @@ import TabbedPage from "@/components/TabbedPage";
 import { Badge, Card, Loading, Table } from "@/components/ui";
 import { kes } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
+import { useAuth } from "@/lib/auth";
 
 const CoverageMap = dynamic(() => import("@/components/CoverageMap"), { ssr: false });
 
@@ -29,11 +30,12 @@ function LeadStats() {
 }
 
 export default function Sales() {
+  const { can } = useAuth();
   return <TabbedPage title="Sales, coverage & expansion" tabs={[
-    { value: "leads", label: "Leads", render: () => <><LeadStats /><ResourcePage title="Leads" endpoint="/coverage/leads/" canCreate canEdit filters={[{ name: "stage", label: "Stage", options: ["new", "contacted", "survey", "quoted", "won", "lost"] }, { name: "source", label: "Source", options: ["website", "coverage_check", "referral", "partner", "walk_in", "field", "phone"] }]}
+    ...(can("sales.manage") ? [{ value: "leads", label: "Leads", render: () => <><LeadStats /><ResourcePage title="Leads" endpoint="/coverage/leads/" canCreate canEdit filters={[{ name: "stage", label: "Stage", options: ["new", "contacted", "survey", "quoted", "won", "lost"] }, { name: "source", label: "Source", options: ["website", "coverage_check", "referral", "partner", "walk_in", "field", "phone"] }]}
       columns={[{ key: "name", label: "Name", render: (l: any) => <span><span className="font-medium">{l.name}</span><span className="block text-xs text-slate-500">{l.phone}</span></span> }, { key: "interest", label: "Interest" }, { key: "source", label: "Source" }, { key: "stage", label: "Stage", render: (l: any) => <Badge>{l.stage}</Badge> }, dateCol("appointment_at", "Appointment"), dateCol("created_at", "Created")]}
       fields={[{ name: "name", required: true }, { name: "phone", required: true }, { name: "email", type: "email" }, { name: "business_name" }, { name: "interest" }, { name: "address" }, { name: "zone", type: "select", optionsFrom: { endpoint: "/coverage/zones/", label: "name" } }, { name: "source", type: "select", options: ["website", "coverage_check", "referral", "partner", "walk_in", "field", "phone"] },
-        { name: "stage", type: "select", options: ["new", "contacted", "survey", "quoted", "won", "lost"] }, { name: "assigned_to", type: "number", hint: "Sales agent user ID" }, { name: "appointment_at", type: "datetime-local" }, { name: "notes", type: "textarea" }, { name: "lost_reason" }]} /></> },
+        { name: "stage", type: "select", options: ["new", "contacted", "survey", "quoted", "won", "lost"] }, { name: "assigned_to", type: "number", hint: "Sales agent user ID" }, { name: "appointment_at", type: "datetime-local" }, { name: "notes", type: "textarea" }, { name: "lost_reason" }]} /></> }] : []),
     { value: "map", label: "Network map", render: () => <NetworkMap /> },
     { value: "zones", label: "Coverage zones", render: () => <ResourcePage title="Coverage zones" endpoint="/coverage/zones/" canCreate canEdit columns={[{ key: "name", label: "Zone" }, { key: "status", label: "Status", render: (z: any) => <Badge>{z.status}</Badge> }, { key: "county", label: "County" }, { key: "radius_km", label: "Radius km" }, { key: "capacity_subscribers", label: "Capacity" }]}
       fields={[{ name: "name", required: true }, { name: "slug", required: true }, { name: "county" }, { name: "status", type: "select", options: ["live", "limited", "planned", "survey"] }, { name: "center_lat" }, { name: "center_lng" }, { name: "radius_km", type: "number" }, { name: "polygon", type: "json", hint: "GeoJSON polygon [[lng,lat],…]" }, { name: "capacity_subscribers", type: "number" }, { name: "expected_launch", type: "date" }, { name: "public_description" }]} /> },

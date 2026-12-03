@@ -2,11 +2,13 @@
 import { Bars, Lines } from "@/components/Charts";
 import { Card, Loading, PageHeader, Stat, Table } from "@/components/ui";
 import { useApi } from "@/lib/hooks";
+import { useAuth } from "@/lib/auth";
 import { Clock, MessageSquare, Smile, Timer } from "lucide-react";
 
 export default function SupportAnalytics() {
   const { data } = useApi<any>("/support/analytics/");
-  const fb = useApi<any>("/ai/predictive/feedback/");
+  const { can } = useAuth();
+  const fb = useApi<any>(can("ai.business") ? "/ai/predictive/feedback/" : null);
   if (!data) return <Loading />;
   const s = data.support;
   return (
