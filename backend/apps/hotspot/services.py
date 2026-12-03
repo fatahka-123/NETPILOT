@@ -1,3 +1,4 @@
+import logging
 from datetime import timedelta
 
 from django.db import transaction
@@ -8,6 +9,8 @@ from apps.core.audit import audit
 
 from .models import HotspotPurchase, HotspotSession, Voucher, VoucherBatch
 
+logger = logging.getLogger("netpilot.hotspot")
+
 
 def _limit_uptime(minutes):
     d, rem = divmod(minutes, 1440)
@@ -15,8 +18,12 @@ def _limit_uptime(minutes):
     return f"{d}d{h:02d}:{m:02d}:00" if d else f"{h:02d}:{m:02d}:00"
 
 
-def provision_voucher(voucher, location):
-    """Create the hotspot user on the location's router (or RADIUS) — username=code."""
+def provision_voucher(voucher, location, seconds=None):
+    """Create the hotspot user on the location's router (or RADIUS) — username=code.
+
+    seconds: time left on the voucher. RADIUS logins get exactly that as their session timeout, so reconnecting
+    never grants a fresh full package.
+    """
     from apps.network import mikrotik, radius
 
     pkg = getattr(voucher.product, "internet", None)
@@ -27,7 +34,7 @@ def provision_voucher(voucher, location):
     shared = pkg.max_devices or location.max_devices_per_voucher
     if router.provisioning_method == "radius":
         radius.upsert_user(voucher.code, voucher.password, pkg.profile_name, pkg.rate_limit(), service="hotspot",
-                           session_timeout=minutes * 60)
+                           session_timeout=max(60, int(seconds if seconds is not None else minutes * 60)))
         result = {"radius": True}
     else:
         mikrotik.call(router, "ensure_hotspot_profile", pkg.profile_name, pkg.rate_limit(), shared)
@@ -111,8 +118,9 @@ def voucher_login(code, location, mac="", ip=None, phone=""):
         v.expires_at = now + timedelta(minutes=v.product.service_minutes)
     v.status = "active"
     v.save()
-    if not v.provisioned:
-        provision_voucher(v, location)
+    remaining = int((v.expires_at - now).total_seconds())
+    if not v.provisioned or (location.router and location.router.provisioning_method == "radius"):
+        provision_voucher(v, location, seconds=remaining)  # RADIUS: session limited to the time actually left
     session, _ = HotspotSession.objects.update_or_create(
         voucher=v, mac_address=mac, status="active",
         defaults={"location": location, "phone": phone or v.phone, "ip_address": ip, "started_at": now, "expires_at": v.expires_at})
@@ -120,22 +128,48 @@ def voucher_login(code, location, mac="", ip=None, phone=""):
             "login_url": location.login_url, "remaining_seconds": int((v.expires_at - now).total_seconds())}
 
 
+def cut_off(voucher, router):
+    """Stop a voucher working on the venue's router: delete the login and kick any device still online.
+
+    RADIUS venues: the RADIUS login is deleted (required, or the customer could sign in again) and the active session
+    is kicked through the router API when that's configured. Router-API venues: the hotspot user and active session
+    are removed on the router. Raises if the required step fails, so the caller retries.
+    """
+    from apps.network import mikrotik, radius
+
+    if router.provisioning_method == "radius":
+        radius.delete_user(voucher.code)
+        try:
+            mikrotik.call(router, "remove_hotspot_user", voucher.code)
+        except Exception:  # noqa: BLE001 — RADIUS refuses re-login; the router's own session timeout ends the session
+            logger.info("Hotspot %s: RADIUS login removed; router API kick skipped", voucher.code)
+    else:
+        mikrotik.call(router, "remove_hotspot_user", voucher.code)
+
+
 def expire_sessions():
+    """Every minute: end sessions whose time is up and disconnect them on the router.
+
+    Time runs from first login (wall clock). The router also enforces the package time on its own (limit-uptime /
+    Session-Timeout), so customers are cut off even if NetPilot can't reach the router; when the router can't be
+    reached, the session stays open here and the disconnect is retried on the next run.
+    """
     now = timezone.now()
     n = 0
+    done = set()
     for s in HotspotSession.objects.filter(status="active", expires_at__lte=now).select_related("voucher", "location__router"):
+        v, router = s.voucher, s.location.router
+        if v and router and v.pk not in done:
+            try:
+                cut_off(v, router)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Hotspot %s: couldn't disconnect on %s yet (%s); will retry", v.code, router, exc)
+                continue
+            done.add(v.pk)
         s.status, s.ended_at = "expired", now
         s.save(update_fields=["status", "ended_at"])
         n += 1
-        v = s.voucher
         if v and v.expires_at and v.expires_at <= now and v.status != "expired":
             v.status = "expired"
             v.save(update_fields=["status"])
-            try:
-                if s.location.router:
-                    from apps.network import mikrotik
-
-                    mikrotik.call(s.location.router, "remove_hotspot_user", v.code)
-            except Exception:  # noqa: BLE001
-                pass
     return n
