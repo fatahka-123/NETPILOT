@@ -196,6 +196,8 @@ class Command(BaseCommand):
         internet("weekly-10", "Weekly 10 Mbps", 549, "week", 10, 5, fup=50)
         hs30 = internet("wifi-30min", "Wi-Fi 30 minutes", 10, "hour", 5, 2, "all", svc="hotspot", minutes=30, devices=1)
         hs1 = internet("wifi-1hr", "Wi-Fi 1 hour", 20, "hour", 5, 2, "all", svc="hotspot", minutes=60, devices=1)
+        hs2 = internet("wifi-2hr", "Wi-Fi 2 hours", 30, "hour", 5, 2, "all", svc="hotspot", minutes=120, devices=1)
+        hs3 = internet("wifi-3hr", "Wi-Fi 3 hours", 40, "hour", 5, 2, "all", svc="hotspot", minutes=180, devices=1)
         hsd = internet("wifi-day", "Wi-Fi 24 hours", 50, "day", 5, 2, "all", svc="hotspot", devices=2)
         internet("wifi-week", "Wi-Fi 7 days", 250, "week", 5, 2, "all", svc="hotspot", devices=2)
         internet("wifi-month", "Wi-Fi 30 days", 800, "month", 5, 2, "all", svc="hotspot", devices=3)
@@ -272,7 +274,7 @@ class Command(BaseCommand):
         ServiceDemandRequest.objects.get_or_create(phone="0733000002", defaults={"name": "Isinya Residents Assoc.", "address": "Isinya town",
                                                                                  "nearest_zone": zones["isinya"], "is_community_request": True,
                                                                                  "households_represented": 45, **D})
-        self.seed_ecosystem(D, now, owner, tech, customers, hs, [hs30, hs1, hsd], pw, user, dom, academy_all, cloud100)
+        self.seed_ecosystem(D, now, owner, tech, customers, hs, [hs30, hs1, hs2, hs3, hsd], pw, user, dom, academy_all, cloud100)
 
     def seed_ecosystem(self, D, now, owner, tech, customers, hs_router, hs_products, pw, user, dom, academy_all, cloud100):
         from apps.academy.models import Course, CourseCategory, InstructorProfile, Lesson, Question, Quiz
