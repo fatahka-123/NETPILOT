@@ -18,6 +18,21 @@ def _limit_uptime(minutes):
     return f"{d}d{h:02d}:{m:02d}:00" if d else f"{h:02d}:{m:02d}:00"
 
 
+def bytes_used(voucher):
+    from django.db.models import Sum
+
+    agg = voucher.sessions.aggregate(i=Sum("bytes_in"), o=Sum("bytes_out"))
+    return int((agg["i"] or 0) + (agg["o"] or 0))
+
+
+def bytes_left(voucher):
+    """Data still available on a voucher (None = no data cap). Reconnecting never resets a bundle."""
+    cap = voucher.product.internet.cap_bytes() if hasattr(voucher.product, "internet") else None
+    if not cap:
+        return None
+    return max(1024 * 1024, cap - bytes_used(voucher))
+
+
 def provision_voucher(voucher, location, seconds=None):
     """Create the hotspot user on the location's router (or RADIUS) — username=code.
 
@@ -34,13 +49,14 @@ def provision_voucher(voucher, location, seconds=None):
     shared = pkg.max_devices or location.max_devices_per_voucher
     if router.provisioning_method == "radius":
         radius.upsert_user(voucher.code, voucher.password, pkg.profile_name, pkg.rate_limit(), service="hotspot",
-                           session_timeout=max(60, int(seconds if seconds is not None else minutes * 60)))
+                           session_timeout=max(60, int(seconds if seconds is not None else minutes * 60)),
+                           total_bytes=bytes_left(voucher))
         result = {"radius": True}
     else:
         mikrotik.call(router, "ensure_hotspot_profile", pkg.profile_name, pkg.rate_limit(), shared)
         limit_minutes = max(1, (int(seconds) + 59) // 60) if seconds is not None else minutes
         result = mikrotik.call(router, "upsert_hotspot_user", voucher.code, voucher.password, pkg.profile_name,
-                               _limit_uptime(limit_minutes), f"NetPilot voucher {voucher.code}")
+                               _limit_uptime(limit_minutes), f"NetPilot voucher {voucher.code}", limit_bytes=bytes_left(voucher))
     voucher.provisioned = True
     voucher.save(update_fields=["provisioned"])
     return result
@@ -168,10 +184,77 @@ def expire_sessions():
                 logger.warning("Hotspot %s: couldn't disconnect on %s yet (%s); will retry", v.code, router, exc)
                 continue
             done.add(v.pk)
-        s.status, s.ended_at = "expired", now
-        s.save(update_fields=["status", "ended_at"])
+        s.status, s.ended_at, s.end_reason = "expired", now, "time_up"
+        s.save(update_fields=["status", "ended_at", "end_reason"])
         n += 1
         if v and v.expires_at and v.expires_at <= now and v.status != "expired":
             v.status = "expired"
             v.save(update_fields=["status"])
     return n
+
+
+def end_session(session, reason, actor=None):
+    """Disconnect one device now (staff action, data bundle used up, voucher revoked)."""
+    v, router = session.voucher, session.location.router
+    if v and router:
+        cut_off(v, router)
+    now = timezone.now()
+    session.status, session.ended_at, session.end_reason, session.ended_by = "terminated" if reason == "staff" else "expired", now, reason, actor
+    session.save(update_fields=["status", "ended_at", "end_reason", "ended_by"])
+    if v and reason in ("staff", "data_cap") and not v.sessions.filter(status="active").exists():
+        v.status = "expired" if reason == "data_cap" else v.status
+        v.save(update_fields=["status"])
+    return session
+
+
+def sync_usage():
+    """Every few minutes: copy each connected device's data use, IP and MAC from the venue router (or RADIUS
+    accounting), and end sessions whose data bundle is used up. The router enforces the cap itself too."""
+    from apps.network import mikrotik, radius
+
+    now = timezone.now()
+    active = HotspotSession.objects.filter(status="active").select_related("voucher__product__internet", "location__router")
+    by_router = {}
+    for s in active:
+        if s.location.router_id:
+            by_router.setdefault(s.location.router, []).append(s)
+    updated = ended = 0
+    for router, sessions in by_router.items():
+        live = {}
+        if router.provisioning_method == "radius":
+            for s in sessions:
+                if s.voucher:
+                    try:
+                        u = radius.accounting_usage(s.voucher.code, s.started_at)
+                    except Exception:  # noqa: BLE001
+                        u = None
+                    if u:
+                        live[s.voucher.code] = u
+        else:
+            try:
+                for row in mikrotik.call(router, "active_hotspot"):
+                    if row.get("user"):
+                        live[row["user"]] = row
+            except Exception as exc:  # noqa: BLE001 — monitoring marks the router offline; try again next run
+                logger.info("Hotspot usage sync skipped for %s: %s", router, exc)
+                continue
+        for s in sessions:
+            row = live.get(s.voucher.code) if s.voucher else None
+            if row:
+                s.bytes_in, s.bytes_out = int(row.get("bytes_in") or 0), int(row.get("bytes_out") or 0)
+                if row.get("address"):
+                    s.ip_address = row["address"]
+                if row.get("mac") and not s.mac_address:
+                    s.mac_address = row["mac"][:17]
+                s.usage_synced_at = now
+                s.save(update_fields=["bytes_in", "bytes_out", "ip_address", "mac_address", "usage_synced_at"])
+                updated += 1
+            pkg = getattr(s.voucher.product, "internet", None) if s.voucher else None
+            cap = pkg.cap_bytes() if pkg else None
+            if cap and bytes_used(s.voucher) >= cap:
+                try:
+                    end_session(s, "data_cap")
+                    ended += 1
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("Hotspot %s: data bundle used up but couldn't disconnect yet (%s)", s.voucher.code, exc)
+    return {"updated": updated, "ended": ended}

@@ -98,6 +98,11 @@ class HotspotSession(TimeStampedModel):
     bytes_out = models.BigIntegerField(default=0)
     status = models.CharField(max_length=10, choices=STATUS_CHOICES, default="active", db_index=True)
     is_free_access = models.BooleanField(default=False)
+    END_REASONS = [("time_up", "Time used up"), ("data_cap", "Data bundle used up"), ("staff", "Disconnected by staff"),
+                   ("revoked", "Voucher revoked"), ("", "")]
+    end_reason = models.CharField(max_length=10, choices=END_REASONS, blank=True)
+    ended_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    usage_synced_at = models.DateTimeField(null=True, blank=True)
 
 
 class HotspotGuest(TimeStampedModel):

@@ -60,9 +60,13 @@ def _delete_sql(username):
 
 
 def upsert_user(username, password, group, rate_limit, *, enabled=True, service="pppoe", static_ip=None,
-                session_timeout=None):
+                session_timeout=None, total_bytes=None):
     mode = integration_mode("freeradius")
     attrs = {"Mikrotik-Rate-Limit": rate_limit}
+    if total_bytes:
+        # MikroTik data cap: low 32 bits + "gigawords" (multiples of 4 GiB) for bigger bundles.
+        attrs["Mikrotik-Total-Limit"] = int(total_bytes) % (2 ** 32)
+        attrs["Mikrotik-Total-Limit-Gigawords"] = int(total_bytes) // (2 ** 32)
     if static_ip:
         attrs["Framed-IP-Address"] = static_ip
     if session_timeout:

@@ -41,7 +41,7 @@ class BaseRouterClient:
     def get_ppp_secret(self, username): ...
     def kick_active_session(self, username): ...
     def ensure_hotspot_profile(self, name, rate_limit, shared_users=1): ...
-    def upsert_hotspot_user(self, username, password, profile, limit_uptime=None, comment=""): ...
+    def upsert_hotspot_user(self, username, password, profile, limit_uptime=None, comment="", limit_bytes=None): ...
     def remove_hotspot_user(self, username): ...
     def active_hotspot(self): ...
     def ping(self, address, count=4): ...
@@ -184,11 +184,13 @@ class RouterOSClient(BaseRouterClient):
             path.add(name=name, **data)
         return {"profile": name}
 
-    def upsert_hotspot_user(self, username, password, profile, limit_uptime=None, comment=""):
+    def upsert_hotspot_user(self, username, password, profile, limit_uptime=None, comment="", limit_bytes=None):
         path = self._path("ip", "hotspot", "user")
         data = {"password": password, "profile": profile, "comment": comment[:200]}
         if limit_uptime:
             data["limit-uptime"] = limit_uptime
+        if limit_bytes:
+            data["limit-bytes-total"] = str(int(limit_bytes))
         existing = self._find(path, name=username)
         if existing:
             path.update(**{".id": existing[".id"], **data})
@@ -316,9 +318,9 @@ class DemoRouterClient(BaseRouterClient):
         self._save(st)
         return {"profile": name, "simulated": True}
 
-    def upsert_hotspot_user(self, username, password, profile, limit_uptime=None, comment=""):
+    def upsert_hotspot_user(self, username, password, profile, limit_uptime=None, comment="", limit_bytes=None):
         st = self._state()
-        st["hotspot_users"][username] = {"profile": profile, "limit_uptime": limit_uptime}
+        st["hotspot_users"][username] = {"profile": profile, "limit_uptime": limit_uptime, "limit_bytes": limit_bytes}
         self._save(st)
         return {"user": username, "simulated": True}
 

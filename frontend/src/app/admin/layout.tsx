@@ -1,5 +1,5 @@
 "use client";
-import { Award, BarChart3, Boxes, Briefcase, Building2, ClipboardList, Cpu, FileText, Handshake, LayoutDashboard, Map, MessageCircle, Package, Settings, ShieldAlert, ShieldCheck, Users, Wallet, Wifi } from "lucide-react";
+import { Activity, Award, BarChart3, Boxes, Briefcase, Building2, ClipboardList, Cpu, FileText, Gauge, Handshake, LayoutDashboard, Map, MapPin, MessageCircle, MonitorDot, Package, RadioTower, Router as RouterIcon, Settings, ShieldAlert, ShieldCheck, Smartphone, Ticket, TicketCheck, TimerOff, TrendingUp, Users, Wallet, Wifi, Wrench } from "lucide-react";
 import AppShell from "@/components/AppShell";
 import { STAFF_ROLES } from "@/lib/auth";
 
@@ -10,9 +10,24 @@ const NAV = [
     { href: "/admin/subscriptions", label: "Subscriptions", icon: ClipboardList, code: "subscriptions.view" },
     { href: "/admin/packages", label: "Packages & catalog", icon: Package, code: "catalog.view" },
     { href: "/admin/sales", label: "Sales & coverage", icon: Map, code: "coverage.view" },
-    { href: "/admin/hotspots", label: "Hotspots", icon: Wifi, code: "hotspot.view" },
     { href: "/admin/business", label: "Business accounts", icon: Building2, code: "business.manage" },
     { href: "/admin/whatsapp", label: "WhatsApp", icon: MessageCircle, code: "support.view" },
+  ] },
+  { label: "Public hotspot", items: [
+    { href: "/admin/hotspot", label: "Hotspot overview", icon: Wifi, code: "hotspot.view" },
+    { href: "/admin/hotspot/locations", label: "Hotspot locations", icon: MapPin, code: "hotspot.view" },
+    { href: "/admin/hotspot/routers", label: "MikroTik routers", icon: RouterIcon, code: "hotspot.view" },
+    { href: "/admin/hotspot/access-points", label: "Access points", icon: RadioTower, code: "hotspot.view" },
+    { href: "/admin/hotspot/packages", label: "Packages", icon: Ticket, code: "hotspot.view" },
+    { href: "/admin/hotspot/subscribers", label: "Subscribers", icon: Users, code: "hotspot.view" },
+    { href: "/admin/hotspot/sessions", label: "Live sessions", icon: Activity, code: "hotspot.view" },
+    { href: "/admin/hotspot/payments", label: "M-Pesa payments", icon: Smartphone, code: "hotspot.view" },
+    { href: "/admin/hotspot/revenue", label: "Revenue analytics", icon: TrendingUp, code: "hotspot.view" },
+    { href: "/admin/hotspot/vouchers", label: "Vouchers", icon: TicketCheck, code: "hotspot.view" },
+    { href: "/admin/hotspot/bandwidth", label: "Bandwidth management", icon: Gauge, code: "hotspot.view" },
+    { href: "/admin/hotspot/expired", label: "Expired subscriptions", icon: TimerOff, code: "hotspot.view" },
+    { href: "/admin/hotspot/monitoring", label: "Network monitoring", icon: MonitorDot, code: "hotspot.view" },
+    { href: "/admin/hotspot/setup", label: "Technical setup", icon: Wrench, code: "hotspot.view" },
   ] },
   { title: "Finance", items: [{ href: "/admin/finance", label: "NetPilot Pay & finance", icon: Wallet, code: "payments.view" }] },
   { title: "Growth", items: [

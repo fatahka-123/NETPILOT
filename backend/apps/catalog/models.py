@@ -80,6 +80,8 @@ class InternetPackage(TimeStampedModel):
     burst_download_mbps = models.DecimalField(max_digits=7, decimal_places=2, null=True, blank=True)
     burst_upload_mbps = models.DecimalField(max_digits=7, decimal_places=2, null=True, blank=True)
     data_cap_gb = models.PositiveIntegerField(null=True, blank=True, help_text="Hard cap; blank = unlimited")
+    data_cap_mb = models.PositiveIntegerField(null=True, blank=True,
+                                              help_text="Hotspot data bundle in MB (e.g. 500); blank = unlimited within the time")
     fup_threshold_gb = models.PositiveIntegerField(null=True, blank=True, help_text="Fair usage threshold")
     fup_download_mbps = models.DecimalField(max_digits=7, decimal_places=2, null=True, blank=True)
     fup_upload_mbps = models.DecimalField(max_digits=7, decimal_places=2, null=True, blank=True)
@@ -88,6 +90,14 @@ class InternetPackage(TimeStampedModel):
     priority = models.PositiveSmallIntegerField(default=8, help_text="Queue priority 1 (highest)–8")
     is_trial = models.BooleanField(default=False)
     grace_hours = models.PositiveSmallIntegerField(null=True, blank=True, help_text="Overrides global grace period")
+
+    def cap_bytes(self):
+        """Hard data limit in bytes, or None. MB cap (hotspot bundles) wins over the GB cap."""
+        if self.data_cap_mb:
+            return int(self.data_cap_mb) * 1024 * 1024
+        if self.data_cap_gb:
+            return int(self.data_cap_gb) * 1024 ** 3
+        return None
 
     def rate_limit(self, fup=False):
         """MikroTik rate-limit string: rx/tx from the router's view = upload/download for the client."""

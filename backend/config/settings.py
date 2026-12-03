@@ -250,6 +250,7 @@ CELERY_TIMEZONE = TIME_ZONE
 CELERY_BEAT_SCHEDULE = {
     "expire-subscriptions": {"task": "apps.subscriptions.tasks.process_expirations", "schedule": 300.0},
     "enforce-cutoffs": {"task": "apps.subscriptions.tasks.enforce_cutoffs", "schedule": 120.0},
+    "sync-hotspot-usage": {"task": "apps.hotspot.tasks.sync_hotspot_usage", "schedule": 180.0},
     "renewal-reminders": {"task": "apps.subscriptions.tasks.send_renewal_reminders", "schedule": 3600.0},
     "poll-routers": {"task": "apps.network.tasks.poll_all_routers", "schedule": 60.0},
     "poll-starlink": {"task": "apps.network.tasks.poll_starlink_terminals", "schedule": 60.0},

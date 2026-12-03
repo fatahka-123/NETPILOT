@@ -23553,6 +23553,407 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/v1/hotspot/admin/expired/:
+    get:
+      operationId: v1_hotspot_admin_expired_retrieve
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    post:
+      operationId: v1_hotspot_admin_expired_create
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/hotspot/admin/locations/{id}/router-script/:
+    get:
+      operationId: v1_hotspot_admin_locations_router_script_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/hotspot/admin/locations/setup/:
+    post:
+      operationId: v1_hotspot_admin_locations_setup_create
+      description: Create a location, register or pick its MikroTik router, choose
+        packages — live on the portal immediately.
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/hotspot/admin/monitoring/:
+    get:
+      operationId: v1_hotspot_admin_monitoring_retrieve
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    post:
+      operationId: v1_hotspot_admin_monitoring_create
+      description: Check every hotspot router now.
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/hotspot/admin/overview/:
+    get:
+      operationId: v1_hotspot_admin_overview_retrieve
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/hotspot/admin/packages/:
+    get:
+      operationId: v1_hotspot_admin_packages_retrieve
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    post:
+      operationId: v1_hotspot_admin_packages_create
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/hotspot/admin/packages/{id}/:
+    patch:
+      operationId: v1_hotspot_admin_packages_partial_update
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/hotspot/admin/payments/:
+    get:
+      operationId: v1_hotspot_admin_payments_retrieve
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/hotspot/admin/payments/{id}/recheck/:
+    post:
+      operationId: v1_hotspot_admin_payments_recheck_create
+      description: Ask Safaricom again about a pending payment (for callbacks that
+        never arrived).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/hotspot/admin/revenue/:
+    get:
+      operationId: v1_hotspot_admin_revenue_retrieve
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/hotspot/admin/sessions/:
+    get:
+      operationId: v1_hotspot_admin_sessions_retrieve
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/hotspot/admin/sessions/{id}/disconnect/:
+    post:
+      operationId: v1_hotspot_admin_sessions_disconnect_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/hotspot/admin/setup-checklist/:
+    get:
+      operationId: v1_hotspot_admin_setup_checklist_retrieve
+      description: Technical readiness per component (what's configured, what's missing).
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/hotspot/admin/subscribers/:
+    get:
+      operationId: v1_hotspot_admin_subscribers_retrieve
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/hotspot/admin/subscribers/{phone}/:
+    get:
+      operationId: v1_hotspot_admin_subscribers_retrieve_2
+      parameters:
+      - in: path
+        name: phone
+        schema:
+          type: string
+        required: true
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
   /api/v1/hotspot/locations/:
     get:
       operationId: v1_hotspot_locations_list
@@ -51593,6 +51994,15 @@ components:
           $ref: '#/components/schemas/EmployerPlanEnum'
       required:
       - company_name
+    EndReasonEnum:
+      enum:
+      - time_up
+      - data_cap
+      - staff
+      - revoked
+      type: string
+      description: "* `time_up` - Time used up\n* `data_cap` - Data bundle used up\n*
+        `staff` - Disconnected by staff\n* `revoked` - Voucher revoked\n* `` - "
     Enrollment:
       type: object
       properties:
@@ -52500,6 +52910,14 @@ components:
         id:
           type: integer
           readOnly: true
+        router_name:
+          type: string
+          readOnly: true
+          default: ''
+        router_status:
+          type: string
+          readOnly: true
+          default: ''
         public_id:
           type: string
           format: uuid
@@ -52596,6 +53014,8 @@ components:
       - is_demo
       - name
       - public_id
+      - router_name
+      - router_status
       - slug
       - updated_at
     HotspotLocationRequest:
@@ -52749,11 +53169,22 @@ components:
           $ref: '#/components/schemas/HotspotSessionStatusEnum'
         is_free_access:
           type: boolean
+        end_reason:
+          oneOf:
+          - $ref: '#/components/schemas/EndReasonEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        usage_synced_at:
+          type: string
+          format: date-time
+          nullable: true
         voucher:
           type: integer
           nullable: true
         location:
           type: integer
+        ended_by:
+          type: integer
+          nullable: true
       required:
       - created_at
       - expires_at
@@ -53850,6 +54281,13 @@ components:
           minimum: 0
           nullable: true
           description: Hard cap; blank = unlimited
+        data_cap_mb:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+          nullable: true
+          description: Hotspot data bundle in MB (e.g. 500); blank = unlimited within
+            the time
         fup_threshold_gb:
           type: integer
           maximum: 2147483647
@@ -53929,6 +54367,13 @@ components:
           minimum: 0
           nullable: true
           description: Hard cap; blank = unlimited
+        data_cap_mb:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+          nullable: true
+          description: Hotspot data bundle in MB (e.g. 500); blank = unlimited within
+            the time
         fup_threshold_gb:
           type: integer
           maximum: 2147483647

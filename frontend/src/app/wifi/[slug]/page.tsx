@@ -24,19 +24,19 @@ function duration(p: any) {
 
 type Creds = { username: string; password: string; expires_at?: string; login_url?: string };
 
-function RouterLogin({ creds, loginUrl }: { creds: Creds; loginUrl?: string }) {
+function RouterLogin({ creds, loginUrl, dst, network }: { creds: Creds; loginUrl?: string; dst?: string; network?: string }) {
   const form = useRef<HTMLFormElement>(null);
   const url = loginUrl || creds.login_url;
   useEffect(() => { if (url) setTimeout(() => form.current?.submit(), 1200); }, [url]);
   return (
     <div className="space-y-3 text-center">
       <CheckCircle2 className="mx-auto h-12 w-12 text-emerald-500" />
-      <p className="text-lg font-semibold">You're connected</p>
+      <p className="text-lg font-semibold">{url ? "You're connected" : "Payment received — your code is ready"}</p>
       <div className="rounded-xl bg-slate-100 p-3 font-mono text-sm dark:bg-white/5">Code: <b>{creds.username}</b><br />Password: <b>{creds.password}</b></div>
       {creds.expires_at && <p className="text-sm text-slate-500">Valid until {new Date(creds.expires_at).toLocaleString("en-KE")}</p>}
       <p className="text-xs text-slate-500">Save this code — you can use it to reconnect on this hotspot until it expires.</p>
-      {url ? <form ref={form} method="post" action={url}><input type="hidden" name="username" value={creds.username} /><input type="hidden" name="password" value={creds.password} /><input type="hidden" name="dst" value="https://netpilot.co.ke" /><Button type="submit" className="w-full">Continue to the internet</Button></form>
-        : <Alert tone="info">Your access is being activated on the router. If pages don't load in a minute, reconnect to the Wi-Fi and enter the code above.</Alert>}
+      {url ? <form ref={form} method="post" action={url}><input type="hidden" name="username" value={creds.username} /><input type="hidden" name="password" value={creds.password} /><input type="hidden" name="dst" value={dst || (typeof window !== "undefined" ? window.location.origin : "")} /><Button type="submit" className="w-full">Continue to the internet</Button></form>
+        : <Alert tone="info">To get online: join the <b>{network || "NetPilot Wi-Fi"}</b> network. When the sign-in page opens (or after you type <b>wifi.login</b> in your browser), choose <b>I have a voucher code</b> and enter the code above. It was also sent to you by SMS.</Alert>}
     </div>
   );
 }
@@ -143,8 +143,9 @@ function Portal() {
             <Button type="button" variant="ghost" className="w-full" onClick={() => setStep("choose")}>Back</Button>
           </form>}
 
-          {step === "done" && creds && <RouterLogin creds={creds} loginUrl={routerLogin} />}
+          {step === "done" && creds && <RouterLogin creds={creds} loginUrl={routerLogin} dst={sp.get("dst") || undefined} network={loc.portal_title || `${loc.name} Wi-Fi`} />}
         </div>
+        {!routerLogin && step === "choose" && <p className="mt-4 rounded-xl bg-white/70 p-3 text-center text-xs text-slate-600 dark:bg-white/5 dark:text-slate-300">Connected to the Wi-Fi but this page didn't open by itself? Type <b>wifi.login</b> in your browser, or scan the QR code at the counter.</p>}
         <p className="mt-6 text-center text-xs text-slate-500">{loc.address} · Help: <a className="link" href="/help">netpilot.co.ke/help</a> · <a className="link" href="/login">Customer login</a></p>
       </div>
     </main>

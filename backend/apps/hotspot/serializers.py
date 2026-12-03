@@ -5,7 +5,9 @@ from apps.core.api import model_serializer
 
 from .models import HotspotLocation, HotspotPurchase, HotspotSession, Voucher, VoucherBatch
 
-HotspotLocationSerializer = model_serializer(HotspotLocation)
+class HotspotLocationSerializer(model_serializer(HotspotLocation)):
+    router_name = serializers.CharField(source="router.name", default="", read_only=True)
+    router_status = serializers.CharField(source="router.status", default="", read_only=True)
 VoucherBatchSerializer = model_serializer(VoucherBatch, read_only=("created_by",))
 HotspotSessionSerializer = model_serializer(HotspotSession)
 HotspotPurchaseSerializer = model_serializer(HotspotPurchase)
