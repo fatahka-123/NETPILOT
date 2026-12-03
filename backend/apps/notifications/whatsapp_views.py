@@ -39,6 +39,8 @@ class WebhookView(views.APIView):
         raw = request.body
         if not valid_signature(raw, request.headers.get("X-Hub-Signature-256", "")):
             logger.warning("WhatsApp webhook refused: missing or invalid signature (check the app secret)")
+            if resolve()["app_secret"]:
+                audit("whatsapp.webhook_rejected", category="settings")
             return HttpResponse("Invalid signature", status=403)
         try:
             payload = json.loads(raw or b"{}")

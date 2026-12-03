@@ -1,10 +1,25 @@
 "use client";
-import { AlertTriangle, ClipboardList, Router, TrendingDown, UserPlus, Users, Wallet, Wrench } from "lucide-react";
+import { AlertTriangle, ClipboardList, Router, ShieldAlert, TrendingDown, UserPlus, Users, Wallet, Wrench } from "lucide-react";
 import Link from "next/link";
 import { AreaSeries, Bars } from "@/components/Charts";
 import { Card, DemoBadge, ErrorState, Loading, PageHeader, Stat } from "@/components/ui";
 import { dt, kes, mbps, num } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
+import { useAuth } from "@/lib/auth";
+
+function SecurityBanner() {
+  const { can } = useAuth();
+  const { data } = useApi<any>(can("audit.view") ? "/core/security-alerts/summary/" : null);
+  if (!data || (!data.open_critical && !data.open_warning)) return null;
+  return (
+    <Link href="/admin/security" className={`mb-6 flex items-center gap-3 rounded-2xl border p-4 text-sm ${data.open_critical ? "border-red-300 bg-red-50 text-red-800 dark:border-red-900 dark:bg-red-950/30 dark:text-red-200" : "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200"}`}>
+      <ShieldAlert className="h-5 w-5 shrink-0" />
+      <span className="flex-1"><b>{data.open_critical ? `${data.open_critical} security alert${data.open_critical > 1 ? "s" : ""} need${data.open_critical > 1 ? "" : "s"} action` : `${data.open_warning} security alert${data.open_warning > 1 ? "s" : ""} to review`}</b>
+        {data.open_critical > 0 && data.open_warning > 0 && ` · ${data.open_warning} more to review`}</span>
+      <span className="font-semibold">Open Security & fraud →</span>
+    </Link>
+  );
+}
 
 export default function Executive() {
   const { data: d, loading, error, reload } = useApi<any>("/analytics/executive/");
@@ -13,6 +28,7 @@ export default function Executive() {
   const r = d.revenue;
   return (
     <div>
+      <SecurityBanner />
       <PageHeader title="Executive dashboard" subtitle={`Updated ${dt(d.generated_at)}`} actions={<DemoBadge show={d.has_demo_data} label="Includes demo data" />} />
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Stat icon={Users} label="Registered customers" value={num(d.customers.total)} hint={`${d.customers.new_30d} new in 30 days`} />

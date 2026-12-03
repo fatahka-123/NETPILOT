@@ -16584,6 +16584,181 @@ paths:
                 type: object
                 additionalProperties: {}
           description: ''
+  /api/v1/core/security-alerts/:
+    get:
+      operationId: v1_core_security_alerts_list
+      description: 'Admin → Security & fraud: alerts raised from the audit trail,
+        newest first, with acknowledge.'
+      parameters:
+      - in: query
+        name: code
+        schema:
+          type: string
+      - in: query
+        name: kind
+        schema:
+          type: string
+          enum:
+          - access
+          - attack
+          - data
+          - money
+          - settings
+        description: |-
+          * `money` - Money & free service
+          * `access` - Staff access & permissions
+          * `settings` - Payment & system settings
+          * `attack` - Possible attack
+          * `data` - Customer data
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      - in: query
+        name: severity
+        schema:
+          type: string
+          enum:
+          - critical
+          - info
+          - warning
+        description: |-
+          * `info` - For information
+          * `warning` - Review
+          * `critical` - Act now
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedSecurityAlertList'
+          description: ''
+  /api/v1/core/security-alerts/{id}/:
+    get:
+      operationId: v1_core_security_alerts_retrieve
+      description: 'Admin → Security & fraud: alerts raised from the audit trail,
+        newest first, with acknowledge.'
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this security alert.
+        required: true
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SecurityAlert'
+          description: ''
+  /api/v1/core/security-alerts/{id}/acknowledge/:
+    post:
+      operationId: v1_core_security_alerts_acknowledge_create
+      description: 'Admin → Security & fraud: alerts raised from the audit trail,
+        newest first, with acknowledge.'
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this security alert.
+        required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SecurityAlertRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/SecurityAlertRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/SecurityAlertRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SecurityAlert'
+          description: ''
+  /api/v1/core/security-alerts/acknowledge_all/:
+    post:
+      operationId: v1_core_security_alerts_acknowledge_all_create
+      description: 'Admin → Security & fraud: alerts raised from the audit trail,
+        newest first, with acknowledge.'
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SecurityAlertRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/SecurityAlertRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/SecurityAlertRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SecurityAlert'
+          description: ''
+  /api/v1/core/security-alerts/summary/:
+    get:
+      operationId: v1_core_security_alerts_summary_retrieve
+      description: 'Admin → Security & fraud: alerts raised from the audit trail,
+        newest first, with acknowledge.'
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SecurityAlert'
+          description: ''
   /api/v1/core/settings/:
     get:
       operationId: v1_core_settings_list
@@ -59917,6 +60092,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ScheduledChange'
+    PaginatedSecurityAlertList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/SecurityAlert'
     PaginatedSecurityDeviceList:
       type: object
       required:
@@ -68129,6 +68327,141 @@ components:
         * `applied` - Applied
         * `cancelled` - Cancelled
         * `failed` - Failed
+    SecurityAlert:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        severity:
+          $ref: '#/components/schemas/SecurityAlertSeverityEnum'
+        severity_label:
+          type: string
+          readOnly: true
+        kind:
+          $ref: '#/components/schemas/SecurityAlertKindEnum'
+        kind_label:
+          type: string
+          readOnly: true
+        code:
+          type: string
+          maxLength: 60
+        title:
+          type: string
+          maxLength: 200
+        detail:
+          type: string
+        actor_label:
+          type: string
+          maxLength: 150
+        target_repr:
+          type: string
+          maxLength: 255
+        ip_address:
+          type: string
+          nullable: true
+        count:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        last_seen_at:
+          type: string
+          format: date-time
+          readOnly: true
+        acknowledged_at:
+          type: string
+          format: date-time
+          nullable: true
+        acknowledged_by_name:
+          type: string
+          readOnly: true
+        note:
+          type: string
+          maxLength: 500
+        audit:
+          type: integer
+          nullable: true
+      required:
+      - acknowledged_by_name
+      - code
+      - created_at
+      - id
+      - kind_label
+      - last_seen_at
+      - severity_label
+      - title
+    SecurityAlertKindEnum:
+      enum:
+      - money
+      - access
+      - settings
+      - attack
+      - data
+      type: string
+      description: |-
+        * `money` - Money & free service
+        * `access` - Staff access & permissions
+        * `settings` - Payment & system settings
+        * `attack` - Possible attack
+        * `data` - Customer data
+    SecurityAlertRequest:
+      type: object
+      properties:
+        severity:
+          $ref: '#/components/schemas/SecurityAlertSeverityEnum'
+        kind:
+          $ref: '#/components/schemas/SecurityAlertKindEnum'
+        code:
+          type: string
+          minLength: 1
+          maxLength: 60
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        detail:
+          type: string
+        actor_label:
+          type: string
+          maxLength: 150
+        target_repr:
+          type: string
+          maxLength: 255
+        ip_address:
+          type: string
+          nullable: true
+          minLength: 1
+        count:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+        acknowledged_at:
+          type: string
+          format: date-time
+          nullable: true
+        note:
+          type: string
+          maxLength: 500
+        audit:
+          type: integer
+          nullable: true
+      required:
+      - code
+      - title
+    SecurityAlertSeverityEnum:
+      enum:
+      - info
+      - warning
+      - critical
+      type: string
+      description: |-
+        * `info` - For information
+        * `warning` - Review
+        * `critical` - Act now
     SecurityDevice:
       type: object
       properties:

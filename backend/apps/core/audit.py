@@ -7,7 +7,7 @@ def audit(action, *, category="general", target=None, actor=None, changes=None, 
     request = request or get_request()
     if actor is None and request is not None and getattr(request, "user", None) and request.user.is_authenticated:
         actor = request.user
-    return AuditLog.objects.create(
+    log = AuditLog.objects.create(
         actor=actor if (actor and getattr(actor, "pk", None)) else None,
         actor_label=(getattr(actor, "email", "") or str(actor or "system"))[:150],
         category=category,
@@ -20,3 +20,7 @@ def audit(action, *, category="general", target=None, actor=None, changes=None, 
         ip_address=client_ip(request),
         user_agent=(request.META.get("HTTP_USER_AGENT", "")[:255] if request else ""),
     )
+    from .security_alerts import raise_from_audit
+
+    raise_from_audit(log)
+    return log

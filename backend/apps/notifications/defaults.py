@@ -125,13 +125,17 @@ DEFAULTS = {
                "Support desk → WhatsApp."),
         "sw": ("Mteja anasubiri WhatsApp", "{name} ({phone}) anaomba kuzungumza na mtu kwenye WhatsApp."),
     },
+    "fraud_alert": {
+        "en": ("{severity}: {title}", "{detail} Review it in Admin → Security & fraud."),
+        "sw": ("{severity}: {title}", "{detail} Angalia kwenye Admin → Security & fraud."),
+    },
     "generic": {"en": ("{title}", "{body}"), "sw": ("{title}", "{body}")},
 }
 
 CATEGORY = {
     "renewal_reminder": "billing", "payment_confirmation": "billing", "payment_failed": "billing", "invoice_issued": "billing",
     "package_changed": "billing", "balance_received": "billing", "provisioning_delayed": "service",
-    "provisioning_delayed_customer": "billing", "payment_review": "billing", "whatsapp_handover": "support",
+    "provisioning_delayed_customer": "billing", "payment_review": "billing", "whatsapp_handover": "support", "fraud_alert": "security",
     "service_interruption": "service", "network_restored": "service", "incident_update": "service",
     "maintenance_scheduled": "service", "new_offer": "marketing", "referral_reward": "rewards",
     "ticket_update": "support", "technician_appointment": "support", "security_alert": "security",

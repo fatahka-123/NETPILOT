@@ -20,10 +20,15 @@ def record_login(user, event, request, email=""):
 
 def register_failure(user):
     user.failed_logins += 1
-    if user.failed_logins >= MAX_FAILED:
+    locked = user.failed_logins >= MAX_FAILED
+    if locked:
         user.locked_until = timezone.now() + timedelta(minutes=LOCK_MINUTES)
         user.failed_logins = 0
     user.save(update_fields=["failed_logins", "locked_until"])
+    if locked:
+        from apps.core.audit import audit
+
+        audit("auth.account_locked", category="auth", target=user, actor=None, metadata={"role": user.role})
 
 
 def issue_otp(destination, purpose, user=None, ttl_minutes=10):

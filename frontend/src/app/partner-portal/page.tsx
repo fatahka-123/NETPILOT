@@ -8,12 +8,16 @@ import { Alert, Badge, Button, Card, Field, Input, Loading, Select, Stat, Table,
 import { download, post } from "@/lib/api";
 import { dt, kes } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
+import { STAFF_ROLES, useAuth } from "@/lib/auth";
 
 function Overview() {
   const { data, error, loading } = useApi<any>("/partners/partners/dashboard/");
+  const { user } = useAuth();
   const toast = useToast();
   if (loading) return <Loading />;
-  if (error) return <Alert tone="info">No partner profile is linked to your login. <a className="link" href="/partners">Apply to become a partner</a>.</Alert>;
+  if (error) return user && STAFF_ROLES.includes(user.role)
+    ? <Alert tone="info">This is the portal partners see. As staff you manage partners in <a className="link" href="/admin/partners">Admin → Partners & resellers</a>.</Alert>
+    : <Alert tone="info">No partner profile is linked to your login. <a className="link" href="/partners">Apply to become a partner</a>.</Alert>;
   const p = data.partner;
   return (
     <div className="space-y-6">

@@ -194,3 +194,87 @@ class TestimonialViewSet(NetPilotViewSet):
 
             raise ValidationError("Record the customer's consent before publishing a testimonial.")
         super().perform_update(serializer)
+
+
+from rest_framework import serializers as _serializers
+
+from .models import SecurityAlert
+
+
+class SecurityAlertSerializer(_serializers.ModelSerializer):
+    severity_label = _serializers.CharField(source="get_severity_display", read_only=True)
+    kind_label = _serializers.CharField(source="get_kind_display", read_only=True)
+    acknowledged_by_name = _serializers.SerializerMethodField()
+
+    class Meta:
+        model = SecurityAlert
+        fields = ["id", "severity", "severity_label", "kind", "kind_label", "code", "title", "detail", "actor_label",
+                  "target_repr", "ip_address", "count", "created_at", "last_seen_at", "acknowledged_at",
+                  "acknowledged_by_name", "note", "audit"]
+
+    def get_acknowledged_by_name(self, a):
+        u = a.acknowledged_by
+        return (u.get_full_name() or u.email) if u else ""
+
+
+class SecurityAlertViewSet(viewsets.ReadOnlyModelViewSet):
+    """Admin → Security & fraud: alerts raised from the audit trail, newest first, with acknowledge."""
+
+    serializer_class = SecurityAlertSerializer
+    permission_classes = [HasCode.of("audit.view")]
+    filterset_fields = ["severity", "kind", "code"]
+    search_fields = ["title", "detail", "actor_label", "target_repr"]
+
+    def get_queryset(self):
+        from .models import SecurityAlert
+
+        qs = SecurityAlert.objects.select_related("acknowledged_by")
+        state = self.request.query_params.get("state")
+        if state == "open":
+            qs = qs.filter(acknowledged_at__isnull=True)
+        elif state == "done":
+            qs = qs.filter(acknowledged_at__isnull=False)
+        return qs
+
+    @decorators.action(detail=False, methods=["get"])
+    def summary(self, request):
+        from datetime import timedelta
+
+        from django.db.models import Count
+        from django.utils import timezone
+
+        from .models import SecurityAlert
+
+        open_qs = SecurityAlert.objects.filter(acknowledged_at__isnull=True)
+        by = {r["severity"]: r["n"] for r in open_qs.values("severity").annotate(n=Count("id"))}
+        day = SecurityAlert.objects.filter(last_seen_at__gte=timezone.now() - timedelta(days=1))
+        return response.Response({"open_critical": by.get("critical", 0), "open_warning": by.get("warning", 0),
+                                  "open_info": by.get("info", 0), "last_24h": day.count(),
+                                  "by_kind": {r["kind"]: r["n"] for r in open_qs.values("kind").annotate(n=Count("id"))}})
+
+    @decorators.action(detail=True, methods=["post"])
+    def acknowledge(self, request, pk=None):
+        from django.utils import timezone
+
+        a = self.get_object()
+        a.acknowledged_by, a.acknowledged_at = request.user, timezone.now()
+        a.note = (request.data.get("note") or "")[:500]
+        a.save(update_fields=["acknowledged_by", "acknowledged_at", "note"])
+        audit("security.alert_reviewed", category="general", target=a, metadata={"note": a.note})
+        return response.Response(self.get_serializer(a).data)
+
+    @decorators.action(detail=False, methods=["post"])
+    def acknowledge_all(self, request):
+        from django.utils import timezone
+
+        from .models import SecurityAlert
+
+        sev = request.data.get("severity")
+        qs = SecurityAlert.objects.filter(acknowledged_at__isnull=True)
+        if sev:
+            qs = qs.filter(severity=sev)
+        if not sev or sev == "critical":
+            qs = qs.exclude(severity="critical")  # critical alerts are reviewed one by one
+        n = qs.update(acknowledged_by=request.user, acknowledged_at=timezone.now(), note="Marked reviewed in bulk")
+        audit("security.alerts_bulk_reviewed", category="general", metadata={"count": n, "severity": sev or "all"})
+        return response.Response({"acknowledged": n})

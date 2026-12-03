@@ -38,8 +38,9 @@ def provision_voucher(voucher, location, seconds=None):
         result = {"radius": True}
     else:
         mikrotik.call(router, "ensure_hotspot_profile", pkg.profile_name, pkg.rate_limit(), shared)
+        limit_minutes = max(1, (int(seconds) + 59) // 60) if seconds is not None else minutes
         result = mikrotik.call(router, "upsert_hotspot_user", voucher.code, voucher.password, pkg.profile_name,
-                               _limit_uptime(minutes), f"NetPilot voucher {voucher.code}")
+                               _limit_uptime(limit_minutes), f"NetPilot voucher {voucher.code}")
     voucher.provisioned = True
     voucher.save(update_fields=["provisioned"])
     return result
@@ -61,7 +62,8 @@ def generate_batch(product, quantity, created_by, location=None, valid_days=90, 
             codes.add(c)
     Voucher.objects.bulk_create([Voucher(code=c, password=Voucher.new_code()[:6], product=product, batch=batch, location=location,
                                          valid_until=batch.valid_until) for c in codes])
-    audit("hotspot.voucher_batch", target=batch, actor=created_by, metadata={"quantity": quantity})
+    audit("hotspot.voucher_batch", target=batch, actor=created_by,
+          metadata={"quantity": quantity, "package": product.name, "value": str(product.price * quantity)})
     return batch
 
 

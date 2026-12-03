@@ -247,3 +247,36 @@ class Testimonial(TimeStampedModel):
     rating = models.PositiveSmallIntegerField(default=5)
     consent_recorded_at = models.DateTimeField(null=True, blank=True)
     is_published = models.BooleanField(default=False)
+
+
+class SecurityAlert(models.Model):
+    """Something the owner should know about: money moved by hand, free service given, access changed, or a likely
+    attack. Raised automatically from the audit trail (see core.security_alerts); repeats are grouped."""
+
+    SEVERITY_CHOICES = [("info", "For information"), ("warning", "Review"), ("critical", "Act now")]
+    KIND_CHOICES = [("money", "Money & free service"), ("access", "Staff access & permissions"),
+                    ("settings", "Payment & system settings"), ("attack", "Possible attack"), ("data", "Customer data")]
+    severity = models.CharField(max_length=10, choices=SEVERITY_CHOICES, default="warning", db_index=True)
+    kind = models.CharField(max_length=10, choices=KIND_CHOICES, default="money", db_index=True)
+    code = models.CharField(max_length=60, db_index=True)
+    title = models.CharField(max_length=200)
+    detail = models.TextField(blank=True)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    actor_label = models.CharField(max_length=150, blank=True)
+    target_repr = models.CharField(max_length=255, blank=True)
+    audit = models.ForeignKey(AuditLog, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+    group_key = models.CharField(max_length=160, blank=True, db_index=True)
+    count = models.PositiveIntegerField(default=1)
+    last_seen_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    acknowledged_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                        related_name="+")
+    acknowledged_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    note = models.CharField(max_length=500, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ["-last_seen_at"]
+
+    def __str__(self):
+        return self.title

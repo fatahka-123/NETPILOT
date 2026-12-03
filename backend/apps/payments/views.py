@@ -241,6 +241,9 @@ class MpesaCallbackView(views.APIView):
     def post(self, request, kind, token):
         cfg, ip_ok, ip = _callback_checks(request, token)
         token_valid = cfg is not None
+        if not token_valid or not ip_ok:
+            audit("payment.callback_rejected", category="payment",
+                  metadata={"kind": kind, "reason": "bad callback key" if not token_valid else "address not allowed"})
         if kind == "stk":
             ok, _ = services.process_stk_callback(request.data, source_ip=ip, token_valid=token_valid, ip_allowed=ip_ok,
                                                   config=cfg)
@@ -401,6 +404,9 @@ class WalletViewSet(NetPilotViewSet):
 
         d = s.validated_data
         customer = get_object_or_404(Customer, pk=d["customer"])
+        limit = Decimal(str(getattr(settings, "NETPILOT_STAFF_CREDIT_LIMIT", 5000)))
+        if d["amount"] > limit and request.user.role not in ("super_admin", "isp_owner"):
+            raise PermissionDenied(f"Staff can give at most KES {limit:,.0f} credit at a time. Ask the owner for more.")
         if d["amount"] > 0:
             tx = add_credit(customer, d["amount"], "adjustment", d["reason"], expires_at=d.get("expires_at"),
                             created_by=request.user)

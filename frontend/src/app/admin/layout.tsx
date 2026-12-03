@@ -1,5 +1,5 @@
 "use client";
-import { Award, BarChart3, Boxes, Briefcase, Building2, ClipboardList, Cpu, FileText, Handshake, LayoutDashboard, Map, MessageCircle, Package, Settings, ShieldCheck, Users, Wallet, Wifi } from "lucide-react";
+import { Award, BarChart3, Boxes, Briefcase, Building2, ClipboardList, Cpu, FileText, Handshake, LayoutDashboard, Map, MessageCircle, Package, Settings, ShieldAlert, ShieldCheck, Users, Wallet, Wifi } from "lucide-react";
 import AppShell from "@/components/AppShell";
 import { STAFF_ROLES } from "@/lib/auth";
 
@@ -27,6 +27,7 @@ const NAV = [
   { title: "Administration", items: [
     { href: "/admin/employees", label: "Employees & roles", icon: Briefcase, code: "staff.view" },
     { href: "/admin/settings", label: "Settings & integrations", icon: Settings, code: "settings.manage" },
+    { href: "/admin/security", label: "Security & fraud", icon: ShieldAlert, code: "audit.view" },
     { href: "/admin/audit", label: "Audit trail", icon: ShieldCheck, code: "audit.view" },
     { href: "/noc", label: "Network Operations", icon: FileText, code: "network.view" },
   ] },

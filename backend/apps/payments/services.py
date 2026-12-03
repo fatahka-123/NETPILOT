@@ -16,7 +16,7 @@ from decimal import Decimal
 from django.db import IntegrityError, transaction
 from django.db.models import F
 from django.utils import timezone
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from apps.accounts.validators import normalize_ke_phone, validate_ke_phone
 from apps.core.audit import audit
@@ -498,6 +498,13 @@ def simulate_demo_callback(pay, success=True):
     """DEMO MODE ONLY — builds a Safaricom-shaped callback with a DEMO receipt and processes it."""
     if not pay.is_demo:
         raise ValidationError("Simulation is only available for demo-mode payments.")
+    from .mpesa_config import active_environment
+
+    mode = active_environment()
+    if mode != "demo":
+        # A payment started while M-Pesa was in demo mode must not be "paid" for free after going live.
+        audit("payment.demo_blocked", category="payment", target=pay, metadata={"mode": mode})
+        raise PermissionDenied("Payments can only be simulated while M-Pesa is in demo mode.")
     payload = {"Body": {"stkCallback": {
         "MerchantRequestID": pay.merchant_request_id, "CheckoutRequestID": pay.checkout_request_id,
         "ResultCode": 0 if success else 1032,
@@ -549,12 +556,19 @@ def record_manual_payment(*, customer, amount, method, reference, purpose="topup
     """Cash/bank payments recorded by finance staff (finance.manage). Fully audited."""
     if method not in ("cash", "bank"):
         raise ValidationError({"method": "Manual payments must be cash or bank."})
+    reference = (reference or "").strip()
+    if len(reference) < 4:
+        raise ValidationError({"reference": "Enter the receipt, bank slip or transaction number (at least 4 characters)."})
+    # The same receipt can't pay twice: each cash receipt / bank reference is recorded once only.
+    if Payment.objects.filter(verification_method="staff_recorded", method=method,
+                              result_description__iexact=f"Recorded by staff: {reference}"[:255]).exists():
+        raise ValidationError({"reference": "This receipt/reference has already been recorded."})
     pay = Payment.objects.create(customer=customer, amount=amount, method=method, purpose=purpose, subscription=subscription,
                                  product=subscription.package if subscription else None, status="completed",
                                  reference=new_reference("MN"), result_description=f"Recorded by staff: {reference}"[:255],
                                  verified_at=timezone.now(), verification_method="staff_recorded", initiated_by=recorded_by)
     audit("payment.manual_recorded", category="payment", target=pay, actor=recorded_by,
-          metadata={"method": method, "external_reference": reference})
+          metadata={"method": method, "external_reference": reference, "amount": str(amount)})
     transaction.on_commit(lambda: fulfil_payment(pay.pk))
     return pay
 

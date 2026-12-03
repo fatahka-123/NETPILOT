@@ -23,7 +23,7 @@ export default function Smart() {
     <div>
       <PageHeader title="Smart living" actions={<><DemoBadge show={dash.data?.simulated} label="Demo hub (simulated devices)" /><Select aria-label="Property" value={id} onChange={(e) => setPid(e.target.value)} options={props.data.results.map((p: any) => ({ value: p.id, label: p.name }))} /></>} />
       <Tabs value={tab} onChange={setTab} tabs={[{ value: "devices", label: "Rooms & devices" }, { value: "automations", label: "Automations" }, { value: "members", label: "Members & guests" }, { value: "manage", label: "Manage devices" }]} />
-      {tab === "devices" && (dash.loading ? <Loading /> : (
+      {tab === "devices" && (dash.loading || !dash.data ? <Loading /> : (
         <div className="space-y-6">
           {dash.data.rooms.map((r: any) => (
             <Card key={r.id} title={r.name}>

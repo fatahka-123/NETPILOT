@@ -285,14 +285,36 @@ class UserAdminViewSet(NetPilotViewSet):
         # Only people who can manage permissions see every account; others see staff only.
         return qs if user.has_code("permissions.manage") else qs.filter(role__in=STAFF_ROLES)
 
+    PROTECTED_ROLES = ("super_admin", "isp_owner")
+    POWERFUL_CODES = ("*", "permissions.manage", "finance.adjust", "staff.manage")
+
+    def _is_owner(self):
+        return self.request.user.role in self.PROTECTED_ROLES
+
+    def _refuse(self, target, attempt, message):
+        audit("staff.blocked", category="permission", target=target, metadata={"attempt": attempt})
+        raise PermissionDenied(message)
+
     def _guard_role_change(self, serializer):
         new_role = serializer.validated_data.get("role")
         extra = serializer.validated_data.get("extra_permissions")
-        changing = (new_role and (not serializer.instance or new_role != serializer.instance.role)) or extra is not None
+        target = serializer.instance
+        changing = (new_role and (not target or new_role != target.role)) or extra is not None
         if changing and not self.request.user.has_code("permissions.manage"):
             raise PermissionDenied("Changing roles or permissions requires permissions.manage")
-        if new_role in ("super_admin", "isp_owner") and self.request.user.role not in ("super_admin", "isp_owner"):
-            raise PermissionDenied("Only an owner or super administrator can grant that role.")
+        if new_role in self.PROTECTED_ROLES and not self._is_owner():
+            self._refuse(target or self.request.user, f"grant the {new_role} role", "Only an owner or super administrator can grant that role.")
+        if extra and any(p in self.POWERFUL_CODES or p.endswith(".*") for p in extra) and not self._is_owner():
+            self._refuse(target or self.request.user, "grant powerful extra permissions",
+                         "Only an owner or super administrator can grant these permissions.")
+        if target is not None:
+            # Owner and super-admin accounts can only be changed by an owner or super admin — otherwise a manager could
+            # reset the owner's password or email and take the whole system over.
+            if target.role in self.PROTECTED_ROLES and not self._is_owner():
+                self._refuse(target, "change an owner account", "Only an owner or super administrator can change this account.")
+            if target.pk == self.request.user.pk and (changing or serializer.validated_data.get("is_active") is False):
+                self._refuse(target, "change their own role or permissions",
+                             "You can't change your own role, permissions or status. Ask another administrator.")
 
     def perform_create(self, serializer):
         self._guard_role_change(serializer)
@@ -301,12 +323,26 @@ class UserAdminViewSet(NetPilotViewSet):
 
     def perform_update(self, serializer):
         self._guard_role_change(serializer)
-        before = {"role": serializer.instance.role, "is_active": serializer.instance.is_active}
+        inst = serializer.instance
+        before = {"role": inst.role, "is_active": inst.is_active}
+        old_email = inst.email
+        pw_changed = bool(serializer.validated_data.get("password")) and inst.pk != self.request.user.pk
+        extra = serializer.validated_data.get("extra_permissions")
         user = serializer.save()
-        audit("staff.update", category="permission", target=user,
-              changes={"before": before, "after": {"role": user.role, "is_active": user.is_active}})
+        changes = {"before": before, "after": {"role": user.role, "is_active": user.is_active}}
+        if pw_changed:
+            changes["password_changed"] = True
+        if user.email != old_email:
+            changes["email_changed"] = True
+        if extra is not None:
+            changes["extra_permissions"] = list(extra)
+        audit("staff.update", category="permission", target=user, changes=changes)
 
     def perform_destroy(self, instance):
+        if instance.role in self.PROTECTED_ROLES and not self._is_owner():
+            self._refuse(instance, "deactivate an owner account", "Only an owner or super administrator can deactivate this account.")
+        if instance.pk == self.request.user.pk:
+            raise PermissionDenied("You can't deactivate your own account.")
         instance.is_active = False  # never hard-delete accounts; keeps audit integrity
         instance.save()
         audit("staff.deactivate", category="permission", target=instance)
@@ -320,6 +356,14 @@ class RoleViewSet(NetPilotViewSet):
     manage_code = "permissions.manage"
     http_method_names = ["get", "patch", "head", "options"]
     audit_category = "permission"
+
+    def perform_update(self, serializer):
+        if self.request.user.role not in ("super_admin", "isp_owner"):
+            audit("staff.blocked", category="permission", target=serializer.instance, metadata={"attempt": "change role permissions"})
+            raise PermissionDenied("Only an owner or super administrator can change what a role is allowed to do.")
+        if serializer.instance.code in ("super_admin", "isp_owner"):
+            raise PermissionDenied("The owner and super administrator roles always have full access.")
+        super().perform_update(serializer)
 
     @decorators.action(detail=False, methods=["get"])
     def matrix(self, request):

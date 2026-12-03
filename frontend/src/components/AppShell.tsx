@@ -127,6 +127,13 @@ export default function AppShell({ nav, children, portal, allow }: { nav: NavGro
   }
 
   const visible = nav.map((g) => ({ ...g, items: g.items.filter((i) => !i.code || can(i.code)) })).filter((g) => g.items.length);
+  // A page this account's role doesn't cover (typed address, old bookmark): say so clearly instead of showing errors.
+  const all = nav.flatMap((g) => g.items);
+  const root = all.reduce((r, i) => (i.href.length < r.length ? i.href : r), all[0]?.href ?? "/");
+  const page = all.filter((i) => path === i.href || (i.href !== root && path.startsWith(i.href + "/")))
+    .sort((a, b) => b.href.length - a.href.length)[0];
+  const blocked = !!page?.code && !can(page.code);
+  const firstAllowed = visible[0]?.items[0];
   const Sidebar = (
     <nav aria-label={`${portal} navigation`} className="flex h-full flex-col">
       <div className="flex h-16 items-center gap-2 px-5"><Link href="/" aria-label="NetPilot home"><Logo /></Link></div>
@@ -174,7 +181,12 @@ export default function AppShell({ nav, children, portal, allow }: { nav: NavGro
           <button onClick={async () => { await logout(); router.push("/login"); }} aria-label="Sign out" className="rounded-xl p-2 text-slate-500 hover:bg-slate-100 dark:hover:bg-white/5"><LogOut className="h-5 w-5" /></button>
         </div>
       </header>
-      <main className="mx-auto max-w-7xl p-4 sm:p-6 lg:p-8">{children}</main>
+      <main className="mx-auto max-w-7xl p-4 sm:p-6 lg:p-8">{blocked ? (
+            <div className="mx-auto max-w-md py-16 text-center">
+              <h1 className="text-xl font-bold">{page!.label} isn't part of your role</h1>
+              <p className="mt-2 text-sm text-slate-500">You're signed in as <b>{user.full_name || user.email}</b> ({user.role_label}). Ask an administrator if you need access.</p>
+              {firstAllowed && <Button className="mt-6" href={firstAllowed.href}>Go to {firstAllowed.label}</Button>}
+            </div>) : children}</main>
     </div>
   );
 }

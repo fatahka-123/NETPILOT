@@ -356,3 +356,6 @@ METRICS_TOKEN = env("METRICS_TOKEN", "")
 
 # Public website origin used in links we generate (referrals, certificates, share links, QR codes).
 PUBLIC_SITE_URL = env("PUBLIC_SITE_URL", env("RENDER_EXTERNAL_URL", "http://localhost:3000")).rstrip("/")
+# Limits on what staff (other than the owner/super admin) can give away in one go. Bigger amounts need the owner.
+NETPILOT_STAFF_CREDIT_LIMIT = int(env("NETPILOT_STAFF_CREDIT_LIMIT", "5000"))
+NETPILOT_STAFF_FREE_DAYS_LIMIT = int(env("NETPILOT_STAFF_FREE_DAYS_LIMIT", "31"))

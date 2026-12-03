@@ -301,7 +301,10 @@ class PortalFreeAccessView(views.APIView):
         if not guest:
             raise ValidationError("Verify your phone number first.")
         today = timezone.now().replace(hour=0, minute=0, second=0, microsecond=0)
-        if HotspotSession.objects.filter(location=loc, phone=guest.phone, is_free_access=True, started_at__gte=today).exists():
+        mac = (request.data.get("mac", "") or "")[:17]
+        used = HotspotSession.objects.filter(location=loc, is_free_access=True, started_at__gte=today)
+        # Once a day per phone number AND per device, so switching SIM cards doesn't give endless free time.
+        if used.filter(phone=guest.phone).exists() or (mac and used.filter(mac_address__iexact=mac).exists()):
             raise ValidationError("Free access already used today. Choose a package to continue.")
         from apps.catalog.models import Product
 
@@ -311,8 +314,8 @@ class PortalFreeAccessView(views.APIView):
         now = timezone.now()
         v.first_used_at, v.expires_at, v.status = now, now + timedelta(minutes=loc.free_minutes), "active"
         v.save()
-        services.provision_voucher(v, loc)
-        HotspotSession.objects.create(voucher=v, location=loc, phone=guest.phone, mac_address=request.data.get("mac", "")[:17],
+        services.provision_voucher(v, loc, seconds=loc.free_minutes * 60)  # router gets the free minutes, not the package time
+        HotspotSession.objects.create(voucher=v, location=loc, phone=guest.phone, mac_address=mac,
                                       ip_address=client_ip(request), started_at=now, expires_at=v.expires_at, is_free_access=True)
         return response.Response({"username": v.code, "password": v.password, "expires_at": v.expires_at,
                                   "login_url": loc.login_url})

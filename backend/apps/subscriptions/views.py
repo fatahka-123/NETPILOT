@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 from rest_framework import decorators, response, status
@@ -219,6 +220,11 @@ class SubscriptionViewSet(NetPilotViewSet):
         if not reason:
             raise ValidationError({"reason": "A reason is required for manual activation."})
         days = to_int(request.data.get("days"), 0) or None
+        if days and days < 0:
+            raise ValidationError({"days": "Enter a positive number of days."})
+        limit = getattr(settings, "NETPILOT_STAFF_FREE_DAYS_LIMIT", 31)
+        if days and days > limit and request.user.role not in ("super_admin", "isp_owner"):
+            raise PermissionDenied(f"Staff can give at most {limit} free days at a time. Ask the owner for more.")
         sub = services.activate_or_extend(self.get_object(), minutes=days * 1440 if days else None, actor=request.user)
         audit("subscription.manual_activate", category="payment", target=sub, metadata={"reason": reason, "days": days})
         return response.Response(SubscriptionSerializer(sub).data)
