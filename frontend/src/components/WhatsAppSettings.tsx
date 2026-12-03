@@ -5,6 +5,8 @@ import { Alert, Badge, Button, Card, Field, Input, Loading, Select, Stat, useToa
 import { api, post } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useApi } from "@/lib/hooks";
+import { QRCodeCanvas } from "qrcode.react";
+import { WhatsAppQR, waLink } from "@/components/WhatsAppLink";
 
 const SECRET_LABEL: Record<string, string> = { access_token: "Permanent access token", app_secret: "App secret" };
 
@@ -49,6 +51,34 @@ function Simulator() {
         <Button type="submit" loading={busy}><Send className="h-4 w-4" />Send</Button>
         <Button type="button" variant="ghost" onClick={() => setLog([])}>Clear</Button>
       </form>
+    </Card>
+  );
+}
+
+function CustomerQR({ number }: { number: string }) {
+  const toast = useToast();
+  const link = number ? waLink(number) : "";
+  const download = () => {
+    const c = document.getElementById("np-wa-qr") as HTMLCanvasElement | null;
+    if (!c) return;
+    const a = document.createElement("a");
+    a.href = c.toDataURL("image/png"); a.download = "netpilot-whatsapp-qr.png"; a.click();
+  };
+  return (
+    <Card title="Customer QR code" subtitle="Customers scan it with their phone camera or WhatsApp and land straight in your WhatsApp chat. It's also shown on the customer portal's WhatsApp page.">
+      <div className="flex flex-wrap items-center gap-6">
+        <WhatsAppQR value={link} size={180} />
+        <div className="space-y-2 text-sm">
+          {number ? <>
+            <p>Opens a chat with <b>+{number}</b> with “hi” ready to send, so the bot answers with the menu.</p>
+            <p className="break-all text-xs text-slate-500">{link}</p>
+            <div className="flex gap-2"><Button size="sm" onClick={download}>Download PNG for printing</Button>
+              <Button size="sm" variant="outline" onClick={() => copy(link, toast)}>Copy link</Button></div>
+            <p className="text-xs text-slate-500">It follows the business number above: change the number and the code changes with it, so reprint only if you change numbers.</p>
+          </> : <p className="text-slate-500">Add the customer-facing WhatsApp number above (or WHATSAPP_BUSINESS_NUMBER in Render) and the QR code appears here.</p>}
+        </div>
+        {number && <QRCodeCanvas id="np-wa-qr" value={link} size={1024} level="M" marginSize={4} className="hidden" />}
+      </div>
     </Card>
   );
 }
@@ -113,6 +143,7 @@ export default function WhatsAppSettings() {
           <p className="text-xs text-slate-500">The verify token stays the same across restarts unless you change the server's secret key.</p>
         </div>
       </Card>
+      <CustomerQR number={data.business_number} />
       {manage && <Simulator />}
     </div>
   );
