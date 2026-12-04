@@ -74,6 +74,7 @@ function Portal() {
       const started = routerLogin ? await post("/hotspot/portal/login/", { location: slug, code: s.voucher.code, mac }).catch(() => null) : null;
       setCreds(started || fallback); setStep("done"); return true;
     }
+    if (s.payment_status === "review") { setErr("We received a different amount than the package price. Our team will check it and send your code by SMS."); setStep("pay"); setPurchase(null); return true; }
     if (["failed", "cancelled"].includes(s.status) || ["failed", "cancelled", "timeout"].includes(s.payment_status)) { setErr("Payment was not completed. You can try again."); setStep("pay"); setPurchase(null); return true; }
     return false;
   }, 3000, step === "waiting");

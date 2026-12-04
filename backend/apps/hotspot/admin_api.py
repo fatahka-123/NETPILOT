@@ -136,6 +136,10 @@ class OverviewView(_Base):
             "active_locations": sum(1 for l in locs if l.status == "online" or l.live),
             "total_locations": len(locs),
             "routers_online": routers.filter(status="online").count(), "routers_total": routers.count(),
+            # Paid codes the venue router hasn't received yet (it was offline); sent automatically when it's back.
+            "codes_waiting_for_router": Voucher.objects.filter(status__in=("sold", "active"), provisioned=False,
+                                                               location__router__isnull=False,
+                                                               created_at__gte=now - timedelta(days=8)).count(),
             "last_7_days": [{"date": d.date().isoformat(), "revenue": _num((daily.get(d.date()) or {}).get("rev")),
                              "purchases": (daily.get(d.date()) or {}).get("n", 0)} for d in week],
             "recent": [{"id": p.id, "customer": mask(p.phone), "package": p.product.name, "location": p.location.name,

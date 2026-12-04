@@ -54,6 +54,7 @@ class Voucher(TimeStampedModel):
     product = models.ForeignKey("catalog.Product", on_delete=models.PROTECT)
     batch = models.ForeignKey(VoucherBatch, on_delete=models.CASCADE, null=True, blank=True, related_name="vouchers")
     location = models.ForeignKey(HotspotLocation, on_delete=models.SET_NULL, null=True, blank=True, help_text="Blank = any location")
+    applied_rate = models.CharField(max_length=64, blank=True, help_text="Speed last confirmed by the router/RADIUS")
     status = models.CharField(max_length=10, choices=STATUS_CHOICES, default="available", db_index=True)
     phone = models.CharField(max_length=15, blank=True)
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True)
@@ -72,7 +73,7 @@ class Voucher(TimeStampedModel):
 
 
 class HotspotPurchase(TimeStampedModel):
-    STATUS_CHOICES = [("pending", "Awaiting payment"), ("paid", "Paid"), ("failed", "Failed")]
+    STATUS_CHOICES = [("pending", "Awaiting payment"), ("paid", "Paid"), ("failed", "Failed"), ("refunded", "Refunded")]
     location = models.ForeignKey(HotspotLocation, on_delete=models.PROTECT, related_name="purchases")
     product = models.ForeignKey("catalog.Product", on_delete=models.PROTECT)
     phone = models.CharField(max_length=15)
@@ -102,7 +103,8 @@ class HotspotSession(TimeStampedModel):
     status = models.CharField(max_length=10, choices=STATUS_CHOICES, default="active", db_index=True)
     is_free_access = models.BooleanField(default=False)
     END_REASONS = [("time_up", "Time used up"), ("data_cap", "Data bundle used up"), ("staff", "Disconnected by staff"),
-                   ("revoked", "Voucher revoked"), ("", "")]
+                   ("revoked", "Voucher revoked"),
+                   ("refund", "Payment refunded"), ("", "")]
     end_reason = models.CharField(max_length=10, choices=END_REASONS, blank=True)
     ended_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     usage_synced_at = models.DateTimeField(null=True, blank=True)

@@ -40,6 +40,7 @@ export function Overview() {
         <Stat icon={MapPin} label="Active locations" value={d.active_locations} hint={`of ${d.total_locations} · routers ${d.routers_online}/${d.routers_total} online`} tone="blue" />
         <Stat icon={Smartphone} label="Today's purchases" value={d.purchases_today} hint={`${d.pending_today} pending · ${d.failed_today} failed`} tone="amber" />
       </div>
+      {d.codes_waiting_for_router > 0 && <Alert tone="warning" className="mt-4">{d.codes_waiting_for_router} paid Wi-Fi code{d.codes_waiting_for_router === 1 ? " is" : "s are"} waiting for a venue router that's offline. They're sent automatically every 3 minutes once it's back; guests can still sign in through the Wi-Fi page.</Alert>}
       <div className="grid gap-6 lg:grid-cols-3">
         <Card className="lg:col-span-2" title="Revenue, last 7 days" action={<Button size="sm" variant="ghost" onClick={reload}><RefreshCw className="h-4 w-4" /></Button>}>
           <Bars data={d.last_7_days.map((r: any) => ({ ...r, day: r.date.slice(5) }))} x="day" y="revenue" format={(v) => `KSh ${Number(v).toLocaleString()}`} />

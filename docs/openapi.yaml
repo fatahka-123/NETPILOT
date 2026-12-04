@@ -52000,9 +52000,11 @@ components:
       - data_cap
       - staff
       - revoked
+      - refund
       type: string
       description: "* `time_up` - Time used up\n* `data_cap` - Data bundle used up\n*
-        `staff` - Disconnected by staff\n* `revoked` - Voucher revoked\n* `` - "
+        `staff` - Disconnected by staff\n* `revoked` - Voucher revoked\n* `refund`
+        - Payment refunded\n* `` - "
     Enrollment:
       type: object
       properties:
@@ -57274,6 +57276,9 @@ components:
           type: boolean
         sync_status:
           $ref: '#/components/schemas/SyncStatusEnum'
+        applied_rate:
+          type: string
+          maxLength: 64
         last_synced_at:
           type: string
           format: date-time
@@ -72358,6 +72363,10 @@ components:
         password:
           type: string
           maxLength: 16
+        applied_rate:
+          type: string
+          description: Speed last confirmed by the router/RADIUS
+          maxLength: 64
         status:
           $ref: '#/components/schemas/VoucherStatusEnum'
         phone:
@@ -72497,6 +72506,10 @@ components:
           type: string
           minLength: 1
           maxLength: 16
+        applied_rate:
+          type: string
+          description: Speed last confirmed by the router/RADIUS
+          maxLength: 64
         status:
           $ref: '#/components/schemas/VoucherStatusEnum'
         phone:

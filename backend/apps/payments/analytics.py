@@ -12,7 +12,8 @@ from .models import Expense, Payment, Refund
 def financial_summary(days=30):
     now = timezone.now()
     since = now - timedelta(days=days)
-    today = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    # "Today" is the business day in Nairobi, the same as every other dashboard (not midnight UTC = 3 a.m. here).
+    today = timezone.localtime(now).replace(hour=0, minute=0, second=0, microsecond=0)
     done = Payment.objects.filter(status__in=["completed", "partially_refunded"])
     period = done.filter(verified_at__gte=since)
     attempts = Payment.objects.filter(created_at__gte=since, method="mpesa_stk")

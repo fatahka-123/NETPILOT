@@ -169,16 +169,39 @@ NO_ACCESS = ("expired", "suspended", "cancelled")
 
 
 def enforce_cutoffs(limit=200):
-    """Every couple of minutes: make sure customers whose plan has ended are really off the network.
+    """Every couple of minutes: make sure the network matches what NetPilot says, in both directions.
 
-    Picks up any expired/suspended/cancelled subscription whose connection is still enabled — because the router
-    or RADIUS couldn't be reached when it ended — and blocks it again and disconnects the live session.
+    1. Plans that ended (expired/suspended/cancelled) but whose login is still enabled — because the router or RADIUS
+       couldn't be reached at the time — are blocked again and the live session disconnected.
+    2. Running plans (active/grace) whose login is still blocked — e.g. a staff restore, auto-renewal or outage credit
+       while the router was offline — are switched back on, so a paying customer is never left off.
+    3. Running plans whose speed on the network differs from what they should have — package speed edited by staff,
+       fair-usage slowdown applied or lifted while the router was offline — get the right speed sent again.
     """
+    from apps.network import provisioning
+
     n = 0
     for sub in (Subscription.objects.filter(status__in=NO_ACCESS, pppoe__is_enabled=True)
                 .select_related("package", "pppoe__router")[:limit]):
         if _network(sub, "suspend") is not None:
             n += 1
+    for sub in (Subscription.objects.filter(status__in=("active", "grace"), pppoe__is_enabled=False,
+                                            package__category="internet")
+                .select_related("package", "pppoe__router")[:limit]):
+        if _network(sub, "restore") is not None:
+            log(sub, "network_reconnected_by_check")
+            n += 1
+    for sub in (Subscription.objects.filter(status__in=("active", "grace"), pppoe__is_enabled=True, package__category="internet")
+                .select_related("package__internet", "pppoe__router")[:limit * 10]):
+        pkg = getattr(sub.package, "internet", None)
+        if not pkg or sub.pppoe.applied_rate == pkg.rate_limit(fup=sub.fup_applied):
+            continue
+        try:
+            provisioning.change_profile(sub)
+            log(sub, "network_speed_resent", rate=pkg.rate_limit(fup=sub.fup_applied))
+            n += 1
+        except Exception as exc:  # noqa: BLE001 — router offline: next run tries again
+            logger.info("speed re-send for sub %s waiting: %s", sub.pk, exc)
     return n
 
 
@@ -332,6 +355,22 @@ def check_all_fair_usage(limit=2000):
         except Exception as exc:  # noqa: BLE001 — one router problem shouldn't stop the rest
             logger.warning("fair-usage check failed for sub %s: %s", sub.pk, exc)
     return n
+
+
+@transaction.atomic
+def take_back_paid_time(sub, pay):
+    """A renewal was fully refunded: remove the time it added. If nothing is left, the plan ends and the line is cut."""
+    sub = Subscription.objects.select_for_update().get(pk=sub.pk)
+    minutes = (pay.product.service_minutes if pay.product_id else sub.package.service_minutes) + int(pay.extra_days or 0) * 1440
+    now = timezone.now()
+    if not sub.expires_at:
+        return sub
+    sub.expires_at = sub.expires_at - timedelta(minutes=minutes)
+    sub.save(update_fields=["expires_at", "updated_at"])
+    log(sub, "refund_time_removed", payment=pay.reference, minutes=minutes)
+    if sub.expires_at <= now and sub.status in ("active", "grace"):
+        _expire(sub)
+    return sub
 
 
 def booked_change(sub):

@@ -131,6 +131,7 @@ def provision(subscription):
     acct.is_enabled = True
     acct.profile = pkg.profile_name
     acct.sync_status = "demo" if finished.status == "simulated" else "synced"
+    acct.applied_rate = pkg.rate_limit(fup=fup)
     acct.last_synced_at = timezone.now()
     acct.last_sync_error = ""
     acct.save()
@@ -178,8 +179,12 @@ def restore(subscription):
     return set_access(subscription, True, "restore")
 
 
-def change_profile(subscription, fup=False):
-    """Apply the subscription's (new) package or FUP speed, then reconnect the session to take effect."""
+def change_profile(subscription, fup=None):
+    """Apply the subscription's (new) package or FUP speed, then reconnect the session to take effect.
+
+    fup=None uses the plan's own state (slowed for fair usage or not)."""
+    if fup is None:
+        fup = bool(subscription.fup_applied)
     acct = getattr(subscription, "pppoe", None)
     if acct is None:
         return provision(subscription)
@@ -200,7 +205,8 @@ def change_profile(subscription, fup=False):
         job.fail(exc)
         raise
     acct.profile = _profile_name(pkg, fup) if router.provisioning_method != "radius" else pkg.profile_name
-    acct.save(update_fields=["profile"])
+    acct.applied_rate = pkg.rate_limit(fup=fup)
+    acct.save(update_fields=["profile", "applied_rate"])
     return job.done()
 
 

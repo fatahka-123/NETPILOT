@@ -259,15 +259,14 @@ class MpesaCallbackView(views.APIView):
             result = request.data.get("Result", {})
             conv = result.get("ConversationID") or result.get("OriginatorConversationID")
             refund = Refund.objects.filter(provider_reference=conv).first() if token_valid else None
-            if refund:
+            if refund and refund.status != "completed":  # a repeated callback must not count the refund twice
                 refund.status = "completed" if str(result.get("ResultCode")) == "0" else "failed"
                 refund.notes = str(result.get("ResultDesc", ""))[:500]
                 refund.save()
                 if refund.status == "completed":
-                    p = refund.payment
-                    p.refunded_amount += refund.amount
-                    p.status = "refunded" if p.refunded_amount >= p.amount else "partially_refunded"
-                    p.save()
+                    from .services import apply_completed_refund
+
+                    apply_completed_refund(refund)
             return response.Response({"ResultCode": 0, "ResultDesc": "Accepted"})
         return response.Response(status=404)
 

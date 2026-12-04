@@ -1,3 +1,4 @@
+import logging
 import secrets
 from datetime import timedelta
 
@@ -9,6 +10,7 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from apps.accounts.validators import normalize_ke_phone, validate_ke_phone
 from apps.core.api import NetPilotViewSet
+from apps.core.audit import audit
 from apps.core.middleware import client_ip
 from apps.core.numbers import to_int
 from apps.core.reports import export
@@ -30,6 +32,8 @@ from .serializers import (
     VoucherBatchSerializer,
     VoucherSerializer,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class PortalThrottle(throttling.AnonRateThrottle):
@@ -147,15 +151,19 @@ class VoucherViewSet(NetPilotViewSet):
         v = self.get_object()
         v.status = "revoked"
         v.save(update_fields=["status"])
-        HotspotSession.objects.filter(voucher=v, status="active").update(status="terminated", ended_at=timezone.now())
-        for loc in HotspotLocation.objects.filter(sessions__voucher=v).distinct():
-            if loc.router:
-                from apps.network import mikrotik
+        HotspotSession.objects.filter(voucher=v, status="active").update(status="terminated", ended_at=timezone.now(),
+                                                                        end_reason="revoked", ended_by=request.user)
+        from .services import cut_off
 
-                try:
-                    mikrotik.call(loc.router, "remove_hotspot_user", v.code)
-                except Exception:  # noqa: BLE001
-                    pass
+        routers = {loc.router for loc in HotspotLocation.objects.filter(Q(sessions__voucher=v) | Q(pk=v.location_id)).distinct() if loc.router}
+        pending = []
+        for router in routers:  # removes the login from the router and RADIUS, and signs out every device
+            try:
+                cut_off(v, router)
+            except Exception as exc:  # noqa: BLE001 — discovery kicks it if it's seen online later
+                pending.append(str(router))
+                logger.warning("Revoke %s: router %s unreachable (%s)", v.code, router, exc)
+        audit("hotspot.voucher_revoked", target=v, metadata={"routers_pending": pending})
         return response.Response(VoucherSerializer(v).data)
 
 
@@ -323,7 +331,7 @@ class PortalFreeAccessView(views.APIView):
             raise ValidationError("Free access is not offered here.")
         if not guest:
             raise ValidationError("Verify your phone number first.")
-        today = timezone.now().replace(hour=0, minute=0, second=0, microsecond=0)
+        today = timezone.localtime().replace(hour=0, minute=0, second=0, microsecond=0)
         mac = (request.data.get("mac", "") or "")[:17]
         used = HotspotSession.objects.filter(location=loc, is_free_access=True, started_at__gte=today)
         # Once a day per phone number AND per device, so switching SIM cards doesn't give endless free time.

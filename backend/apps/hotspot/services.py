@@ -2,6 +2,7 @@ import logging
 from datetime import timedelta
 
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
@@ -59,8 +60,62 @@ def provision_voucher(voucher, location, seconds=None):
         result = mikrotik.call(router, "upsert_hotspot_user", voucher.code, voucher.password, pkg.profile_name,
                                _limit_uptime(limit_minutes), f"NetPilot voucher {voucher.code}", limit_bytes=bytes_left(voucher))
     voucher.provisioned = True
-    voucher.save(update_fields=["provisioned"])
+    voucher.applied_rate = pkg.rate_limit()
+    voucher.save(update_fields=["provisioned", "applied_rate"])
     return result
+
+
+def reconcile_vouchers(limit=300):
+    """Keep routers/RADIUS in step with NetPilot for Wi-Fi codes (runs with the 3-minute usage sync).
+
+    - codes paid for while the venue router was offline are sent to it once it's reachable again;
+    - codes whose package speed was edited get the new speed;
+    - codes moved to another router (venue re-pointed, router renamed) are re-sent there."""
+    now = timezone.now()
+    fixed = failed = 0
+    qs = (Voucher.objects.filter(status__in=("sold", "active"), location__router__isnull=False)
+          .filter(Q(expires_at__isnull=True) | Q(expires_at__gt=now))
+          .select_related("product__internet", "location__router").order_by("-created_at"))
+    for v in qs[:limit * 5]:
+        pkg = getattr(v.product, "internet", None)
+        if not pkg:
+            continue
+        if v.provisioned and v.applied_rate == pkg.rate_limit():
+            continue
+        if not v.provisioned and v.status == "sold" and v.created_at < now - timedelta(days=8):
+            continue  # old unsold-looking stock; expire_vouchers handles it
+        secs = int((v.expires_at - now).total_seconds()) if v.expires_at else None
+        try:
+            provision_voucher(v, v.location, seconds=secs)
+            fixed += 1
+        except Exception as exc:  # noqa: BLE001 — router still offline; next run tries again
+            failed += 1
+            logger.info("Hotspot code %s still waiting for router %s: %s", v.code, v.location.router, exc)
+        if fixed + failed >= limit:
+            break
+    return {"sent": fixed, "waiting": failed}
+
+
+def mark_router_changed(router):
+    """A venue router was renamed or swapped: its codes must be sent again (RADIUS venue lock uses the name)."""
+    return Voucher.objects.filter(location__router=router, status__in=("sold", "active"), provisioned=True).update(provisioned=False)
+
+
+def sync_failed_purchases(payment=None):
+    """A Wi-Fi payment that failed, was cancelled or timed out closes its purchase, so the guest can try again
+    and the admin pages don't show it as waiting forever."""
+    from apps.payments.models import Payment
+
+    bad = ("failed", "cancelled", "timeout")
+    if payment is not None:
+        if payment.hotspot_purchase_id and payment.status in bad:
+            HotspotPurchase.objects.filter(pk=payment.hotspot_purchase_id, status="pending").update(status="failed")
+        return
+    stale = HotspotPurchase.objects.filter(status="pending", created_at__lt=timezone.now() - timedelta(minutes=5))
+    for p in stale[:1000]:
+        statuses = set(Payment.objects.filter(hotspot_purchase=p).values_list("status", flat=True))
+        if statuses and statuses <= set(bad):
+            HotspotPurchase.objects.filter(pk=p.pk, status="pending").update(status="failed")
 
 
 @transaction.atomic
@@ -353,10 +408,11 @@ def sync_usage():
     accounting), and end sessions whose data bundle is used up. The router enforces the cap itself too."""
     from apps.network import mikrotik, radius
 
-    try:
-        discover_direct_logins()
-    except Exception:  # noqa: BLE001 — never let discovery stop the usage sync
-        logger.exception("Hotspot direct sign-in check failed")
+    for step in (discover_direct_logins, reconcile_vouchers, sync_failed_purchases):
+        try:
+            step()
+        except Exception:  # noqa: BLE001 — one step never stops the others
+            logger.exception("Hotspot %s failed", step.__name__)
     now = timezone.now()
     active = HotspotSession.objects.filter(status="active").select_related("voucher__product__internet", "location__router")
     by_router = {}

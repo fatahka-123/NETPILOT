@@ -318,6 +318,10 @@ def _whatsapp_update(pay):
 
 def _notify_failure(pay):
     _whatsapp_update(pay)
+    if pay.hotspot_purchase_id:
+        from apps.hotspot.services import sync_failed_purchases
+
+        sync_failed_purchases(pay)
     if pay.customer:
         from apps.notifications.services import notify
 
@@ -610,11 +614,50 @@ def process_refund(refund):
     refund.processed_at = timezone.now()
     refund.save()
     if refund.status == "completed":
-        pay.refunded_amount += refund.amount
-        pay.status = "refunded" if pay.refunded_amount >= pay.amount else "partially_refunded"
-        pay.save(update_fields=["refunded_amount", "status"])
+        apply_completed_refund(refund)
     audit("payment.refund_processed", category="payment", target=refund, metadata={"status": refund.status})
     return refund
+
+
+@transaction.atomic
+def apply_completed_refund(refund):
+    """Book a finished refund on its payment and, when the whole amount went back, take back what it paid for.
+
+    Without this a customer could be refunded and still keep the Wi-Fi code or the extra home-internet time."""
+    pay = Payment.objects.select_for_update().get(pk=refund.payment_id)
+    pay.refunded_amount += refund.amount
+    pay.status = "refunded" if pay.refunded_amount >= pay.amount else "partially_refunded"
+    pay.save(update_fields=["refunded_amount", "status"])
+    if pay.status == "refunded":
+        transaction.on_commit(lambda: _take_back_service(pay.pk))
+    return pay
+
+
+def _take_back_service(payment_id):
+    pay = Payment.objects.select_related("hotspot_purchase__voucher", "hotspot_purchase__location__router",
+                                         "subscription__package", "product").get(pk=payment_id)
+    if pay.purpose == "hotspot" and pay.hotspot_purchase_id:
+        from apps.hotspot.models import HotspotPurchase, HotspotSession
+        from apps.hotspot.services import cut_off
+
+        p = pay.hotspot_purchase
+        HotspotPurchase.objects.filter(pk=p.pk).update(status="refunded")
+        v = p.voucher
+        if v and v.status not in ("revoked", "expired"):
+            v.status = "revoked"
+            v.save(update_fields=["status"])
+            HotspotSession.objects.filter(voucher=v, status="active").update(status="terminated", ended_at=timezone.now(),
+                                                                            end_reason="refund")
+            if p.location.router:
+                try:
+                    cut_off(v, p.location.router)
+                except Exception:  # noqa: BLE001 — the 3-minute check kicks it if it's still online
+                    logger.warning("Refunded code %s: router unreachable, will be removed by the next check", v.code)
+        audit("hotspot.refunded_code_revoked", category="payment", target=pay, metadata={"code": v.code if v else ""})
+    elif pay.purpose in ("renewal", "subscription") and pay.subscription_id and pay.fulfilled_at:
+        from apps.subscriptions.services import take_back_paid_time
+
+        take_back_paid_time(pay.subscription, pay)
 
 
 def next_invoice_number():

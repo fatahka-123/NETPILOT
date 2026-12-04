@@ -176,6 +176,9 @@ class PPPoEAccount(TimeStampedModel):
     remote_address = models.GenericIPAddressField(null=True, blank=True, help_text="Static IP if assigned")
     is_enabled = models.BooleanField(default=False)
     sync_status = models.CharField(max_length=10, choices=SYNC_CHOICES, default="pending")
+    # The speed the router/RADIUS last confirmed. If it differs from what the plan should have (package speed edited,
+    # fair-usage change, router offline at the time), the 2-minute network check sends it again.
+    applied_rate = models.CharField(max_length=64, blank=True)
     last_synced_at = models.DateTimeField(null=True, blank=True)
     last_sync_error = models.CharField(max_length=255, blank=True)
 
