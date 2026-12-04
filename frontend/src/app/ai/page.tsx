@@ -4,7 +4,7 @@ import { Suspense, useState } from "react";
 import AssistantChat from "@/components/AssistantChat";
 import { Bars, Lines } from "@/components/Charts";
 import ResourcePage from "@/components/ResourcePage";
-import { Alert, Badge, Card, DemoBadge, Loading, PageHeader, Table, Tabs } from "@/components/ui";
+import { Alert, Badge, Card, DemoBadge, Loading, PageHeader, Table, Tabs, ErrorState } from "@/components/ui";
 import { useAuth } from "@/lib/auth";
 import { useApi } from "@/lib/hooks";
 
@@ -27,7 +27,8 @@ function Forecast() {
 }
 
 function Anomalies() {
-  const { data } = useApi<any>("/ai/predictive/anomalies/");
+  const { data, error } = useApi<any>("/ai/predictive/anomalies/");
+  if (error) return <ErrorState error={error} />;
   if (!data) return <Loading />;
   return <div className="grid gap-6 lg:grid-cols-2">
     <Card title="Abnormal routers" action={<DemoBadge show={data.is_based_on_simulated_data} label="Simulated data" />}><Table rows={data.abnormal_routers} empty="None detected." columns={[{ key: "router", label: "Router" }, { key: "cpu_avg_today", label: "CPU today" }, { key: "cpu_avg_last_week", label: "CPU baseline" }]} /></Card>
@@ -38,8 +39,9 @@ function Anomalies() {
 }
 
 function Churn() {
-  const { data } = useApi<any>("/ai/predictive/churn/");
+  const { data, error } = useApi<any>("/ai/predictive/churn/");
   const growth = useApi<any>("/ai/predictive/growth/");
+  if (error) return <ErrorState error={error} />;
   if (!data) return <Loading />;
   return <div className="space-y-6">
     <Card title="Customers at risk of cancelling" subtitle={data.method}><Table rows={data.customers} empty="No at-risk customers." columns={[{ key: "account", label: "Account" }, { key: "name", label: "Customer" }, { key: "score", label: "Risk", render: (r: any) => <Badge tone={r.score >= 60 ? "red" : r.score >= 30 ? "amber" : "slate"}>{r.score}</Badge> }, { key: "signals", label: "Signals", render: (r: any) => r.signals.join("; ") }, { key: "suggested_action", label: "Suggested retention action" }]} /></Card>

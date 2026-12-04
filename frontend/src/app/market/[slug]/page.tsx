@@ -3,7 +3,7 @@ import { BadgeCheck, Heart, MessageSquare, Star } from "lucide-react";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
 import PaymentFlow from "@/components/PaymentFlow";
-import { Alert, Badge, Button, Card, Field, Input, Loading, Modal, PageHeader, Select, Textarea, useToast } from "@/components/ui";
+import { Alert, Badge, Button, Card, Field, Input, Loading, Modal, PageHeader, Select, Textarea, useToast, ErrorState } from "@/components/ui";
 import { post } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { dt, kes } from "@/lib/format";
@@ -14,7 +14,7 @@ export default function ListingPage() {
   const router = useRouter();
   const toast = useToast();
   const { user } = useAuth();
-  const { data: l, loading } = useApi<any>(`/market/listings/${slug}/`);
+  const { data: l, loading, error } = useApi<any>(`/market/listings/${slug}/`);
   const reviews = useApi<any>(l ? `/market/reviews/?listing=${l.id}` : null);
   const [qty, setQty] = useState(1);
   const [order, setOrder] = useState<any>(null);
@@ -23,6 +23,7 @@ export default function ListingPage() {
   const [modal, setModal] = useState<"" | "quote" | "inquiry" | "review">("");
   const [form, setForm] = useState<any>({});
   const [img, setImg] = useState(0);
+  if (error && !loading) return <ErrorState error={error} />;
   if (loading || !l) return <Loading />;
   const submit = async (fn: () => Promise<any>, msg: string) => { try { await fn(); toast(msg); setModal(""); setForm({}); reviews.reload(); } catch (e: any) { toast(e.message, "error"); } };
   return (

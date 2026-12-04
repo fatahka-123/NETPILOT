@@ -31,8 +31,10 @@ from apps.payments.models import Payment
 from . import services
 from .models import HotspotGuest, HotspotLocation, HotspotPurchase, HotspotSession, Voucher
 
-SAFARICOM_HOSTS = ["safaricom.co.ke", "*.safaricom.co.ke", "api.safaricom.co.ke", "sandbox.safaricom.co.ke", "m-pesa.com",
-                   "*.m-pesa.com"]
+# The M-Pesa prompt reaches the phone over the mobile network, not through the Wi-Fi, so no Safaricom websites need
+# to be open before paying. Only exact NetPilot hosts are opened: a "*.domain" entry would give free browsing of
+# every site under it (e.g. *.onrender.com or *.co.ke).
+SAFARICOM_HOSTS = []
 
 
 def _one_line(v):
@@ -495,7 +497,7 @@ class LocationSetupView(_Base):
             from apps.network.validators import validate_router_host
 
             host = validate_router_host(nr.get("host"))
-            router = Router(name=_one_line(nr["name"])[:100], role="hotspot", host=host,
+            router = Router(name=_one_line(nr["name"])[:100], role="hotspot", host=host, identity=f"netpilot-{slug[:40]}",
                             api_port=_int(nr.get("api_port"), 8729, 1, 65535, "api_port"),
                             use_ssl=bool(nr.get("use_ssl", True)), api_username=(nr.get("api_username") or "").strip(),
                             provisioning_method=nr.get("method") or "radius", model=nr.get("model", ""))
@@ -535,8 +537,7 @@ def router_script(loc):
     portal = f"https://{site}/wifi/{loc.slug}"
     radius_host = getattr(settings, "RADIUS_SERVER_ADDRESS", "") or "<RADIUS-SERVER-IP>"
     use_radius = not loc.router or loc.router.provisioning_method == "radius"
-    garden = sorted({site, api, f"*.{site.split('.', 1)[-1]}" if site.count(".") > 1 else site, *SAFARICOM_HOSTS,
-                     "fonts.googleapis.com", "fonts.gstatic.com"})
+    garden = sorted({site, api, *SAFARICOM_HOSTS})
     lines = [
         f"# NetPilot public hotspot — {_one_line(loc.name)} ({loc.slug})",
         "# Paste into the router terminal (Winbox → New Terminal). Replace values in <ANGLE BRACKETS> first.",
@@ -551,9 +552,10 @@ def router_script(loc):
         "/ip dns set allow-remote-requests=yes servers=1.1.1.1,8.8.8.8",
         "/ip dns static add name=wifi.login address=10.5.50.1 comment=\"Type wifi.login if the page doesn't open\"",
         "",
-        "# 2. Hotspot (captive portal and access control)",
+        "# 2. Hotspot (captive portal and access control). No MAC auto-login: on open Wi-Fi a device's MAC can be",
+        "#    copied, which would let a stranger ride on someone else's paid time.",
         "/ip hotspot profile add name=netpilot hotspot-address=10.5.50.1 dns-name=wifi.login html-directory=hotspot "
-        f"login-by=http-pap,mac-cookie use-radius={'yes' if use_radius else 'no'} radius-accounting={'yes' if use_radius else 'no'} "
+        f"login-by=http-pap,http-cookie http-cookie-lifetime=3h use-radius={'yes' if use_radius else 'no'} radius-accounting={'yes' if use_radius else 'no'} "
         "radius-interim-update=5m",
         "/ip hotspot add name=netpilot interface=bridge-hotspot address-pool=hs-pool profile=netpilot disabled=no",
         "",
@@ -563,8 +565,11 @@ def router_script(loc):
         "",
     ]
     if use_radius:
+        ident = (loc.router.identity if loc.router else "") or f"netpilot-{loc.slug}"
         lines += [
-            "# 4. RADIUS: NetPilot decides who may log in, for how long and how much data",
+            "# 4. RADIUS: NetPilot decides who may log in, for how long and how much data.",
+            "#    The router's name must match NetPilot so codes only work at the venue they were bought for.",
+            f"/system identity set name={ident}",
             f"/radius add service=hotspot address={radius_host} secret=<RADIUS-SHARED-SECRET> timeout=3s comment=NetPilot",
             "/radius incoming set accept=yes port=3799",
             "",

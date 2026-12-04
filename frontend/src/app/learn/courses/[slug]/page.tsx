@@ -4,7 +4,7 @@ import { useParams } from "next/navigation";
 import { useState } from "react";
 import AssistantChat from "@/components/AssistantChat";
 import PaymentFlow from "@/components/PaymentFlow";
-import { Alert, Badge, Button, Card, Field, Input, Loading, Modal, PageHeader, Textarea, useToast } from "@/components/ui";
+import { Alert, Badge, Button, Card, Field, Input, Loading, Modal, PageHeader, Textarea, useToast, ErrorState } from "@/components/ui";
 import { post } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { dt, kes } from "@/lib/format";
@@ -33,7 +33,7 @@ function Quiz({ quiz, onDone }: { quiz: any; onDone: () => void }) {
 export default function Course() {
   const { slug } = useParams<{ slug: string }>();
   const toast = useToast();
-  const { data: c, loading, reload } = useApi<any>(`/academy/courses/${slug}/`);
+  const { data: c, loading, reload, error } = useApi<any>(`/academy/courses/${slug}/`);
   const lessons = useApi<any>(c ? `/academy/lessons/?course=${c.id}&page_size=200` : null);
   const quizzes = useApi<any>(c ? `/academy/quizzes/?course=${c.id}` : null);
   const assignments = useApi<any>(c ? `/academy/assignments/?course=${c.id}` : null);
@@ -46,6 +46,7 @@ export default function Course() {
   const [license, setLicense] = useState("");
   const [tutor, setTutor] = useState(false);
   const [thread, setThread] = useState({ title: "", body: "" });
+  if (error && !loading) return <ErrorState error={error} retry={reload} />;
   if (loading || !c) return <Loading />;
   const enrollment = enr.data?.results?.[0];
   const active = enrollment && ["active", "completed"].includes(enrollment.status);

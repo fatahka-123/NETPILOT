@@ -67,7 +67,13 @@ function Portal() {
     if (!purchase) return true;
     const s = await get(`/hotspot/portal/purchase/${purchase.purchase_id}/?token=${encodeURIComponent(purchase.token)}`).catch(() => null);
     if (!s) return false;
-    if (s.voucher) { setCreds({ username: s.voucher.code, password: s.voucher.password }); setStep("done"); return true; }
+    if (s.voucher) {
+      // On the venue Wi-Fi: sign in through NetPilot first so the package clock and device limit start properly,
+      // then hand over to the router. Bought from elsewhere: just show the code; the time starts when it's first used.
+      const fallback = { username: s.voucher.code, password: s.voucher.password };
+      const started = routerLogin ? await post("/hotspot/portal/login/", { location: slug, code: s.voucher.code, mac }).catch(() => null) : null;
+      setCreds(started || fallback); setStep("done"); return true;
+    }
     if (["failed", "cancelled"].includes(s.status) || ["failed", "cancelled", "timeout"].includes(s.payment_status)) { setErr("Payment was not completed. You can try again."); setStep("pay"); setPurchase(null); return true; }
     return false;
   }, 3000, step === "waiting");

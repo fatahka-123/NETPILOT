@@ -100,6 +100,7 @@ function UsageChart() {
   const me = useApi<any>("/customers/customers/me/");
   const ov = useApi<any>(me.data ? `/customers/customers/${me.data.id}/overview/` : null, [me.data?.id]);
   const u = ov.data?.usage;
+  if (me.error || ov.error) return <p className="py-10 text-center text-sm text-slate-500">Usage couldn't load right now. Refresh the page to try again.</p>;
   if (!u) return <Loading />;
   if (!u.has_data) return <p className="py-10 text-center text-sm text-slate-500">Usage appears here once your connection reports data.</p>;
   return (

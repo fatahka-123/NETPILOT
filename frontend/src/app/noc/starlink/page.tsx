@@ -2,12 +2,13 @@
 import { useState } from "react";
 import { Lines } from "@/components/Charts";
 import ResourcePage from "@/components/ResourcePage";
-import { Alert, Badge, Button, Card, Loading, PageHeader } from "@/components/ui";
+import { Alert, Badge, Button, Card, Loading, PageHeader, ErrorState } from "@/components/ui";
 import { post } from "@/lib/api";
 import { useApi } from "@/lib/hooks";
 
 function History({ t }: { t: any }) {
-  const { data } = useApi<any>(`/network/starlink/${t.id}/history/?hours=48`);
+  const { data, error } = useApi<any>(`/network/starlink/${t.id}/history/?hours=48`);
+  if (error) return <ErrorState error={error} />;
   if (!data) return <Loading />;
   const map = (k: string, f = 1) => (data.series[k] ?? []).map((p: any) => ({ t: new Date(p.t).toLocaleString([], { day: "2-digit", hour: "2-digit" }), v: +(p.v / f).toFixed(2) }));
   return (

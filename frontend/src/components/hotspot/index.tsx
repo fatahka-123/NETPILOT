@@ -4,7 +4,7 @@ import Link from "next/link";
 import { QRCodeCanvas } from "qrcode.react";
 import { Activity, CheckCircle2, CircleDashed, Download, MapPin, RefreshCw, Router as RouterIcon, Smartphone, Users, Wallet, Wifi, XCircle } from "lucide-react";
 import { Bars, Lines } from "@/components/Charts";
-import { Alert, Badge, Button, Card, Empty, Field, Input, Loading, Modal, Select, Stat, Table, useToast } from "@/components/ui";
+import { Alert, Badge, Button, Card, Empty, Field, Input, Loading, Modal, Select, Stat, Table, useToast, ErrorState } from "@/components/ui";
 import { api, download, get, post } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { dt, kes } from "@/lib/format";
@@ -204,8 +204,9 @@ function PackageForm({ pkg, onClose, onSaved }: { pkg?: any; onClose: () => void
 
 export function Packages({ bandwidth = false }: { bandwidth?: boolean }) {
   const { can } = useAuth();
-  const { data, reload } = useApi<any>("/hotspot/admin/packages/");
+  const { data, reload, error } = useApi<any>("/hotspot/admin/packages/");
   const [edit, setEdit] = useState<any>(null);
+  if (error) return <ErrorState error={error} retry={reload} />;
   if (!data) return <Loading />;
   const manage = can("hotspot.manage");
   return (
@@ -352,8 +353,9 @@ export function Revenue() {
 export function Expired() {
   const toast = useToast();
   const { can } = useAuth();
-  const { data, reload } = useApi<any>("/hotspot/admin/expired/");
+  const { data, reload, error } = useApi<any>("/hotspot/admin/expired/");
   const run = async () => { try { const r = await post("/hotspot/admin/expired/"); toast(`${r.expired} expired by time, ${r.data_cap_ended} by data`); reload(); } catch (e: any) { toast(e.message, "error"); } };
+  if (error) return <ErrorState error={error} retry={reload} />;
   if (!data) return <Loading />;
   return (
     <div className="space-y-6">
@@ -381,9 +383,10 @@ export function Expired() {
 export function Monitoring() {
   const toast = useToast();
   const { can } = useAuth();
-  const { data, reload } = useApi<any>("/hotspot/admin/monitoring/");
+  const { data, reload, error } = useApi<any>("/hotspot/admin/monitoring/");
   const [busy, setBusy] = useState(false);
   const check = async () => { setBusy(true); try { await post("/hotspot/admin/monitoring/"); toast("Routers checked"); reload(); } catch (e: any) { toast(e.message, "error"); } setBusy(false); };
+  if (error) return <ErrorState error={error} retry={reload} />;
   if (!data) return <Loading />;
   return (
     <div className="space-y-6">
@@ -415,7 +418,8 @@ export function Monitoring() {
 
 // ------------------------------------------------------------------ technical setup
 export function SetupGuide() {
-  const { data } = useApi<any>("/hotspot/admin/setup-checklist/");
+  const { data, error } = useApi<any>("/hotspot/admin/setup-checklist/");
+  if (error) return <ErrorState error={error} />;
   if (!data) return <Loading />;
   const mark = (ok: boolean | null) => ok === true ? <Badge tone="green">Ready</Badge> : ok === false ? <Badge tone="red">Needs attention</Badge> : <Badge tone="slate">Per router</Badge>;
   return (

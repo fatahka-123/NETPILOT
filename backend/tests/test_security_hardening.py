@@ -1,4 +1,5 @@
 """Fraud and takeover protections, and the owner's Security & fraud alerts."""
+from django.utils import timezone
 import pytest
 from django.test import override_settings
 from rest_framework.test import APIClient
@@ -164,7 +165,7 @@ def test_free_wifi_once_per_device_not_just_per_phone(seeded, monkeypatch):
     c = APIClient()
     tokens = []
     for phone in ("254711000001", "254711000002"):
-        g = HotspotGuest.objects.create(phone=phone, token=f"tok-{phone}", verified_at="2026-01-01T00:00:00Z",
+        g = HotspotGuest.objects.create(phone=phone, token=f"tok-{phone}", verified_at=timezone.now(),
                                         accepted_terms_at="2026-01-01T00:00:00Z")
         tokens.append(g.token)
     body = {"location": "kitengela-mall", "mac": "AA:BB:CC:DD:EE:01"}

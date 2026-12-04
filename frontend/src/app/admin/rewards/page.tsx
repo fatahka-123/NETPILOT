@@ -1,11 +1,12 @@
 "use client";
 import ResourcePage, { dateCol, statusCol } from "@/components/ResourcePage";
 import TabbedPage from "@/components/TabbedPage";
-import { Badge, Card, Loading, Table } from "@/components/ui";
+import { Badge, Card, Loading, Table, ErrorState } from "@/components/ui";
 import { useApi } from "@/lib/hooks";
 
 function Report() {
-  const { data } = useApi<any>("/rewards/report/");
+  const { data, error } = useApi<any>("/rewards/report/");
+  if (error) return <ErrorState error={error} />;
   if (!data) return <Loading />;
   return <div className="grid gap-6 lg:grid-cols-2">
     <Card title="Points"><p>Issued <b>{data.points_issued}</b> · Redeemed <b>{data.points_redeemed}</b></p><Table rows={data.redemptions_by_item} columns={[{ key: "item__name", label: "Reward" }, { key: "n", label: "Redemptions" }]} /></Card>

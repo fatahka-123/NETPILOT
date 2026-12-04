@@ -1,7 +1,7 @@
 "use client";
 import { Copy } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
-import { Badge, Button, Card, Loading, PageHeader, Stat, Table, useToast } from "@/components/ui";
+import { Badge, Button, Card, Loading, PageHeader, Stat, Table, useToast, ErrorState } from "@/components/ui";
 import { post } from "@/lib/api";
 import { date, dt } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
@@ -9,7 +9,8 @@ import { Gift, Star, Users } from "lucide-react";
 
 export default function Rewards() {
   const toast = useToast();
-  const { data: d, loading, reload } = useApi<any>("/rewards/dashboard/");
+  const { data: d, loading, reload, error } = useApi<any>("/rewards/dashboard/");
+  if (error && !loading) return <ErrorState error={error} retry={reload} />;
   if (loading || !d) return <Loading />;
   return (
     <div>

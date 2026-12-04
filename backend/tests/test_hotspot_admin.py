@@ -83,7 +83,7 @@ def test_new_location_with_router_and_packages_is_live_immediately(owner):
 def test_router_script_and_login_page(owner):
     loc = HotspotLocation.objects.get(slug="kitengela-mall")
     s = owner.get(f"{H}/locations/{loc.id}/router-script/").content.decode()
-    for must in ("/ip hotspot add", "walled-garden add dst-host=api.safaricom.co.ke", "dns-name=wifi.login",
+    for must in ("/ip hotspot add", "dns-name=wifi.login",
                  "/ip dhcp-server add", "/radius add service=hotspot", "/user add name=netpilot group=netpilot"):
         assert must in s, must
     assert "password=<CHOOSE-A-STRONG-PASSWORD>" in s  # never a real password

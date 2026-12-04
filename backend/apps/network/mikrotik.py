@@ -44,6 +44,7 @@ class BaseRouterClient:
     def upsert_hotspot_user(self, username, password, profile, limit_uptime=None, comment="", limit_bytes=None): ...
     def remove_hotspot_user(self, username): ...
     def active_hotspot(self): ...
+    def kick_hotspot_device(self, mac): ...
     def ping(self, address, count=4): ...
     def dhcp_leases(self): ...
     def replace_policy_rules(self, tag, rules): ...
@@ -214,6 +215,16 @@ class RouterOSClient(BaseRouterClient):
                  "uptime": a.get("uptime"), "bytes_in": int(a.get("bytes-in", 0)), "bytes_out": int(a.get("bytes-out", 0))}
                 for a in self._path("ip", "hotspot", "active")]
 
+    def kick_hotspot_device(self, mac):
+        """Sign one device out (e.g. one too many on a shared code), leaving the others online."""
+        active = self._path("ip", "hotspot", "active")
+        n = 0
+        for a in list(active):
+            if str(a.get("mac-address", "")).upper() == str(mac).upper():
+                active.remove(a[".id"])
+                n += 1
+        return {"kicked": n}
+
     def ping(self, address, count=4):
         rows = list(self._connect()("/ping", address=address, count=str(count)))
         received = sum(1 for r in rows if r.get("received") or r.get("time"))
@@ -327,12 +338,29 @@ class DemoRouterClient(BaseRouterClient):
     def remove_hotspot_user(self, username):
         st = self._state()
         removed = st["hotspot_users"].pop(username, None) is not None
+        st["hotspot_active"] = [a for a in st.get("hotspot_active", []) if a["user"] != username]
         self._save(st)
         return {"removed": removed, "simulated": True}
 
     def active_hotspot(self):
-        return [{"user": u, "address": "", "mac": "", "uptime": "", "bytes_in": 0, "bytes_out": 0, "simulated": True}
-                for u in self._state()["hotspot_users"]]
+        # Demo routers only show devices that "signed in" (see simulate_hotspot_login), like a real router would.
+        return [{**a, "uptime": a.get("uptime", "0s"), "bytes_in": a.get("bytes_in", 0), "bytes_out": a.get("bytes_out", 0),
+                 "simulated": True} for a in self._state().get("hotspot_active", [])]
+
+    def simulate_hotspot_login(self, username, mac, address="10.5.50.20", bytes_in=0, bytes_out=0):
+        """Demo/test helper: a guest typed the code straight into the router's sign-in page."""
+        st = self._state()
+        st.setdefault("hotspot_active", []).append({"user": username, "mac": mac, "address": address,
+                                                    "bytes_in": bytes_in, "bytes_out": bytes_out})
+        self._save(st)
+        return {"user": username, "simulated": True}
+
+    def kick_hotspot_device(self, mac):
+        st = self._state()
+        before = len(st.get("hotspot_active", []))
+        st["hotspot_active"] = [a for a in st.get("hotspot_active", []) if a["mac"].upper() != mac.upper()]
+        self._save(st)
+        return {"kicked": before - len(st["hotspot_active"]), "simulated": True}
 
     def ping(self, address, count=4):
         return {"sent": count, "received": count, "loss_percent": 0.0, "avg_ms": round(self._wave(38, 6, salt=3), 1),

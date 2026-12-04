@@ -4,7 +4,7 @@ import MpesaDashboard from "@/components/MpesaDashboard";
 import MpesaSettings from "@/components/MpesaSettings";
 import ResourcePage, { dateCol, statusCol } from "@/components/ResourcePage";
 import TabbedPage from "@/components/TabbedPage";
-import { Badge, Button, Card, DemoBadge, Loading, Stat, Table } from "@/components/ui";
+import { Badge, Button, Card, DemoBadge, Loading, Stat, Table, ErrorState } from "@/components/ui";
 import { download } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { dt, kes } from "@/lib/format";
@@ -12,9 +12,10 @@ import { useApi } from "@/lib/hooks";
 import { Percent, TrendingUp, Wallet, XCircle } from "lucide-react";
 
 function Overview() {
-  const { data: s } = useApi<any>("/payments/summary/");
+  const { data: s, error: sError } = useApi<any>("/payments/summary/");
   const { can } = useAuth();
   const { data: cf } = useApi<any>(can("finance.view") ? "/payments/cash-flow/" : null);
+  if (sError) return <ErrorState error={sError} />;
   if (!s) return <Loading />;
   return (
     <div className="space-y-6">

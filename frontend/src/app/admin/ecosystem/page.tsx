@@ -1,13 +1,14 @@
 "use client";
 import ResourcePage, { dateCol, statusCol } from "@/components/ResourcePage";
 import TabbedPage from "@/components/TabbedPage";
-import { Badge, Card, Loading, Stat } from "@/components/ui";
+import { Badge, Card, Loading, Stat, ErrorState } from "@/components/ui";
 import { useAuth } from "@/lib/auth";
 import { kes } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 
 function MarketStats() {
-  const { data } = useApi<any>("/market/stats/");
+  const { data, error } = useApi<any>("/market/stats/");
+  if (error) return <ErrorState error={error} />;
   if (!data) return <Loading />;
   return <div className="mb-6 grid gap-4 sm:grid-cols-4"><Stat label="Verified vendors" value={data.vendors.verified} hint={`${data.vendors.pending} pending`} /><Stat label="Listings to review" value={data.listings_pending} tone="amber" /><Stat label="GMV" value={kes(data.gmv)} hint={`${data.orders} orders`} /><Stat label="Commission" value={kes(data.commission)} tone="green" hint={`${data.open_disputes} open disputes`} /></div>;
 }

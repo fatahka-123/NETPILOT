@@ -2,7 +2,7 @@
 import dynamic from "next/dynamic";
 import ResourcePage, { dateCol } from "@/components/ResourcePage";
 import TabbedPage from "@/components/TabbedPage";
-import { Badge, Card, Loading, Table } from "@/components/ui";
+import { Badge, Card, Loading, Table, ErrorState } from "@/components/ui";
 import { kes } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 import { useAuth } from "@/lib/auth";
@@ -10,7 +10,8 @@ import { useAuth } from "@/lib/auth";
 const CoverageMap = dynamic(() => import("@/components/CoverageMap"), { ssr: false });
 
 function NetworkMap() {
-  const { data } = useApi<any>("/coverage/map/");
+  const { data, error } = useApi<any>("/coverage/map/");
+  if (error) return <ErrorState error={error} />;
   if (!data) return <Loading />;
   const points = [...data.nodes.map((n: any) => ({ lat: +n.latitude, lng: +n.longitude, label: `Node: ${n.name}`, status: n.status })),
     ...data.access_points.map((a: any) => ({ lat: +a.latitude, lng: +a.longitude, label: `AP: ${a.name} (${a.connected_clients} clients)`, status: a.status })),

@@ -4,7 +4,7 @@ import { useState } from "react";
 import AssistantChat from "@/components/AssistantChat";
 import ResourcePage, { dateCol, statusCol } from "@/components/ResourcePage";
 import TabbedPage from "@/components/TabbedPage";
-import { Alert, Badge, Button, Card, Empty, Field, Input, Loading, Modal, Select, Stat, Textarea, useToast } from "@/components/ui";
+import { Alert, Badge, Button, Card, Empty, Field, Input, Loading, Modal, Select, Stat, Textarea, useToast, ErrorState } from "@/components/ui";
 import { patch, post } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { dt, kes } from "@/lib/format";
@@ -62,8 +62,9 @@ function Jobs() {
 
 function Profile() {
   const toast = useToast();
-  const { data, loading, reload } = useApi<any>("/careers/profiles/me/");
+  const { data, loading, reload, error } = useApi<any>("/careers/profiles/me/");
   const [f, setF] = useState<any>(null);
+  if (error && !loading) return <ErrorState error={error} retry={reload} />;
   if (loading || !data) return <Loading />;
   const v = f ?? { ...data, skills: (data.skills || []).join(", ") };
   return (

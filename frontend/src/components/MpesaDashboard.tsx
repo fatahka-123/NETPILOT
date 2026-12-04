@@ -2,7 +2,7 @@
 import { AlertTriangle, CheckCircle2, Clock, Coins, RefreshCw, Search, ShieldAlert, XCircle } from "lucide-react";
 import { useState } from "react";
 import ResourcePage, { dateCol } from "@/components/ResourcePage";
-import { Alert, Badge, Button, Card, Loading, Modal, Stat, Table, useToast } from "@/components/ui";
+import { Alert, Badge, Button, Card, Loading, Modal, Stat, Table, useToast, ErrorState } from "@/components/ui";
 import { post } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { dt, kes } from "@/lib/format";
@@ -27,8 +27,9 @@ export default function MpesaDashboard() {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [open, setOpen] = useState<any>(null);
-  const { data: ov, reload } = useApi<any>(`/payments/mpesa-overview/${env ? `?environment=${env}` : ""}`, [env]);
+  const { data: ov, reload, error: ovError } = useApi<any>(`/payments/mpesa-overview/${env ? `?environment=${env}` : ""}`, [env]);
   const qs = new URLSearchParams({ method: "mpesa_stk", ...(env ? { environment: env } : {}), ...(from ? { created_at__gte: from } : {}), ...(to ? { created_at__lte: `${to}T23:59:59` } : {}) }).toString();
+  if (ovError) return <ErrorState error={ovError} retry={reload} />;
   if (!ov) return <Loading />;
   return (
     <div className="space-y-6">
@@ -86,9 +87,10 @@ export default function MpesaDashboard() {
 function PaymentDetail({ id, onChanged }: { id: number; onChanged: () => void }) {
   const toast = useToast();
   const { can } = useAuth();
-  const { data: p, reload } = useApi<any>(`/payments/payments/${id}/`);
+  const { data: p, reload, error: pError } = useApi<any>(`/payments/payments/${id}/`);
   const { data: cbs } = useApi<any[]>(can("payments.manage") ? `/payments/payments/${id}/callbacks/` : null);
   const [busy, setBusy] = useState("");
+  if (pError) return <ErrorState error={pError} retry={reload} />;
   if (!p) return <Loading />;
   const act = async (a: string, label: string) => {
     setBusy(a);

@@ -2,7 +2,7 @@
 import { Bot, Camera, MapPin, Navigation, Phone } from "lucide-react";
 import { useParams } from "next/navigation";
 import { useState } from "react";
-import { Alert, Badge, Button, Card, Field, Input, Loading, PageHeader, Textarea, useToast } from "@/components/ui";
+import { Alert, Badge, Button, Card, Field, Input, Loading, PageHeader, Textarea, useToast, ErrorState } from "@/components/ui";
 import { patch, post, upload } from "@/lib/api";
 import { dt } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
@@ -10,13 +10,14 @@ import { useApi } from "@/lib/hooks";
 export default function Job() {
   const { id } = useParams<{ id: string }>();
   const toast = useToast();
-  const { data: j, loading, reload } = useApi<any>(`/support/work-orders/${id}/`);
+  const { data: j, loading, reload, error } = useApi<any>(`/support/work-orders/${id}/`);
   const [report, setReport] = useState("");
   const [sig, setSig] = useState("");
   const [notes, setNotes] = useState<string | null>(null);
   const [readings, setReadings] = useState({ signal_dbm: "", ccq: "", speed_down: "", speed_up: "" });
   const [ai, setAi] = useState<any>(null);
   const [q, setQ] = useState("");
+  if (error && !loading) return <ErrorState error={error} retry={reload} />;
   if (loading || !j) return <Loading />;
   const act = async (path: string, body: any = {}) => { try { await post(`/support/work-orders/${id}/${path}/`, body); toast("Updated"); reload(); } catch (e: any) { toast(e.message, "error"); } };
   const toggle = async (i: number) => { const list = j.checklist.map((c: any, k: number) => (k === i ? { ...c, done: !c.done } : c)); await post(`/support/work-orders/${id}/update_checklist/`, { checklist: list }); reload(); };

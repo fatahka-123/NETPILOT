@@ -2,6 +2,7 @@ import secrets
 from datetime import timedelta
 
 from django.shortcuts import get_object_or_404
+from django.db.models import Q
 from django.utils import timezone
 from rest_framework import decorators, permissions, response, throttling, views
 from rest_framework.exceptions import PermissionDenied, ValidationError
@@ -316,7 +317,8 @@ class PortalFreeAccessView(views.APIView):
 
     def post(self, request):
         loc = get_object_or_404(HotspotLocation, slug=request.data.get("location"))
-        guest = HotspotGuest.objects.filter(token=request.data.get("guest_token"), verified_at__isnull=False).first()
+        guest = HotspotGuest.objects.filter(token=str(request.data.get("guest_token") or "") or None,
+                                            verified_at__gte=timezone.now() - timedelta(hours=24)).first()
         if not loc.free_minutes:
             raise ValidationError("Free access is not offered here.")
         if not guest:
@@ -346,9 +348,11 @@ class MyHotspotView(views.APIView):
     """Customer view: my vouchers, active sessions and remaining time."""
 
     def get(self, request):
-        vs = Voucher.objects.filter(user=request.user).order_by("-created_at")[:20] | \
-            Voucher.objects.filter(phone=request.user.phone).exclude(phone="").order_by("-created_at")[:20]
+        mine = Q(user=request.user)
+        if request.user.phone:
+            mine |= Q(phone=normalize_ke_phone(request.user.phone)) | Q(phone=request.user.phone)
+        vs = Voucher.objects.filter(mine).select_related("product", "location").order_by("-created_at")[:20]
         now = timezone.now()
         return response.Response([{"code": v.code, "package": v.product.name, "status": v.status,
                                    "remaining_seconds": max(0, int((v.expires_at - now).total_seconds())) if v.expires_at else None,
-                                   "location": getattr(v.location, "name", "Any")} for v in vs.distinct()])
+                                   "location": getattr(v.location, "name", "Any")} for v in vs])

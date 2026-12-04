@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import ResourcePage, { dateCol } from "@/components/ResourcePage";
-import { Badge, Button, Card, Field, Input, Loading, Modal, Select, Textarea, useToast } from "@/components/ui";
+import { Badge, Button, Card, Field, Input, Loading, Modal, Select, Textarea, useToast, ErrorState } from "@/components/ui";
 import { post } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { dt } from "@/lib/format";
@@ -10,10 +10,11 @@ import { useApi } from "@/lib/hooks";
 function TicketPanel({ id, close }: { id: number; close: () => void }) {
   const toast = useToast();
   const { can } = useAuth();
-  const { data: t, reload } = useApi<any>(`/support/tickets/${id}/`);
+  const { data: t, reload, error: tError } = useApi<any>(`/support/tickets/${id}/`);
   const staff = useApi<any>("/accounts/users/?role=support_agent");
   const [body, setBody] = useState("");
   const [internal, setInternal] = useState(false);
+  if (tError) return <ErrorState error={tError} retry={reload} />;
   if (!t) return <Loading />;
   const act = async (path: string, data: any = {}) => { try { await post(`/support/tickets/${id}/${path}/`, data); reload(); } catch (e: any) { toast(e.message, "error"); } };
   return (

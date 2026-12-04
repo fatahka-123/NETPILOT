@@ -1,7 +1,7 @@
 "use client";
 import { useRef, useState } from "react";
 import { Bot, Copy, MessageCircle, Send } from "lucide-react";
-import { Alert, Badge, Button, Card, Field, Input, Loading, Select, Stat, useToast } from "@/components/ui";
+import { Alert, Badge, Button, Card, Field, Input, Loading, Select, Stat, useToast, ErrorState } from "@/components/ui";
 import { api, post } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useApi } from "@/lib/hooks";
@@ -86,11 +86,12 @@ function CustomerQR({ number }: { number: string }) {
 export default function WhatsAppSettings() {
   const toast = useToast();
   const { can } = useAuth();
-  const { data, reload, setData } = useApi<any>("/notifications/whatsapp/settings/");
+  const { data, reload, setData, error } = useApi<any>("/notifications/whatsapp/settings/");
   const [form, setForm] = useState<Record<string, string>>({});
   const touched = useRef(false);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
+  if (error) return <ErrorState error={error} retry={reload} />;
   if (!data) return <Loading />;
   const manage = can("integrations.manage");
   const val = (k: string) => (k in form ? form[k] : data[k] ?? "");

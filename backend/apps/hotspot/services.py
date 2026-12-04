@@ -50,7 +50,8 @@ def provision_voucher(voucher, location, seconds=None):
     if router.provisioning_method == "radius":
         radius.upsert_user(voucher.code, voucher.password, pkg.profile_name, pkg.rate_limit(), service="hotspot",
                            session_timeout=max(60, int(seconds if seconds is not None else minutes * 60)),
-                           total_bytes=bytes_left(voucher))
+                           total_bytes=bytes_left(voucher), simultaneous_use=shared,
+                           nas_identifier=router.identity or "")
         result = {"radius": True}
     else:
         mikrotik.call(router, "ensure_hotspot_profile", pkg.profile_name, pkg.rate_limit(), shared)
@@ -190,6 +191,35 @@ def expire_sessions():
         if v and v.expires_at and v.expires_at <= now and v.status != "expired":
             v.status = "expired"
             v.save(update_fields=["status"])
+    return n + expire_vouchers(done)
+
+
+def _router_for(voucher):
+    if voucher.location_id and voucher.location.router_id:
+        return voucher.location.router
+    s = voucher.sessions.select_related("location__router").exclude(location__router=None).order_by("-started_at").first()
+    return s.location.router if s else None
+
+
+def expire_vouchers(skip=()):
+    """Codes whose time is up, or that were never used before their sell-by date, are removed from the router or
+    RADIUS even if NetPilot never saw a session for them (e.g. typed straight into the router's sign-in page).
+    Without this, an unused or expired code could keep working directly on the router."""
+    now = timezone.now()
+    due = (Voucher.objects.filter(status__in=("active", "sold"), expires_at__lte=now)
+           | Voucher.objects.filter(status__in=("sold", "available"), first_used_at__isnull=True, valid_until__lte=now))
+    n = 0
+    for v in due.exclude(pk__in=list(skip)).select_related("location__router").distinct()[:500]:
+        router = _router_for(v) if v.provisioned else None
+        if router:
+            try:
+                cut_off(v, router)
+            except Exception as exc:  # noqa: BLE001 — retried next minute
+                logger.warning("Hotspot %s: couldn't remove expired code on %s yet (%s)", v.code, router, exc)
+                continue
+        v.status = "expired"
+        v.save(update_fields=["status"])
+        n += 1
     return n
 
 
@@ -201,10 +231,121 @@ def end_session(session, reason, actor=None):
     now = timezone.now()
     session.status, session.ended_at, session.end_reason, session.ended_by = "terminated" if reason == "staff" else "expired", now, reason, actor
     session.save(update_fields=["status", "ended_at", "end_reason", "ended_by"])
-    if v and reason in ("staff", "data_cap") and not v.sessions.filter(status="active").exists():
-        v.status = "expired" if reason == "data_cap" else v.status
+    if v and reason == "data_cap":
+        # The login is gone for every device, so every device's session ends and the code can't be used again.
+        v.sessions.filter(status="active").update(status="expired", ended_at=now, end_reason="data_cap")
+        v.status = "expired"
         v.save(update_fields=["status"])
     return session
+
+
+def _uptime_seconds(text):
+    """MikroTik uptime like "1w2d3h4m5s" → seconds."""
+    import re
+
+    units = {"w": 604800, "d": 86400, "h": 3600, "m": 60, "s": 1}
+    return sum(int(n) * units[u] for n, u in re.findall(r"(\d+)([wdhms])", str(text or "")))
+
+
+def start_clock(voucher, when):
+    """The package time starts at the first sign-in, wherever that happened."""
+    if voucher.first_used_at:
+        return False
+    voucher.first_used_at = when
+    voucher.expires_at = when + timedelta(minutes=voucher.product.service_minutes)
+    voucher.status = "active"
+    voucher.save(update_fields=["first_used_at", "expires_at", "status"])
+    return True
+
+
+def discover_direct_logins():
+    """Notice codes used straight on a venue router's sign-in page, not through the NetPilot page.
+
+    For each one: start the package clock at the real first sign-in, create the session so time, data and devices
+    are tracked, sign out devices beyond the package's device limit, and remove codes that are already used up."""
+    from apps.network import mikrotik, radius
+    from apps.network.models import Router
+
+    from .models import HotspotLocation
+
+    now = timezone.now()
+    found = kicked = 0
+    for router in Router.objects.filter(hotspotlocation__isnull=False).distinct():
+        loc_default = HotspotLocation.objects.filter(router=router).first()
+        if router.provisioning_method == "radius":
+            codes = list(Voucher.objects.filter(provisioned=True, status__in=("sold", "active"), location__router=router)
+                         .values_list("code", flat=True)[:2000])
+            try:
+                rows = radius.sign_ins(codes)
+            except Exception as exc:  # noqa: BLE001
+                logger.info("Hotspot sign-in check skipped for %s: %s", router, exc)
+                continue
+        else:
+            try:
+                rows = [{"user": r.get("user"), "mac": str(r.get("mac") or "").upper()[:17], "address": r.get("address") or "",
+                         "start": now - timedelta(seconds=_uptime_seconds(r.get("uptime"))), "open": True,
+                         "bytes_in": r.get("bytes_in", 0), "bytes_out": r.get("bytes_out", 0)}
+                        for r in mikrotik.call(router, "active_hotspot") if r.get("user")]
+            except Exception as exc:  # noqa: BLE001 — router offline; monitoring flags it
+                logger.info("Hotspot sign-in check skipped for %s: %s", router, exc)
+                continue
+        by_code = {}
+        for r in rows:
+            by_code.setdefault(r["user"], []).append(r)
+        for v in Voucher.objects.filter(code__in=list(by_code)).select_related("product__internet", "location"):
+            vrows = by_code[v.code]
+            loc = v.location or loc_default
+            if v.location_id and v.location.router_id and v.location.router_id != router.id:
+                # A code from another venue: not allowed here.
+                for r in vrows:
+                    if r.get("open") and r.get("mac"):
+                        try:
+                            mikrotik.call(router, "kick_hotspot_device", r["mac"])
+                        except Exception:  # noqa: BLE001
+                            pass
+                continue
+            if v.status in ("expired", "revoked") or (v.expires_at and v.expires_at <= now):
+                try:
+                    cut_off(v, router)
+                except Exception:  # noqa: BLE001 — retried next run
+                    pass
+                continue
+            if start_clock(v, min(r["start"] for r in vrows if r.get("start")) if any(r.get("start") for r in vrows) else now):
+                found += 1
+                audit("hotspot.direct_login", target=v, metadata={"router": router.pk, "code": v.code})
+                if v.expires_at <= now:
+                    continue  # expired already; expire_vouchers removes it within a minute
+                if router.provisioning_method == "radius":
+                    try:
+                        provision_voucher(v, loc, seconds=int((v.expires_at - now).total_seconds()))
+                    except Exception:  # noqa: BLE001
+                        pass
+            pkg = getattr(v.product, "internet", None)
+            max_dev = (pkg.max_devices if pkg and pkg.max_devices else getattr(loc, "max_devices_per_voucher", 1)) or 1
+            open_macs = []
+            for r in vrows:
+                if r.get("open") and r.get("mac") and r["mac"] not in open_macs:
+                    open_macs.append(r["mac"])
+            known = set(HotspotSession.objects.filter(voucher=v, status="active").values_list("mac_address", flat=True))
+            known = {m.upper() for m in known if m}
+            allowed = [m for m in open_macs if m in known]
+            for m in open_macs:
+                if m in allowed:
+                    continue
+                if len(allowed) >= max_dev:
+                    try:
+                        mikrotik.call(router, "kick_hotspot_device", m)
+                        kicked += 1
+                        audit("hotspot.device_limit_kick", target=v, metadata={"router": router.pk, "devices": max_dev})
+                    except Exception as exc:  # noqa: BLE001 — RADIUS Simultaneous-Use still refuses new sign-ins
+                        logger.info("Hotspot %s: extra device %s not signed out (%s)", v.code, m, exc)
+                    continue
+                allowed.append(m)
+                r = next(x for x in vrows if x.get("mac") == m)
+                HotspotSession.objects.create(voucher=v, location=loc, phone=v.phone, mac_address=m,
+                                              ip_address=r.get("address") or None, started_at=r.get("start") or now,
+                                              expires_at=v.expires_at)
+    return {"started": found, "kicked": kicked}
 
 
 def sync_usage():
@@ -212,6 +353,10 @@ def sync_usage():
     accounting), and end sessions whose data bundle is used up. The router enforces the cap itself too."""
     from apps.network import mikrotik, radius
 
+    try:
+        discover_direct_logins()
+    except Exception:  # noqa: BLE001 — never let discovery stop the usage sync
+        logger.exception("Hotspot direct sign-in check failed")
     now = timezone.now()
     active = HotspotSession.objects.filter(status="active").select_related("voucher__product__internet", "location__router")
     by_router = {}
@@ -225,7 +370,7 @@ def sync_usage():
             for s in sessions:
                 if s.voucher:
                     try:
-                        u = radius.accounting_usage(s.voucher.code, s.started_at)
+                        u = radius.accounting_usage(s.voucher.code, s.started_at, s.mac_address or "")
                     except Exception:  # noqa: BLE001
                         u = None
                     if u:
@@ -251,6 +396,16 @@ def sync_usage():
                 updated += 1
             pkg = getattr(s.voucher.product, "internet", None) if s.voucher else None
             cap = pkg.cap_bytes() if pkg else None
+            if not HotspotSession.objects.filter(pk=s.pk, status="active").exists():
+                continue  # ended above (e.g. the whole code ran out of data)
+            if cap and bytes_used(s.voucher) < cap and router.provisioning_method == "radius" and row:
+                # Keep RADIUS's data allowance equal to what's left, so signing out and back in never resets it.
+                try:
+                    secs = int((s.voucher.expires_at - now).total_seconds()) if s.voucher.expires_at else None
+                    if secs is None or secs > 0:
+                        provision_voucher(s.voucher, s.location, seconds=secs)
+                except Exception:  # noqa: BLE001
+                    pass
             if cap and bytes_used(s.voucher) >= cap:
                 try:
                     end_session(s, "data_cap")

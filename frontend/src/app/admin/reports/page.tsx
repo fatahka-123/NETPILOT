@@ -2,7 +2,7 @@
 import { Download } from "lucide-react";
 import TabbedPage from "@/components/TabbedPage";
 import { Bars } from "@/components/Charts";
-import { Button, Card, Loading, Stat, Table } from "@/components/ui";
+import { Alert, Button, Card, Loading, Stat, Table } from "@/components/ui";
 import { download } from "@/lib/api";
 import { kes } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
@@ -18,7 +18,8 @@ function Engine() {
 }
 
 function BI() {
-  const { data: d } = useApi<any>("/analytics/bi/");
+  const { data: d, error } = useApi<any>("/analytics/bi/");
+  if (error) return <Alert tone="info">Business figures (profit, churn, customer value) are for finance and management roles. Ask the owner if you need them.</Alert>;
   if (!d) return <Loading />;
   return (
     <div className="space-y-6">

@@ -2,7 +2,7 @@
 import { Check, Minus } from "lucide-react";
 import ResourcePage, { statusCol } from "@/components/ResourcePage";
 import TabbedPage from "@/components/TabbedPage";
-import { Badge, Card, Loading } from "@/components/ui";
+import { Badge, Card, Loading, ErrorState } from "@/components/ui";
 import { useAuth } from "@/lib/auth";
 import { dt } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
@@ -10,7 +10,8 @@ import { useApi } from "@/lib/hooks";
 const ROLES = ["super_admin", "isp_owner", "operations_manager", "network_admin", "finance_manager", "support_agent", "field_technician", "sales_agent", "business_partner", "residential_customer", "business_customer", "institutional_customer", "hotspot_customer", "marketplace_vendor", "academy_instructor", "academy_student"];
 
 function Matrix() {
-  const { data } = useApi<any>("/accounts/roles/matrix/");
+  const { data, error } = useApi<any>("/accounts/roles/matrix/");
+  if (error) return <ErrorState error={error} />;
   if (!data) return <Loading />;
   const perms = Object.keys(data.permissions);
   return (

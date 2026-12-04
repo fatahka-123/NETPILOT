@@ -4,7 +4,7 @@ import { Suspense, useState } from "react";
 import PaymentFlow from "@/components/PaymentFlow";
 import PackageCard from "@/components/public/PackageCard";
 import { useAuth } from "@/lib/auth";
-import { Alert, Button, Card, Field, Input, Loading, PageHeader } from "@/components/ui";
+import { Alert, Button, Card, Field, Input, Loading, PageHeader, ErrorState } from "@/components/ui";
 import { get, post } from "@/lib/api";
 import { kes } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
@@ -31,12 +31,13 @@ function Subscribe() {
   const sp = useSearchParams();
   const router = useRouter();
   const pkgId = sp.get("package");
-  const { data: p, loading } = useApi<any>(pkgId ? `/catalog/products/${pkgId}/` : null);
+  const { data: p, loading, error } = useApi<any>(pkgId ? `/catalog/products/${pkgId}/` : null);
   const [promo, setPromo] = useState("");
   const [quote, setQuote] = useState<any>(null);
   const [err, setErr] = useState("");
   const [result, setResult] = useState<any>(null);
   if (!pkgId) return <ChoosePackage />;
+  if (error && !loading) return <ErrorState error={error} />;
   if (loading || !p) return <Loading />;
   return (
     <div className="mx-auto max-w-xl">

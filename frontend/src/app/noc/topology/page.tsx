@@ -1,6 +1,6 @@
 "use client";
 import dynamic from "next/dynamic";
-import { Badge, Card, Loading, PageHeader } from "@/components/ui";
+import { Badge, Card, Loading, PageHeader, ErrorState } from "@/components/ui";
 import { useApi } from "@/lib/hooks";
 
 const CoverageMap = dynamic(() => import("@/components/CoverageMap"), { ssr: false });
@@ -8,8 +8,9 @@ const COLORS: Record<string, string> = { online: "#10B981", offline: "#EF4444", 
 const ORDER = ["starlink", "core", "pop", "tower", "distribution", "building", "router", "access_point"];
 
 export default function Topology() {
-  const { data } = useApi<any>("/network/topology/");
+  const { data, error } = useApi<any>("/network/topology/");
   const zones = useApi<any>("/coverage/zones/");
+  if (error) return <ErrorState error={error} />;
   if (!data) return <Loading />;
   const byId: Record<string, any> = Object.fromEntries(data.nodes.map((n: any) => [n.id, n]));
   const children: Record<string, string[]> = {};

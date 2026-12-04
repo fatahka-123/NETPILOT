@@ -144,7 +144,7 @@ export function Empty({ title, children, action, icon: Icon }: { title: string; 
 }
 
 export function ErrorState({ error, retry }: { error: any; retry?: () => void }) {
-  return <Alert tone="error">{error?.status === 403 ? "You don't have permission to view this." : error?.message || "Something went wrong."}{retry && <button onClick={retry} className="ml-2 underline">Retry</button>}</Alert>;
+  return <Alert tone="error">{error?.status === 403 ? "You don't have permission to view this." : error?.status === 404 ? "This item wasn't found, or it isn't part of your work." : error?.message || "Something went wrong."}{retry && <button onClick={retry} className="ml-2 underline">Retry</button>}</Alert>;
 }
 
 /* ---------------------------------------------------------------- Modal */

@@ -4,7 +4,7 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import AssistantChat from "@/components/AssistantChat";
 import WhatsAppLink from "@/components/WhatsAppLink";
-import { Alert, Badge, Button, Card, Field, Input, Loading, Modal, PageHeader, Select, Table, Textarea, useToast } from "@/components/ui";
+import { Alert, Badge, Button, Card, Field, Input, Loading, Modal, PageHeader, Select, Table, Textarea, useToast, ErrorState } from "@/components/ui";
 import { get, post, upload } from "@/lib/api";
 import { dt } from "@/lib/format";
 import { useApi, usePoll } from "@/lib/hooks";
@@ -13,9 +13,10 @@ const CATS = ["no_internet", "slow", "intermittent", "billing", "installation", 
 
 function TicketDetail({ id, onClose }: { id: number; onClose: () => void }) {
   const toast = useToast();
-  const { data: t, reload } = useApi<any>(`/support/tickets/${id}/`);
+  const { data: t, reload, error: tError } = useApi<any>(`/support/tickets/${id}/`);
   const [msg, setMsg] = useState("");
   const [rating, setRating] = useState(0);
+  if (tError) return <ErrorState error={tError} retry={reload} />;
   if (!t) return <Loading />;
   return (
     <div>
