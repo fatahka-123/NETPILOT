@@ -27,4 +27,5 @@ urlpatterns = [
     path("topology/", views.TopologyView.as_view()),
     path("reports/", views.NetworkReportView.as_view()),
     path("ingest/", views.AgentIngestView.as_view()),
+    path("health-board/", views.HealthBoardView.as_view()),
 ] + router.urls

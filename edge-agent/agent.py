@@ -1,24 +1,28 @@
 #!/usr/bin/env python3
-"""NetPilot edge agent.
+"""NetPilot edge agent — NetPilot's hands and eyes at a site behind Starlink.
 
-Runs on a small Linux box (Raspberry Pi, mini-PC or a container on the site server) on the same LAN as a Starlink
-terminal and/or MikroTik router. It collects REAL metrics and pushes them to the NetPilot API:
+Starlink doesn't give a site its own public address, so the NetPilot server can't reach the site's routers. This
+small program runs at the site (inside a RouterOS 7 container on the MikroTik itself, or on a Raspberry Pi / mini-PC
+on the same network) and calls OUT to NetPilot every minute:
 
-  * Starlink: status via the dish's local gRPC API (192.168.100.1:9200) using the open-source
-    `starlink-grpc-tools` package (module `starlink_grpc`). Only metrics the dish actually reports are sent;
-    nothing is invented. If the dish is unreachable the agent reports state=UNREACHABLE.
-  * MikroTik: per-PPPoE-session byte counters from /ppp/active + /interface (RouterOS API, librouteros),
-    converted to usage deltas between polls.
+  * heartbeat — "this site is alive" (if it stops, NetPilot alerts the owner within ~5 minutes);
+  * Starlink — dish status from its local gRPC API (192.168.100.1:9200, `starlink-grpc-tools`); only real readings;
+  * routers — health, who is online (PPPoE + Wi-Fi), which home logins exist, and per-customer data usage;
+  * instructions — NetPilot's reply carries changes to apply (block/unblock a customer, change speed, add or remove
+    a Wi-Fi code, sign a device out). The agent applies them to the router and reports each result.
+
+The agent only runs the instructions on its allow-list, only on the routers configured here, and only for the site its
+token belongs to.
 
 Configuration (environment variables):
-  NETPILOT_API          e.g. https://api.netpilot.co.ke/api/v1
-  NETPILOT_AGENT_TOKEN  token generated in NOC → Agent tokens (shown once)
-  STARLINK_TERMINAL_ID  NetPilot terminal id to report as (optional)
+  NETPILOT_API          e.g. https://netpilot-ssoe.onrender.com/api/v1
+  NETPILOT_AGENT_TOKEN  token from NOC → Agent tokens (shown once)
+  STARLINK_TERMINAL_ID  NetPilot id of the dish at this site (optional)
   STARLINK_DISH         dish gRPC address (default 192.168.100.1:9200)
-  MIKROTIK_HOST / MIKROTIK_USER / MIKROTIK_PASSWORD / MIKROTIK_PORT / MIKROTIK_SSL   (optional)
-  INTERVAL_SECONDS      poll interval (default 60)
-
-The agent only READS from devices. It never changes router or dish configuration.
+  MIKROTIK_ROUTERS      JSON list of routers at this site, each {"id": <NetPilot router id>, "host": "...",
+                        "user": "...", "password": "...", "port": 8729, "ssl": true}
+     or, for one router: NETPILOT_ROUTER_ID + MIKROTIK_HOST / MIKROTIK_USER / MIKROTIK_PASSWORD / MIKROTIK_PORT / MIKROTIK_SSL
+  INTERVAL_SECONDS      report interval (default 60)
 """
 import json
 import logging
@@ -67,53 +71,244 @@ def collect_starlink():
     return [{"terminal_id": int(terminal), "metrics": {k: v for k, v in metrics.items() if v is not None}}]
 
 
-_last_counters = {}
-_last_poll = None
+VERSION = "2.0"
+ALLOWED = {"upsert_ppp_secret", "set_ppp_secret_disabled", "remove_ppp_secret", "kick_active_session", "ensure_ppp_profile",
+           "ensure_hotspot_profile", "upsert_hotspot_user", "remove_hotspot_user", "kick_hotspot_device",
+           "replace_policy_rules"}
 
 
-def collect_mikrotik_usage():
-    """Usage deltas per PPPoE username since the previous poll (counter resets are ignored)."""
-    global _last_poll
-    host = os.environ.get("MIKROTIK_HOST")
-    if not host:
-        return []
-    try:
+def router_configs():
+    raw = os.environ.get("MIKROTIK_ROUTERS")
+    if raw:
+        return [r for r in json.loads(raw) if r.get("id") and r.get("host")]
+    if os.environ.get("MIKROTIK_HOST") and os.environ.get("NETPILOT_ROUTER_ID"):
+        return [{"id": int(os.environ["NETPILOT_ROUTER_ID"]), "host": os.environ["MIKROTIK_HOST"],
+                 "user": os.environ.get("MIKROTIK_USER", ""), "password": os.environ.get("MIKROTIK_PASSWORD", ""),
+                 "port": int(os.environ.get("MIKROTIK_PORT", "8729")),
+                 "ssl": os.environ.get("MIKROTIK_SSL", "true").lower() == "true"}]
+    return []
+
+
+class Router:
+    """The same RouterOS calls NetPilot uses when it can reach a router directly."""
+
+    def __init__(self, cfg):
         from librouteros import connect
-    except ImportError:
-        log.warning("librouteros not installed; skipping MikroTik collection")
-        return []
-    kwargs = {"host": host, "username": os.environ["MIKROTIK_USER"], "password": os.environ["MIKROTIK_PASSWORD"],
-              "port": int(os.environ.get("MIKROTIK_PORT", "8729")), "timeout": 10}
-    if os.environ.get("MIKROTIK_SSL", "true").lower() == "true":
-        c = ssl.create_default_context()
-        if os.environ.get("MIKROTIK_SSL_VERIFY", "true").lower() != "true":
-            c.check_hostname, c.verify_mode = False, ssl.CERT_NONE
-        kwargs["ssl_wrapper"] = c.wrap_socket
-    now = datetime.now(timezone.utc)
-    try:
-        api = connect(**kwargs)
-        active = {a["name"]: a for a in api.path("ppp", "active")}
+
+        kwargs = {"host": cfg["host"], "username": cfg.get("user", ""), "password": cfg.get("password", ""),
+                  "port": int(cfg.get("port", 8729)), "timeout": 10}
+        if cfg.get("ssl", True):
+            c = ssl.create_default_context()
+            if not cfg.get("ssl_verify", False):  # RouterOS normally uses a self-signed certificate on the LAN
+                c.check_hostname, c.verify_mode = False, ssl.CERT_NONE
+            kwargs["ssl_wrapper"] = lambda sock: c.wrap_socket(sock, server_hostname=cfg["host"])
+        self.api = connect(**kwargs)
+
+    def close(self):
+        try:
+            self.api.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+    def p(self, *parts):
+        return self.api.path(*parts)
+
+    @staticmethod
+    def find(path, **match):
+        for row in path:
+            if all(str(row.get(k)) == str(v) for k, v in match.items()):
+                return row
+        return None
+
+    # ---- report
+    def snapshot(self):
+        res = next(iter(self.p("system", "resource")))
+        total, free = int(res.get("total-memory", 0)), int(res.get("free-memory", 0))
+        return {
+            "identity": next(iter(self.p("system", "identity")))["name"],
+            "resources": {"cpu_load": float(res.get("cpu-load", 0)), "uptime": res.get("uptime"), "version": res.get("version"),
+                          "memory_used_percent": round(100 * (total - free) / total, 1) if total else None,
+                          "board": res.get("board-name")},
+            "interfaces": [{"name": i.get("name"), "type": i.get("type"), "running": bool(i.get("running")),
+                            "disabled": bool(i.get("disabled")), "rx_bytes": int(i.get("rx-byte", 0)),
+                            "tx_bytes": int(i.get("tx-byte", 0))} for i in self.p("interface")],
+            "ppp_active": [{"name": a.get("name"), "address": a.get("address"), "caller_id": a.get("caller-id"),
+                            "uptime": a.get("uptime")} for a in self.p("ppp", "active")],
+            "ppp_secrets": {s.get("name"): {"profile": s.get("profile"),
+                                            "disabled": str(s.get("disabled")).lower() in ("true", "yes")}
+                            for s in self.p("ppp", "secret")},
+            "hotspot_active": self._hotspot_active(),
+        }
+
+    def _hotspot_active(self):
+        try:
+            return [{"user": a.get("user"), "address": a.get("address"), "mac": a.get("mac-address"), "uptime": a.get("uptime"),
+                     "bytes_in": int(a.get("bytes-in", 0)), "bytes_out": int(a.get("bytes-out", 0))}
+                    for a in self.p("ip", "hotspot", "active")]
+        except Exception:  # noqa: BLE001 — router without a hotspot
+            return []
+
+    def usage(self, rid, last, now):
         out = []
-        for iface in api.path("interface"):
+        active = {a["name"] for a in self.p("ppp", "active")}
+        for iface in self.p("interface"):
             name = iface.get("name", "")
             if not name.startswith("<pppoe-"):
                 continue
             user = name[len("<pppoe-"):-1]
             if user not in active:
                 continue
-            # RouterOS counts from the router's perspective: rx = customer upload, tx = customer download.
+            # RouterOS counts from the router's side: rx = customer upload, tx = customer download.
             rx, tx = int(iface.get("rx-byte", 0)), int(iface.get("tx-byte", 0))
-            prev = _last_counters.get(user)
-            _last_counters[user] = (rx, tx)
-            if prev and _last_poll and rx >= prev[0] and tx >= prev[1]:
-                out.append({"username": user, "period_start": _last_poll.isoformat(), "period_end": now.isoformat(),
+            prev = _counters.get((rid, user))
+            _counters[(rid, user)] = (rx, tx)
+            if prev and last and rx >= prev[0] and tx >= prev[1]:
+                out.append({"username": user, "period_start": last.isoformat(), "period_end": now.isoformat(),
                             "bytes_in": tx - prev[1], "bytes_out": rx - prev[0]})
-        api.close()
-        _last_poll = now
         return out
-    except Exception as exc:  # noqa: BLE001
-        log.error("MikroTik collection failed: %s", exc)
-        return []
+
+    # ---- instructions
+    def ensure_ppp_profile(self, name, rate_limit, local_address=None, remote_pool=None):
+        path, data = self.p("ppp", "profile"), {"rate-limit": rate_limit}
+        if local_address:
+            data["local-address"] = local_address
+        if remote_pool:
+            data["remote-address"] = remote_pool
+        row = self.find(path, name=name)
+        path.update(**{".id": row[".id"], **data}) if row else path.add(name=name, **data)
+        return "profile ready"
+
+    def upsert_ppp_secret(self, username, password, profile, remote_address=None, disabled=False, comment=""):
+        path = self.p("ppp", "secret")
+        data = {"password": password, "profile": profile, "service": "pppoe", "disabled": "yes" if disabled else "no",
+                "comment": (comment or "")[:200]}
+        if remote_address:
+            data["remote-address"] = remote_address
+        row = self.find(path, name=username)
+        path.update(**{".id": row[".id"], **data}) if row else path.add(name=username, **data)
+        return "login saved"
+
+    def set_ppp_secret_disabled(self, username, disabled):
+        path = self.p("ppp", "secret")
+        row = self.find(path, name=username)
+        if not row:
+            raise RuntimeError(f"login {username} not found on the router")
+        path.update(**{".id": row[".id"], "disabled": "yes" if disabled else "no"})
+        return "blocked" if disabled else "unblocked"
+
+    def remove_ppp_secret(self, username):
+        path = self.p("ppp", "secret")
+        row = self.find(path, name=username)
+        if row:
+            path.remove(row[".id"])
+        return "removed"
+
+    def kick_active_session(self, username):
+        path = self.p("ppp", "active")
+        row = self.find(path, name=username)
+        if row:
+            path.remove(row[".id"])
+        return "signed out" if row else "not online"
+
+    def ensure_hotspot_profile(self, name, rate_limit, shared_users=1):
+        path = self.p("ip", "hotspot", "user", "profile")
+        data = {"rate-limit": rate_limit, "shared-users": str(shared_users)}
+        row = self.find(path, name=name)
+        path.update(**{".id": row[".id"], **data}) if row else path.add(name=name, **data)
+        return "profile ready"
+
+    def upsert_hotspot_user(self, username, password, profile, limit_uptime=None, comment="", limit_bytes=None):
+        path = self.p("ip", "hotspot", "user")
+        data = {"password": password, "profile": profile, "comment": (comment or "")[:200]}
+        if limit_uptime:
+            data["limit-uptime"] = limit_uptime
+        if limit_bytes:
+            data["limit-bytes-total"] = str(int(limit_bytes))
+        row = self.find(path, name=username)
+        path.update(**{".id": row[".id"], **data}) if row else path.add(name=username, **data)
+        return "code saved"
+
+    def remove_hotspot_user(self, username):
+        path = self.p("ip", "hotspot", "user")
+        row = self.find(path, name=username)
+        if row:
+            path.remove(row[".id"])
+        active = self.p("ip", "hotspot", "active")
+        for a in list(active):
+            if a.get("user") == username:
+                active.remove(a[".id"])
+        return "removed"
+
+    def kick_hotspot_device(self, mac):
+        active, n = self.p("ip", "hotspot", "active"), 0
+        for a in list(active):
+            if str(a.get("mac-address", "")).upper() == str(mac).upper():
+                active.remove(a[".id"])
+                n += 1
+        return f"{n} device(s) signed out"
+
+    def replace_policy_rules(self, tag, rules):
+        path = self.p("ip", "firewall", "filter")
+        for row in list(path):
+            if str(row.get("comment", "")).startswith(tag):
+                path.remove(row[".id"])
+        for r in rules:
+            data = {"chain": "forward", "src-mac-address": r["mac"], "action": "drop", "comment": f"{tag} {r.get('comment', '')}"[:200]}
+            if r.get("time"):
+                data["time"] = r["time"]
+            path.add(**data)
+        return f"{len(rules)} rule(s)"
+
+
+_counters = {}
+_last_poll = None
+
+
+def survey():
+    """Read every router at the site. Returns (router reports, usage, errors)."""
+    global _last_poll
+    now = datetime.now(timezone.utc)
+    reports, usage, errors = [], [], []
+    for cfg in router_configs():
+        try:
+            r = Router(cfg)
+            try:
+                reports.append({"router_id": cfg["id"], "ok": True, **r.snapshot()})
+                usage += r.usage(cfg["id"], _last_poll, now)
+            finally:
+                r.close()
+        except Exception as exc:  # noqa: BLE001
+            log.error("router %s unreachable: %s", cfg.get("host"), exc)
+            reports.append({"router_id": cfg["id"], "ok": False, "error": str(exc)[:200]})
+            errors.append(f"router {cfg['id']}: {exc}"[:200])
+    _last_poll = now
+    return reports, usage, errors
+
+
+def apply(commands):
+    """Run NetPilot's instructions on the right router; one result per instruction."""
+    cfgs = {c["id"]: c for c in router_configs()}
+    results, open_routers = [], {}
+    try:
+        for cmd in commands:
+            rid, action = cmd.get("router_id"), cmd.get("action")
+            if action not in ALLOWED:
+                results.append({"id": cmd.get("id"), "ok": False, "error": f"action {action} not allowed"})
+                continue
+            if rid not in cfgs:
+                results.append({"id": cmd.get("id"), "ok": False, "error": f"router {rid} isn't configured on this agent"})
+                continue
+            try:
+                if rid not in open_routers:
+                    open_routers[rid] = Router(cfgs[rid])
+                detail = getattr(open_routers[rid], action)(*cmd.get("args", []), **cmd.get("kwargs", {}))
+                results.append({"id": cmd["id"], "ok": True, "detail": str(detail)})
+            except Exception as exc:  # noqa: BLE001
+                results.append({"id": cmd["id"], "ok": False, "error": str(exc)[:200]})
+    finally:
+        for r in open_routers.values():
+            r.close()
+    return results
 
 
 def push(payload):
@@ -126,14 +321,26 @@ def push(payload):
 def main():
     if not API or not TOKEN:
         sys.exit("NETPILOT_API and NETPILOT_AGENT_TOKEN are required")
-    log.info("NetPilot edge agent started; pushing to %s every %ss", API, INTERVAL)
+    import socket
+
+    log.info("NetPilot edge agent %s started; reporting to %s every %ss", VERSION, API, INTERVAL)
+    results = []
     while True:
-        payload = {"starlink": collect_starlink(), "usage": collect_mikrotik_usage()}
-        if payload["starlink"] or payload["usage"]:
-            try:
-                log.info("pushed: %s", push(payload))
-            except Exception as exc:  # noqa: BLE001
-                log.error("push failed (will retry next cycle): %s", exc)
+        reports, usage, errors = survey()
+        payload = {"heartbeat": {"version": VERSION, "host": socket.gethostname(), "errors": errors},
+                   "starlink": collect_starlink(), "usage": usage, "routers": reports, "results": results}
+        try:
+            reply = push(payload)
+            results = []
+            commands = reply.get("commands") or []
+            # Apply instructions straight away and report back at once, so a block or reconnection takes seconds.
+            while commands:
+                log.info("applying %d instruction(s)", len(commands))
+                done = apply(commands)
+                reply = push({"heartbeat": payload["heartbeat"], "results": done})
+                commands = reply.get("commands") or []
+        except Exception as exc:  # noqa: BLE001 — no internet: keep results and try again next cycle
+            log.error("report failed (will retry): %s", exc)
         time.sleep(INTERVAL)
 
 

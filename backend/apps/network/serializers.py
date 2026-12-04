@@ -30,8 +30,8 @@ class RouterSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Router
-        exclude = ["_api_password"]
-        read_only_fields = ["status", "last_seen_at", "last_poll_error", "cpu_load", "memory_used_percent",
+        exclude = ["_api_password", "agent_snapshot"]  # the agent's raw report is large and lists every login
+        read_only_fields = ["status", "last_seen_at", "last_poll_error", "cpu_load", "memory_used_percent", "agent_reported_at",
                             "uptime_seconds", "active_sessions", "routeros_version", "identity", "public_id", "is_demo"]
 
     def get_has_credentials(self, obj):

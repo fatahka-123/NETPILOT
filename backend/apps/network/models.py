@@ -62,6 +62,14 @@ class Router(TimeStampedModel):
     node = models.ForeignKey(DistributionNode, on_delete=models.SET_NULL, null=True, blank=True, related_name="routers")
     parent = models.ForeignKey("self", on_delete=models.SET_NULL, null=True, blank=True, related_name="children")
     uplink_terminal = models.ForeignKey(StarlinkTerminal, on_delete=models.SET_NULL, null=True, blank=True)
+    MANAGEMENT_CHOICES = [("direct", "Direct (NetPilot reaches the router)"),
+                          ("agent", "Through the on-site agent (router behind Starlink/CGNAT)")]
+    management = models.CharField(max_length=8, choices=MANAGEMENT_CHOICES, default="direct",
+                                  help_text="Behind Starlink the server can't reach the router: the site agent carries "
+                                            "NetPilot's instructions to it and reports back")
+    agent_snapshot = models.JSONField(default=dict, blank=True,
+                                      help_text="Latest state reported by the site agent (sessions, logins, health)")
+    agent_reported_at = models.DateTimeField(null=True, blank=True)
     host = models.CharField(max_length=255, help_text="IP or hostname reachable from the NetPilot server/agent")
     api_port = models.PositiveIntegerField(default=8729)
     use_ssl = models.BooleanField(default=True)
@@ -361,3 +369,32 @@ class AgentToken(TimeStampedModel):
     node = models.ForeignKey(DistributionNode, on_delete=models.CASCADE, null=True, blank=True)
     is_active = models.BooleanField(default=True)
     last_used_at = models.DateTimeField(null=True, blank=True)
+    last_heartbeat = models.JSONField(default=dict, blank=True, help_text="Agent version, host name and last errors")
+
+
+class RouterCommand(TimeStampedModel):
+    """An instruction for a router that NetPilot can't reach directly (behind Starlink). The site agent collects it,
+    applies it to the router and reports the result. Newer instructions about the same login replace older ones
+    that haven't been sent yet, so the router always ends up in the latest state."""
+
+    STATUS_CHOICES = [("queued", "Waiting for the agent"), ("sent", "Sent to the agent"), ("done", "Applied"),
+                      ("failed", "Failed"), ("superseded", "Replaced by a newer instruction")]
+    ACTIONS = ("upsert_ppp_secret", "set_ppp_secret_disabled", "remove_ppp_secret", "kick_active_session",
+               "ensure_ppp_profile", "ensure_hotspot_profile", "upsert_hotspot_user", "remove_hotspot_user",
+               "kick_hotspot_device", "replace_policy_rules")
+    router = models.ForeignKey(Router, on_delete=models.CASCADE, related_name="commands")
+    action = models.CharField(max_length=40)
+    args = models.JSONField(default=list, blank=True)
+    kwargs = models.JSONField(default=dict, blank=True)
+    key = models.CharField(max_length=120, blank=True, db_index=True, help_text="What it changes, e.g. ppp:<login>")
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default="queued", db_index=True)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    sent_at = models.DateTimeField(null=True, blank=True)
+    done_at = models.DateTimeField(null=True, blank=True)
+    result = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        ordering = ["id"]
+
+    def __str__(self):
+        return f"{self.router} {self.action} {self.key} ({self.status})"

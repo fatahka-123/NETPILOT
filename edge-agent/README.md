@@ -1,23 +1,68 @@
 # NetPilot edge agent
 
-Read-only collector that pushes real Starlink and MikroTik metrics to NetPilot.
+Starlink doesn't give a site its own public address, so the NetPilot server can't reach the routers at that site.
+The edge agent runs **at the site** and calls out to NetPilot every minute. It:
 
-1. In the NOC (Network → Agent tokens) create a token, optionally scoped to a distribution node. Copy it — it is shown once.
-2. In the NOC, note the Starlink terminal ID for this site.
-3. Run on a device on the site LAN:
+- reports that the site is alive (if it stops, NetPilot alerts you within about 5 minutes);
+- sends the Starlink dish's real status (signal, latency, packet loss, obstruction, speeds);
+- sends each router's health, who is online (home and Wi-Fi) and per-customer data usage;
+- applies NetPilot's instructions to the router (block or unblock a customer, change speed, add or remove Wi-Fi
+  codes, sign a device out) and reports each result back.
 
-```bash
-docker build -t netpilot-edge-agent .
-docker run -d --restart unless-stopped --network host \
-  -e NETPILOT_API=https://api.example.co.ke/api/v1 \
-  -e NETPILOT_AGENT_TOKEN=... \
-  -e STARLINK_TERMINAL_ID=1 \
-  -e MIKROTIK_HOST=10.0.0.1 -e MIKROTIK_USER=netpilot-ro -e MIKROTIK_PASSWORD=... \
-  netpilot-edge-agent
+It only runs the instructions on its allow-list, only on the routers listed in its settings, and only for the site its
+token belongs to.
+
+## 1. In NetPilot
+
+1. **NOC → Sites**: make sure the site exists, and that its routers and Starlink dish are assigned to it.
+2. **NOC → Routers**: for each router at the site, set **Management** to *Through the on-site agent*. Note each
+   router's id.
+3. **NOC → Agent tokens**: create a token for the site. Copy it now; it's shown once.
+4. On each MikroTik, create an API user for the agent (group with `read,write,api,policy`; e.g. `netpilot-agent`)
+   and allow the API only from the agent's address: `/ip service set api-ssl address=<agent-ip>/32`.
+
+## 2. Settings
+
+| Variable | Example |
+|---|---|
+| `NETPILOT_API` | `https://netpilot-ssoe.onrender.com/api/v1` |
+| `NETPILOT_AGENT_TOKEN` | the token from step 1.3 |
+| `STARLINK_TERMINAL_ID` | NetPilot id of the dish (optional) |
+| `MIKROTIK_ROUTERS` | `[{"id": 5, "host": "192.168.88.1", "user": "netpilot-agent", "password": "…", "port": 8729, "ssl": true}]` |
+| `INTERVAL_SECONDS` | `60` |
+
+For a single router you can instead set `NETPILOT_ROUTER_ID`, `MIKROTIK_HOST`, `MIKROTIK_USER`, `MIKROTIK_PASSWORD`.
+
+## 3a. Run it inside the MikroTik (no extra device)
+
+Needs RouterOS 7 on an ARM/ARM64 or x86 router with enough storage (e.g. RB5009, hAP ax³, CCR2004) and the
+`container` package installed. Build the image once on a computer, `docker build -t netpilot-agent . && docker save
+netpilot-agent > netpilot-agent.tar`, then upload the file to the router (or use a registry) and:
+
+```
+/system/device-mode/update container=yes          # confirm by pressing the reset button when asked
+/interface/veth/add name=veth-agent address=172.17.0.2/24 gateway=172.17.0.1
+/interface/bridge/add name=containers
+/ip/address/add address=172.17.0.1/24 interface=containers
+/interface/bridge/port/add bridge=containers interface=veth-agent
+/ip/firewall/nat/add chain=srcnat src-address=172.17.0.0/24 action=masquerade
+/container/envs/add name=agent key=NETPILOT_API value="https://netpilot-ssoe.onrender.com/api/v1"
+/container/envs/add name=agent key=NETPILOT_AGENT_TOKEN value="<token>"
+/container/envs/add name=agent key=MIKROTIK_ROUTERS value="[{\"id\":5,\"host\":\"172.17.0.1\",\"user\":\"netpilot-agent\",\"password\":\"<pw>\",\"port\":8729,\"ssl\":true}]"
+/container/envs/add name=agent key=STARLINK_TERMINAL_ID value="1"
+/container/add file=netpilot-agent.tar interface=veth-agent envlist=agent start-on-boot=yes logging=yes
+/container/start 0
 ```
 
-Use a **read-only** RouterOS user (`/user group add name=netpilot-ro policy=read,api,!write`).
-The Starlink dish API must be reachable at 192.168.100.1:9200 (default on the Starlink LAN; in bypass mode add a route).
+## 3b. Or on a Raspberry Pi / mini-PC on the site network
 
-The `starlink-grpc-tools` field names can change between dish firmware versions — check the agent log after
-upgrading the dish. Missing metrics are reported to NetPilot as "unavailable", never filled in.
+```
+docker build -t netpilot-agent .
+docker run -d --restart unless-stopped --name netpilot-agent --env-file agent.env netpilot-agent
+```
+
+## 4. Check it works
+
+**NOC → Network health** shows the site green with "last report a few seconds ago", the dish readings and the
+number of customers online. Blocks and reconnections appear there as instructions and turn into "applied" within
+about a minute.

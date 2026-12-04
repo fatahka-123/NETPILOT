@@ -41,7 +41,7 @@ def audit_router_sessions():
 
     now = timezone.now()
     kicked = unknown = 0
-    for router in Router.objects.filter(is_managed=True).exclude(provisioning_method="radius"):
+    for router in Router.objects.filter(is_managed=True).filter(Q(management="agent") | ~Q(provisioning_method="radius")):
         try:
             ppp = mikrotik.call(router, "active_ppp")
         except Exception as exc:  # noqa: BLE001 — offline routers are reported by watch()
@@ -128,7 +128,7 @@ def watch():
         found.append(("ops.activation_failed", "critical", f"{failed_act} paid customer(s) not activated",
                       "Payment received but the connection couldn't be switched on after several tries. Check the "
                       "router and use Retry activation in Admin → Payments."))
-    offline = Router.objects.filter(is_managed=True, status__in=("offline", "degraded"),
+    offline = Router.objects.filter(is_managed=True, status__in=("offline", "degraded")).exclude(management="agent").filter(
                                     last_seen_at__lt=now - timedelta(minutes=10))
     for r in offline[:20]:
         found.append((f"ops.router_offline.{r.pk}", "critical", f"Router {r.name} is {r.status}",
@@ -150,6 +150,7 @@ def watch():
     if reconnect_stuck:
         found.append(("ops.reconnect_stuck", "critical", f"{reconnect_stuck} paying customer(s) still disconnected",
                       "They have a running plan but the router hasn't switched them back on. NetPilot keeps retrying."))
+    found += _silence(now)
     if live_mode():
         for item in readiness()["items"]:
             if item["blocking"]:
@@ -170,7 +171,48 @@ def watch():
 
 
 WATCH_PREFIXES = ("ops.payments_", "ops.activation_failed", "ops.router_offline", "ops.codes_waiting", "ops.cutoff_stuck",
-                  "ops.reconnect_stuck", "ops.not_live", "ops.scheduler")
+                  "ops.reconnect_stuck", "ops.not_live", "ops.scheduler", "ops.starlink_silent", "ops.agent_silent",
+                  "ops.commands_")
+
+
+def _silence(now):
+    """Sites, routers and dishes that stop reporting are problems too: a site with no power or no internet can't
+    send an alarm itself, so NetPilot notices the silence."""
+    from apps.core.integrations import integration_mode
+    from apps.network.models import AgentToken, Router, RouterCommand, StarlinkTerminal
+
+    found = []
+    quiet = now - timedelta(minutes=5)
+    for r in Router.objects.filter(management="agent", is_managed=True).filter(
+            Q(agent_reported_at__lt=quiet) | Q(agent_reported_at__isnull=True)):
+        if r.status != "offline":
+            r.status = "offline"
+            r.save(update_fields=["status"])
+        seen = f"since {timezone.localtime(r.agent_reported_at):%d %b %H:%M}" if r.agent_reported_at else "— never reported"
+        found.append((f"ops.router_offline.{r.pk}", "critical", f"Router {r.name} is silent {seen}",
+                      "Its site agent hasn't reported it for 5+ minutes (site power, Starlink, the router or the agent "
+                      "itself). Cut-offs and activations for it wait until it's back."))
+    if integration_mode("starlink") != "demo":
+        for t in StarlinkTerminal.objects.filter(Q(last_seen_at__lt=quiet) | Q(last_seen_at__isnull=True)):
+            if t.status != "offline":
+                t.status = "offline"
+                t.save(update_fields=["status"])
+            found.append((f"ops.starlink_silent.{t.pk}", "critical", f"Starlink {t.name} is silent",
+                          f"No report from this dish since "
+                          f"{timezone.localtime(t.last_seen_at):%d %b %H:%M}." if t.last_seen_at else "This dish has never reported."))
+    for tok in AgentToken.objects.filter(is_active=True, last_used_at__isnull=False, last_used_at__lt=quiet):
+        found.append((f"ops.agent_silent.{tok.pk}", "critical", f"Site agent '{tok.name}' is silent",
+                      f"Last report {timezone.localtime(tok.last_used_at):%d %b %H:%M}. The whole site may be without power "
+                      "or internet, or the agent device has stopped."))
+    stuck = RouterCommand.objects.filter(status__in=("queued", "sent"), created_at__lt=now - timedelta(minutes=10)).count()
+    if stuck:
+        found.append(("ops.commands_waiting", "warning", f"{stuck} router instruction(s) waiting 10+ minutes",
+                      "Blocks, reconnections or speed changes haven't reached a router behind Starlink yet."))
+    failed = RouterCommand.objects.filter(status="failed", updated_at__gte=now - timedelta(days=1)).count()
+    if failed:
+        found.append(("ops.commands_failed", "critical", f"{failed} router instruction(s) failed",
+                      "A site agent couldn't apply them to the router. See NOC → Network health for details."))
+    return found
 
 
 # ------------------------------------------------------------------------------------------------ daily report

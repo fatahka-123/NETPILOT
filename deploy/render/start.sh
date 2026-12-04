@@ -41,7 +41,7 @@ PY
 # No Celery worker here: run the periodic jobs (payment reconciliation, activation retries, expiries, reminders,
 # notifications) in-process. Restarted automatically if it ever stops.
 if [ -z "$REDIS_URL" ]; then
-  NETPILOT_SCHEDULER_SKIP="${NETPILOT_SCHEDULER_SKIP:-poll-starlink,smart-automations}" \
+  NETPILOT_SCHEDULER_SKIP="${NETPILOT_SCHEDULER_SKIP:-smart-automations}" \
     sh -c 'while true; do python manage.py run_scheduler; echo "scheduler stopped; restarting in 10s"; sleep 10; done' &
 fi
 uvicorn config.asgi:application --host 127.0.0.1 --port 8000 --workers 1 --proxy-headers --forwarded-allow-ips '*' &

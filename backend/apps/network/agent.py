@@ -1,0 +1,116 @@
+"""The two-way conversation with on-site edge agents (routers behind Starlink can't be reached from the server).
+
+Every minute the agent sends: a heartbeat, a report per router (health, who is online, which logins exist) and the
+results of the instructions it applied. The reply carries the next instructions. Router passwords inside an
+instruction are wiped from NetPilot's copy as soon as it is finished or replaced.
+"""
+from django.db import transaction
+from django.db.models import Q
+from django.utils import timezone
+
+from .models import Router, RouterCommand
+
+MAX_ATTEMPTS = 5
+RESEND_AFTER_SECONDS = 120
+SECRET_ARG = {"upsert_ppp_secret": 1, "upsert_hotspot_user": 1}
+
+
+def _scrub(cmd):
+    i = SECRET_ARG.get(cmd.action)
+    if i is not None and len(cmd.args) > i and cmd.args[i] not in ("", "***"):
+        cmd.args = [*cmd.args[:i], "***", *cmd.args[i + 1:]]
+        return True
+    return False
+
+
+def _clean_snapshot(rep):
+    def rows(items, keys, cap):
+        out = []
+        for r in (items or [])[:cap]:
+            if isinstance(r, dict):
+                out.append({k: r.get(k) for k in keys if r.get(k) is not None})
+        return out
+
+    secrets = {}
+    for name, v in list((rep.get("ppp_secrets") or {}).items())[:20000]:
+        if isinstance(v, dict):
+            secrets[str(name)[:64]] = {"profile": str(v.get("profile") or "")[:64], "disabled": bool(v.get("disabled"))}
+    return {
+        "identity": str(rep.get("identity") or "")[:100],
+        "resources": {k: v for k, v in (rep.get("resources") or {}).items() if isinstance(v, (int, float, str))},
+        "interfaces": rows(rep.get("interfaces"), ("name", "type", "running", "disabled", "rx_bytes", "tx_bytes"), 128),
+        "ppp_active": rows(rep.get("ppp_active"), ("name", "address", "caller_id", "uptime"), 20000),
+        "ppp_secrets": secrets,
+        "hotspot_active": rows(rep.get("hotspot_active"), ("user", "mac", "address", "uptime", "bytes_in", "bytes_out"), 5000),
+    }
+
+
+def handle_report(tok, data):
+    now = timezone.now()
+    routers = Router.objects.filter(management="agent", node_id=tok.node_id)
+    by_id = {r.pk: r for r in routers}
+    hb = data.get("heartbeat") or {}
+    tok.last_heartbeat = {"version": str(hb.get("version", ""))[:20], "host": str(hb.get("host", ""))[:80],
+                          "errors": [str(e)[:200] for e in (hb.get("errors") or [])][:10], "at": now.isoformat()}
+    tok.save(update_fields=["last_heartbeat"])
+
+    # 1. results of instructions applied by the agent
+    applied = failed = 0
+    for res in (data.get("results") or [])[:1000]:
+        cmd = RouterCommand.objects.filter(pk=res.get("id"), router__in=list(by_id)).first()
+        if not cmd or cmd.status not in ("sent", "queued"):
+            continue
+        if res.get("ok"):
+            cmd.status, cmd.done_at = "done", now
+            applied += 1
+        else:
+            cmd.status = "queued" if cmd.attempts < MAX_ATTEMPTS else "failed"
+            failed += cmd.status == "failed"
+        cmd.result = {"ok": bool(res.get("ok")), "detail": str(res.get("detail") or res.get("error") or "")[:300]}
+        if cmd.status in ("done", "failed"):
+            _scrub(cmd)
+        cmd.save()
+
+    # 2. what each router looks like now
+    for rep in (data.get("routers") or [])[:50]:
+        r = by_id.get(rep.get("router_id"))
+        if not r:
+            continue
+        if rep.get("ok"):
+            r.agent_snapshot = _clean_snapshot(rep)
+            r.agent_reported_at = now
+            r.last_seen_at = now
+            r.status = "online"
+            r.last_poll_error = ""
+            fields = ["agent_snapshot", "agent_reported_at", "last_seen_at", "status", "last_poll_error"]
+            if r.agent_snapshot.get("identity") and r.identity != r.agent_snapshot["identity"]:
+                r.identity = r.agent_snapshot["identity"]
+                fields.append("identity")
+            r.save(update_fields=fields)  # identity change triggers re-sending Wi-Fi codes (venue lock)
+        else:
+            r.last_poll_error = f"Agent can't reach the router: {str(rep.get('error') or '')[:200]}"
+            r.save(update_fields=["last_poll_error"])
+
+    # 3. the next instructions
+    out = []
+    resend_before = now - timezone.timedelta(seconds=RESEND_AFTER_SECONDS)
+    with transaction.atomic():
+        due = (RouterCommand.objects.select_for_update(skip_locked=True).filter(router__in=list(by_id))
+               .filter(Q(status="queued") | Q(status="sent", sent_at__lt=resend_before)))
+        for cmd in due.order_by("id")[:300]:
+            if cmd.attempts >= MAX_ATTEMPTS:
+                cmd.status = "failed"
+                cmd.result = {"ok": False, "detail": "No answer from the site agent after several tries."}
+                _scrub(cmd)
+                cmd.save()
+                continue
+            cmd.status, cmd.sent_at, cmd.attempts = "sent", now, cmd.attempts + 1
+            cmd.save(update_fields=["status", "sent_at", "attempts", "updated_at"])
+            out.append({"id": cmd.pk, "router_id": cmd.router_id, "action": cmd.action, "args": cmd.args,
+                        "kwargs": cmd.kwargs})
+        # replaced instructions never keep a password
+        for cmd in RouterCommand.objects.filter(router__in=list(by_id), status="superseded", action__in=list(SECRET_ARG)):
+            if _scrub(cmd):
+                cmd.save(update_fields=["args"])
+    return {"commands": out, "applied": applied, "failed": failed,
+            "routers": [{"id": r.pk, "name": r.name, "host": r.host} for r in routers]}

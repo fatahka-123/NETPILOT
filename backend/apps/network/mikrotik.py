@@ -378,7 +378,127 @@ class DemoRouterClient(BaseRouterClient):
         return {"rules": len(rules), "simulated": True}
 
 
+AGENT_FRESH_SECONDS = 300  # a router whose agent hasn't reported for 5 minutes is treated as unreachable
+
+
+class AgentRouterClient(BaseRouterClient):
+    """A router behind Starlink/CGNAT. Changes become RouterCommand rows that the site agent collects and applies;
+    readings come from the agent's latest report (refused when older than 5 minutes, so nobody acts on stale data)."""
+
+    simulated = False
+
+    # Which waiting instructions a new one makes pointless (same login/profile, not yet collected by the agent).
+    REPLACES = {"upsert_ppp_secret": ("upsert_ppp_secret", "set_ppp_secret_disabled"),
+                "remove_ppp_secret": ("upsert_ppp_secret", "set_ppp_secret_disabled", "remove_ppp_secret"),
+                "set_ppp_secret_disabled": ("set_ppp_secret_disabled",),
+                "upsert_hotspot_user": ("upsert_hotspot_user",),
+                "remove_hotspot_user": ("upsert_hotspot_user", "remove_hotspot_user"),
+                "ensure_ppp_profile": ("ensure_ppp_profile",), "ensure_hotspot_profile": ("ensure_hotspot_profile",),
+                "replace_policy_rules": ("replace_policy_rules",)}
+
+    def _queue(self, action, *args, key="", **kwargs):
+        from .models import RouterCommand
+
+        waiting = RouterCommand.objects.filter(router=self.router, key=key, status="queued") if key else RouterCommand.objects.none()
+        if action == "set_ppp_secret_disabled":
+            # A login still waiting to be created: fold the block/unblock into it instead of losing either.
+            up = waiting.filter(action="upsert_ppp_secret").order_by("-id").first()
+            if up:
+                a = list(up.args) + [None] * (6 - len(up.args))
+                a[4] = bool(args[1])
+                up.args = a
+                up.save(update_fields=["args", "updated_at"])
+                waiting.filter(action="set_ppp_secret_disabled").update(status="superseded")
+                return {"queued": True, "command": up.pk}
+        replaced = self.REPLACES.get(action, ())
+        if replaced:
+            waiting.filter(action__in=replaced).update(status="superseded")
+        cmd = RouterCommand.objects.create(router=self.router, action=action, args=list(args), kwargs=kwargs, key=key)
+        return {"queued": True, "command": cmd.pk}
+
+    def _snap(self, part, default=None):
+        from django.utils import timezone
+
+        at = self.router.agent_reported_at
+        if not at or (timezone.now() - at).total_seconds() > AGENT_FRESH_SECONDS:
+            raise IntegrationError(f"The site agent for {self.router} hasn't reported in the last 5 minutes",
+                                   kind="mikrotik", retryable=True)
+        return (self.router.agent_snapshot or {}).get(part, default)
+
+    # ---- readings (from the agent's report)
+    def identity(self):
+        return self._snap("identity", "")
+
+    def resources(self):
+        return self._snap("resources", {}) or {}
+
+    def interfaces(self):
+        return self._snap("interfaces", []) or []
+
+    def active_ppp(self):
+        return self._snap("ppp_active", []) or []
+
+    def active_hotspot(self):
+        return self._snap("hotspot_active", []) or []
+
+    def dhcp_leases(self):
+        return self._snap("dhcp_leases", []) or []
+
+    def ping(self, address, count=4):
+        raise IntegrationError("Ping isn't available through the site agent", kind="mikrotik", retryable=False)
+
+    def get_ppp_secret(self, username):
+        """What the router will hold once the agent applies pending instructions (latest instruction wins)."""
+        from .models import RouterCommand
+
+        row = dict(((self.router.agent_snapshot or {}).get("ppp_secrets") or {}).get(username) or {})
+        for c in RouterCommand.objects.filter(router=self.router, key=f"ppp:{username}").exclude(
+                status__in=("failed", "superseded")).order_by("id"):
+            if c.action == "upsert_ppp_secret":
+                a = c.args + [None] * 6
+                row = {"name": username, "profile": a[2], "disabled": bool(a[4]), "pending": c.status != "done"}
+            elif c.action == "set_ppp_secret_disabled":
+                row = {**row, "name": username, "disabled": bool(c.args[1]), "pending": c.status != "done"}
+            elif c.action == "remove_ppp_secret":
+                row = {}
+        return row or None
+
+    # ---- changes (queued for the agent)
+    def ensure_ppp_profile(self, name, rate_limit, local_address=None, remote_pool=None):
+        return self._queue("ensure_ppp_profile", name, rate_limit, local_address, remote_pool, key=f"pppprofile:{name}")
+
+    def upsert_ppp_secret(self, username, password, profile, remote_address=None, disabled=False, comment=""):
+        return self._queue("upsert_ppp_secret", username, password, profile, remote_address, disabled, comment, key=f"ppp:{username}")
+
+    def set_ppp_secret_disabled(self, username, disabled):
+        return self._queue("set_ppp_secret_disabled", username, bool(disabled), key=f"ppp:{username}")
+
+    def remove_ppp_secret(self, username):
+        return self._queue("remove_ppp_secret", username, key=f"ppp:{username}")
+
+    def kick_active_session(self, username):
+        return self._queue("kick_active_session", username, key=f"kick:{username}")
+
+    def ensure_hotspot_profile(self, name, rate_limit, shared_users=1):
+        return self._queue("ensure_hotspot_profile", name, rate_limit, shared_users, key=f"hsprofile:{name}")
+
+    def upsert_hotspot_user(self, username, password, profile, limit_uptime=None, comment="", limit_bytes=None):
+        return self._queue("upsert_hotspot_user", username, password, profile, limit_uptime, comment, limit_bytes,
+                           key=f"hs:{username}")
+
+    def remove_hotspot_user(self, username):
+        return self._queue("remove_hotspot_user", username, key=f"hs:{username}")
+
+    def kick_hotspot_device(self, mac):
+        return self._queue("kick_hotspot_device", mac, key=f"hskick:{mac}")
+
+    def replace_policy_rules(self, tag, rules):
+        return self._queue("replace_policy_rules", tag, rules, key=f"policy:{tag}")
+
+
 def client_for(router) -> BaseRouterClient:
+    if getattr(router, "management", "direct") == "agent":
+        return AgentRouterClient(router)
     mode = integration_mode("mikrotik")
     if mode == "disabled":
         raise IntegrationError("MikroTik integration is disabled", kind="mikrotik", retryable=False)
@@ -401,7 +521,7 @@ def client_for_config(cfg):
 def call(router, method, *args, **kwargs):
     """Invoke a client method with integration logging."""
     client = client_for(router)
-    mode = "demo" if client.simulated else integration_mode("mikrotik")
+    mode = "demo" if client.simulated else ("agent" if isinstance(client, AgentRouterClient) else integration_mode("mikrotik"))
     with logged_call("mikrotik", method, mode=mode, request_summary={"router": router.pk, "args": [str(a)[:40] for a in args]}) as rec:
         try:
             result = getattr(client, method)(*args, **kwargs)

@@ -29948,6 +29948,25 @@ paths:
               schema:
                 $ref: '#/components/schemas/ConnectionEvent'
           description: ''
+  /api/v1/network/health-board/:
+    get:
+      operationId: v1_network_health_board_retrieve
+      description: |-
+        NOC → Network health: every site at a glance — agent, Starlink dishes, routers, customers online, problems.
+
+        Each item gets a light: green (working), amber (working with a problem) or red (down / silent).
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
   /api/v1/network/incidents/:
     get:
       operationId: v1_network_incidents_list
@@ -47321,6 +47340,8 @@ components:
           type: string
           format: date-time
           nullable: true
+        last_heartbeat:
+          description: Agent version, host name and last errors
         node:
           type: integer
           nullable: true
@@ -47345,6 +47366,8 @@ components:
           type: string
           format: date-time
           nullable: true
+        last_heartbeat:
+          description: Agent version, host name and last errors
         node:
           type: integer
           nullable: true
@@ -56393,6 +56416,14 @@ components:
       required:
       - name
       - next_due
+    ManagementEnum:
+      enum:
+      - direct
+      - agent
+      type: string
+      description: |-
+        * `direct` - Direct (NetPilot reaches the router)
+        * `agent` - Through the on-site agent (router behind Starlink/CGNAT)
     MarketCategory:
       type: object
       properties:
@@ -61827,6 +61858,8 @@ components:
           type: string
           format: date-time
           nullable: true
+        last_heartbeat:
+          description: Agent version, host name and last errors
         node:
           type: integer
           nullable: true
@@ -64473,6 +64506,14 @@ components:
           maxLength: 100
         role:
           $ref: '#/components/schemas/RouterRoleEnum'
+        management:
+          allOf:
+          - $ref: '#/components/schemas/ManagementEnum'
+          description: |-
+            Behind Starlink the server can't reach the router: the site agent carries NetPilot's instructions to it and reports back
+
+            * `direct` - Direct (NetPilot reaches the router)
+            * `agent` - Through the on-site agent (router behind Starlink/CGNAT)
         host:
           type: string
           minLength: 1
@@ -68450,6 +68491,19 @@ components:
           maxLength: 100
         role:
           $ref: '#/components/schemas/RouterRoleEnum'
+        management:
+          allOf:
+          - $ref: '#/components/schemas/ManagementEnum'
+          description: |-
+            Behind Starlink the server can't reach the router: the site agent carries NetPilot's instructions to it and reports back
+
+            * `direct` - Direct (NetPilot reaches the router)
+            * `agent` - Through the on-site agent (router behind Starlink/CGNAT)
+        agent_reported_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
         host:
           type: string
           description: IP or hostname reachable from the NetPilot server/agent
@@ -68541,6 +68595,7 @@ components:
           nullable: true
       required:
       - active_sessions
+      - agent_reported_at
       - cpu_load
       - created_at
       - has_credentials
@@ -68569,6 +68624,14 @@ components:
           maxLength: 100
         role:
           $ref: '#/components/schemas/RouterRoleEnum'
+        management:
+          allOf:
+          - $ref: '#/components/schemas/ManagementEnum'
+          description: |-
+            Behind Starlink the server can't reach the router: the site agent carries NetPilot's instructions to it and reports back
+
+            * `direct` - Direct (NetPilot reaches the router)
+            * `agent` - Through the on-site agent (router behind Starlink/CGNAT)
         host:
           type: string
           minLength: 1

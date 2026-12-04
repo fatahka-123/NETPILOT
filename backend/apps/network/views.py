@@ -408,6 +408,9 @@ class AgentIngestView(views.APIView):
             return response.Response({"detail": "Invalid agent token"}, status=401)
         tok.last_used_at = timezone.now()
         tok.save(update_fields=["last_used_at"])
+        from .agent import handle_report
+
+        conversation = handle_report(tok, request.data)
         accepted = 0
         for item in request.data.get("starlink", []):
             t = StarlinkTerminal.objects.filter(pk=item.get("terminal_id")).first()
@@ -441,4 +444,93 @@ class AgentIngestView(views.APIView):
                     check_fair_usage(sub)
                 except Exception:  # noqa: BLE001 — retried by the scheduled check
                     pass
-        return response.Response({"accepted": accepted})
+        return response.Response({"accepted": accepted, **conversation})
+
+
+class HealthBoardView(views.APIView):
+    """NOC → Network health: every site at a glance — agent, Starlink dishes, routers, customers online, problems.
+
+    Each item gets a light: green (working), amber (working with a problem) or red (down / silent)."""
+
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        if not request.user.has_code("network.view"):
+            raise PermissionDenied()
+        from django.db.models import Count, Q
+
+        from apps.core.models import SecurityAlert
+
+        from .models import NetworkAlert, RouterCommand
+
+        now = timezone.now()
+        quiet = now - timezone.timedelta(minutes=5)
+
+        def ago(t):
+            return int((now - t).total_seconds()) if t else None
+
+        cmd_counts = {r["router_id"]: r for r in RouterCommand.objects.filter(status__in=("queued", "sent", "failed"))
+                      .values("router_id").annotate(pending=Count("id", filter=Q(status__in=("queued", "sent"))),
+                                                    failed=Count("id", filter=Q(status="failed", updated_at__gte=now - timezone.timedelta(days=1))))}
+        alerts = {}
+        for a in NetworkAlert.objects.filter(is_acknowledged=False).values("router_id", "terminal_id", "severity", "message")[:500]:
+            alerts.setdefault(("r", a["router_id"]) if a["router_id"] else ("t", a["terminal_id"]), []).append(
+                {"severity": a["severity"], "message": a["message"]})
+
+        def router_row(r):
+            snap = r.agent_snapshot or {}
+            sessions = len(snap.get("ppp_active") or []) if r.management == "agent" else r.active_sessions
+            c = cmd_counts.get(r.pk, {})
+            light = {"online": "green", "degraded": "amber", "unknown": "grey"}.get(r.status, "red")  # grey = not reporting yet
+            late = r.management == "agent" and RouterCommand.objects.filter(
+                router=r, status__in=("queued", "sent"), created_at__lt=now - timezone.timedelta(minutes=10)).exists()
+            if light == "green" and (c.get("failed") or late):
+                light = "amber"  # online, but instructions are failing or not getting through
+            return {"id": r.pk, "name": r.name, "role": r.get_role_display(), "management": r.management,
+                    "status": r.status, "light": light, "last_seen_seconds": ago(r.agent_reported_at if r.management == "agent" else r.last_seen_at),
+                    "cpu": r.cpu_load, "memory": r.memory_used_percent, "customers_online": sessions,
+                    "wifi_online": len(snap.get("hotspot_active") or []) if r.management == "agent" else None,
+                    "pending_instructions": c.get("pending", 0), "failed_instructions": c.get("failed", 0),
+                    "problem": r.last_poll_error or "", "alerts": alerts.get(("r", r.pk), [])}
+
+        def dish_row(t):
+            m = t.latest_metrics or {}
+            light = {"online": "green", "degraded": "amber", "unknown": "grey"}.get(t.status, "red")
+            return {"id": t.pk, "name": t.name, "status": t.status, "light": light, "last_seen_seconds": ago(t.last_seen_at),
+                    "latency_ms": m.get("latency_ms"), "packet_loss_percent": m.get("packet_loss_percent"),
+                    "download_mbps": round(m["downlink_throughput_bps"] / 1e6, 1) if m.get("downlink_throughput_bps") else None,
+                    "upload_mbps": round(m["uplink_throughput_bps"] / 1e6, 1) if m.get("uplink_throughput_bps") else None,
+                    "obstruction_percent": m.get("obstruction_percent"), "simulated": bool(m.get("simulated")),
+                    "alerts": alerts.get(("t", t.pk), [])}
+
+        def agent_row(tok):
+            hb = tok.last_heartbeat or {}
+            silent = not tok.last_used_at or tok.last_used_at < quiet
+            return {"id": tok.pk, "name": tok.name, "light": "red" if silent else "green", "last_seen_seconds": ago(tok.last_used_at),
+                    "version": hb.get("version", ""), "host": hb.get("host", ""), "errors": hb.get("errors", [])}
+
+        sites = []
+        nodes = list(DistributionNode.objects.all().order_by("name")) + [None]
+        for node in nodes:
+            routers = [router_row(r) for r in Router.objects.filter(node=node, is_managed=True).order_by("name")]
+            dishes = [dish_row(t) for t in StarlinkTerminal.objects.filter(node=node).order_by("name")]
+            agents = [agent_row(t) for t in AgentToken.objects.filter(node=node, is_active=True)]
+            if node is None and not (routers or dishes or agents):
+                continue
+            lights = [x["light"] for x in routers + dishes + agents]
+            light = ("red" if "red" in lights else "amber" if "amber" in lights else "green" if "green" in lights else "grey")
+            sites.append({"id": node.pk if node else None, "name": node.name if node else "Not assigned to a site",
+                          "light": light, "agents": agents, "dishes": dishes, "routers": routers,
+                          "customers_online": sum(r["customers_online"] or 0 for r in routers)})
+        ops = SecurityAlert.objects.filter(kind="operations", acknowledged_at__isnull=True).order_by("-last_seen_at")
+        return response.Response({
+            "generated_at": now, "sites": sites,
+            "totals": {"sites": len(sites), "red": sum(s["light"] == "red" for s in sites),
+                       "amber": sum(s["light"] == "amber" for s in sites),
+                       "routers_online": Router.objects.filter(is_managed=True, status="online").count(),
+                       "routers": Router.objects.filter(is_managed=True).count(),
+                       "dishes_online": StarlinkTerminal.objects.filter(status="online").count(),
+                       "dishes": StarlinkTerminal.objects.count()},
+            "problems": [{"severity": a.severity, "title": a.title, "detail": a.detail, "since": a.created_at,
+                          "count": a.count} for a in ops[:30]],
+        })
