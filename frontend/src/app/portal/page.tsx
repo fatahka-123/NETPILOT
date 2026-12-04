@@ -48,7 +48,8 @@ export default function PortalDashboard() {
                 <dl className="mt-4 space-y-1 text-sm">
                   <div className="flex justify-between"><dt className="text-slate-500">Expires</dt><dd className="font-medium">{dt(sub.expires_at)}</dd></div>
                   <div className="flex justify-between"><dt className="text-slate-500">Time remaining</dt><dd className="font-medium">{sub.status === "active" || sub.status === "grace" ? remaining(sub.remaining_seconds) : "—"}</dd></div>
-                  <div className="flex justify-between"><dt className="text-slate-500">Renewal price</dt><dd className="font-medium">{kes(sub.package_price)}</dd></div>
+                  <div className="flex justify-between"><dt className="text-slate-500">Renewal price</dt><dd className="font-medium">{kes(sub.renewal_price ?? sub.package_price)}</dd></div>
+                  {sub.booked_change && <p className="text-xs text-slate-500">Switching to {sub.booked_change.package} on {dt(sub.booked_change.effective_at)}.</p>}
                 </dl>
                 {sub.status === "pending_installation" ? <Alert tone="info" className="mt-4">Waiting for installation. <Link className="underline" href="/portal/installation">Track it</Link>.</Alert> :
                   <Button className="mt-4 w-full" onClick={() => setRenewing(sub)}><RefreshCw className="h-4 w-4" />{sub.status === "pending" ? "Pay & activate" : "Renew now"}</Button>}
@@ -89,8 +90,8 @@ export default function PortalDashboard() {
 
       {(ann.data?.results ?? []).length > 0 && <Card className="mt-6" title="Announcements"><ul className="space-y-3">{ann.data.results.slice(0, 3).map((a: any) => <li key={a.id}><p className="font-medium">{a.title}</p><p className="text-sm text-slate-500">{a.body}</p></li>)}</ul></Card>}
 
-      <Modal open={!!renewing} onClose={() => { setRenewing(null); subs.reload(); }} title={`Renew ${renewing?.package_name || ""}`}>
-        {renewing && <PaymentFlow amount={renewing.package_price} start={(phone) => post(`/subscriptions/subscriptions/${renewing.id}/renew/`, { phone })} onDone={() => { subs.reload(); pays.reload(); }} />}
+      <Modal open={!!renewing} onClose={() => { setRenewing(null); subs.reload(); }} title={renewing?.booked_change ? `Renew on ${renewing.booked_change.package}` : `Renew ${renewing?.package_name || ""}`}>
+        {renewing && <PaymentFlow amount={renewing.renewal_price ?? renewing.package_price} start={(phone) => post(`/subscriptions/subscriptions/${renewing.id}/renew/`, { phone })} onDone={() => { subs.reload(); pays.reload(); }} />}
       </Modal>
     </div>
   );

@@ -71015,6 +71015,12 @@ components:
         speed:
           type: string
           readOnly: true
+        renewal_price:
+          type: string
+          readOnly: true
+        booked_change:
+          type: string
+          readOnly: true
         public_id:
           type: string
           format: uuid
@@ -71086,6 +71092,7 @@ components:
           nullable: true
       required:
       - billing_period
+      - booked_change
       - cancelled_at
       - created_at
       - customer
@@ -71104,6 +71111,7 @@ components:
       - public_id
       - remaining_seconds
       - reminder_sent_for
+      - renewal_price
       - speed
       - starts_at
       - status

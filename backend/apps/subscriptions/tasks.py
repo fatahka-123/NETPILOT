@@ -28,3 +28,10 @@ def enforce_cutoffs():
     from .services import enforce_cutoffs as run
 
     return run()
+
+
+@shared_task
+def check_fair_usage():
+    from .services import check_all_fair_usage
+
+    return check_all_fair_usage()

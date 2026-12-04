@@ -65,6 +65,7 @@ def activate_or_extend(sub: Subscription, *, minutes=None, payment=None, actor=N
         sub.starts_at = now
     sub.expires_at = base + timedelta(minutes=minutes)
     previous = sub.status
+    had_fup = sub.fup_applied
     sub.status = "active"
     sub.grace_until = None
     sub.suspended_reason = ""
@@ -82,6 +83,9 @@ def activate_or_extend(sub: Subscription, *, minutes=None, payment=None, actor=N
         transaction.on_commit(lambda: _network(sub, "restore"))
     elif not was_live or not hasattr(sub, "pppoe"):
         transaction.on_commit(lambda: _network(sub, "provision"))
+    if had_fup and hasattr(sub, "pppoe"):
+        # A new period starts with the full package speed again (fair-usage slowdown lifted).
+        transaction.on_commit(lambda: _network(sub, "change_profile"))
     from apps.notifications.services import notify
 
     notify(customer.user, "subscription_activated" if not was_live else "subscription_renewed",
@@ -124,6 +128,11 @@ def process_expirations():
     now = timezone.now()
     processed = {"grace": 0, "expired": 0, "auto_renewed": 0}
     for sub in Subscription.objects.filter(status="active", expires_at__lte=now).select_related("package", "customer__user"):
+        if sub.cancelled_at:
+            # The customer asked to leave: the plan simply ends, with no free grace hours.
+            _expire(sub, final_status="cancelled")
+            processed["expired"] += 1
+            continue
         if sub.auto_renew and try_auto_renew(sub):
             processed["auto_renewed"] += 1
             continue
@@ -174,8 +183,8 @@ def enforce_cutoffs(limit=200):
 
 
 @transaction.atomic
-def _expire(sub):
-    sub.status = "expired"
+def _expire(sub, final_status="expired"):
+    sub.status = final_status
     sub.save(update_fields=["status", "updated_at"])
     log(sub, "expired")
     audit("subscription.expired", category="subscription", target=sub)
@@ -195,30 +204,40 @@ def try_auto_renew(sub):
 
     price = Decimal(sub.package.price)
     if wallet_balance(sub.customer) >= price > 0:
-        spend_credit(sub.customer, price, f"Auto-renewal {sub.package.name}", reference=f"sub-{sub.pk}")
-        activate_or_extend(sub)
-        log(sub, "auto_renewed_from_credit", amount=price)
+        # Both or neither: credit is never taken without the time being added.
+        with transaction.atomic():
+            spend_credit(sub.customer, price, f"Auto-renewal {sub.package.name}", reference=f"sub-{sub.pk}-{sub.expires_at:%Y%m%d%H%M}")
+            activate_or_extend(sub)
+            log(sub, "auto_renewed_from_credit", amount=price)
         return True
     return False
 
 
 def send_renewal_reminders():
+    """One reminder per window (e.g. 3 days, 1 day and 2 hours before expiry) — never repeated every hour.
+
+    reminder_sent_for remembers which window was last sent for the current expiry date; renewing moves the expiry
+    date, so the next period gets its own reminders."""
     from apps.notifications.services import notify
 
-    hours_before = SystemSetting.get("subscriptions.reminder_hours", [72, 24, 2]) or [24]
+    windows = sorted({int(h) for h in (SystemSetting.get("subscriptions.reminder_hours", [72, 24, 2]) or [24]) if int(h) > 0})
+    if not windows:
+        return 0
     now = timezone.now()
     sent = 0
-    for h in sorted(hours_before):
-        window_end = now + timedelta(hours=h)
-        qs = Subscription.objects.filter(status="active", expires_at__gt=now, expires_at__lte=window_end).select_related("customer__user", "package")
-        for sub in qs:
-            key = f"{sub.expires_at.isoformat()}:{h}"
-            if sub.reminder_sent_for and str(sub.reminder_sent_for) == key[:25]:
-                continue
-            notify(sub.customer.user, "renewal_reminder", {"package": sub.package.name, "hours": h, "price": sub.package.price,
-                                                           "expires_at": timezone.localtime(sub.expires_at).strftime("%d %b %H:%M")})
-            Subscription.objects.filter(pk=sub.pk).update(reminder_sent_for=sub.expires_at - timedelta(hours=h))
-            sent += 1
+    qs = Subscription.objects.filter(status="active", expires_at__gt=now, expires_at__lte=now + timedelta(hours=windows[-1]),
+                                     cancelled_at__isnull=True).select_related("customer__user", "package")
+    for sub in qs:
+        hours_left = (sub.expires_at - now).total_seconds() / 3600
+        window = next(h for h in windows if hours_left <= h)  # the tightest window we're in
+        marker = sub.expires_at - timedelta(hours=window)
+        last = sub.reminder_sent_for
+        if last and last >= marker:
+            continue  # this window (or a tighter one) was already sent for this expiry date
+        notify(sub.customer.user, "renewal_reminder", {"package": sub.package.name, "hours": max(1, round(hours_left)), "price": sub.package.price,
+                                                       "expires_at": timezone.localtime(sub.expires_at).strftime("%d %b %H:%M")})
+        Subscription.objects.filter(pk=sub.pk).update(reminder_sent_for=marker)
+        sent += 1
     return sent
 
 
@@ -243,7 +262,7 @@ def change_package(sub, new_package, *, actor=None, prorate=True):
     log(sub, "package_changed", actor, old=old.code, new=new_package.code, expires_at=sub.expires_at)
     audit("subscription.package_change", category="subscription", target=sub, actor=actor,
           changes={"from": old.code, "to": new_package.code})
-    if sub.status == "active":
+    if sub.status in ("active", "grace"):
         transaction.on_commit(lambda: _network(sub, "change_profile"))
     return sub
 
@@ -262,8 +281,13 @@ def apply_outage_credits(incident):
                                   zones=list(incident.affected_zones.all()))
     credit_minutes = int(duration_h * 60 * float(policy.get("credit_ratio", 1.0)))
     n = 0
+    now = timezone.now()
     for sub in subs:
-        Subscription.objects.filter(pk=sub.pk).update(expires_at=sub.expires_at + timedelta(minutes=credit_minutes))
+        new_expiry = sub.expires_at + timedelta(minutes=credit_minutes)
+        fields = {"expires_at": new_expiry}
+        if sub.status == "grace" and new_expiry > now:
+            fields.update(status="active", grace_until=None)  # the credit covers them again: back to a normal plan
+        Subscription.objects.filter(pk=sub.pk).update(**fields)
         log(sub, "outage_credit", incident=incident.reference, minutes=credit_minutes)
         n += 1
     incident.service_credit_applied = True
@@ -280,7 +304,9 @@ def check_fair_usage(sub):
         return False
     from django.db.models import Sum
 
-    used = sub.usage.filter(period_start__gte=sub.starts_at).aggregate(b=Sum("bytes_in"))["b"] or 0
+    # Only this billing period counts: a renewal starts the allowance again.
+    period_start = max(sub.starts_at, sub.expires_at - timedelta(minutes=sub.package.service_minutes)) if sub.expires_at else sub.starts_at
+    used = sub.usage.filter(period_start__gte=period_start).aggregate(b=Sum("bytes_in"))["b"] or 0
     if used / 1e9 >= pkg.fup_threshold_gb:
         sub.fup_applied = True
         sub.save(update_fields=["fup_applied"])
@@ -293,6 +319,47 @@ def check_fair_usage(sub):
         notify(sub.customer.user, "fair_usage_applied", {"threshold": pkg.fup_threshold_gb})
         return True
     return False
+
+
+def check_all_fair_usage(limit=2000):
+    """Every 15 minutes: apply the fair-usage speed to anyone who passed their package's threshold."""
+    n = 0
+    qs = (Subscription.objects.filter(status="active", fup_applied=False, package__internet__fup_threshold_gb__gt=0)
+          .select_related("package__internet", "customer__user")[:limit])
+    for sub in qs:
+        try:
+            n += bool(check_fair_usage(sub))
+        except Exception as exc:  # noqa: BLE001 — one router problem shouldn't stop the rest
+            logger.warning("fair-usage check failed for sub %s: %s", sub.pk, exc)
+    return n
+
+
+def booked_change(sub):
+    """A package change booked for this plan's next renewal (e.g. a downgrade), if any."""
+    from .models import ScheduledChange
+
+    limit = (sub.expires_at or timezone.now()) + timedelta(minutes=1)
+    return (ScheduledChange.objects.filter(subscription=sub, status="scheduled", effective_at__lte=limit)
+            .select_related("new_package").order_by("-created_at").first())
+
+
+def apply_renewal_payment(sub, pay):
+    """A renewal/subscription payment arrived for a running or lapsed plan: give exactly what was paid for.
+
+    If the package was switched after the payment started (e.g. renew the cheap plan, switch to an expensive one,
+    then let the cheap payment complete), the customer gets the package they paid for, not the one switched to.
+    A downgrade already booked for this renewal keeps its timing: the time is added now and the package switches
+    at the booked date."""
+    from .models import ScheduledChange
+
+    paid = pay.product if pay.product_id and pay.product.category == sub.package.category else sub.package
+    minutes = paid.service_minutes
+    if paid.pk != sub.package_id:
+        booked = ScheduledChange.objects.filter(subscription=sub, status="scheduled", new_package=paid).exists()
+        if not booked:
+            change_package(sub, paid, prorate=False)
+            log(sub, "package_set_to_paid_package", payment=pay.pk, package=paid.code)
+    return activate_or_extend(sub, minutes=minutes, payment=pay, extra_days=pay.extra_days)
 
 
 # --------------------------------------------------------------------------------------------------------------

@@ -414,6 +414,7 @@ class AgentIngestView(views.APIView):
             if t and (tok.node_id is None or t.node_id == tok.node_id):
                 monitoring.ingest_starlink(t, item.get("metrics", {}), simulated=False)
                 accepted += 1
+        touched = set()
         for item in request.data.get("usage", []):
             from apps.subscriptions.models import Subscription
 
@@ -429,5 +430,15 @@ class AgentIngestView(views.APIView):
             if sub and start and end:
                 UsageRecord.objects.create(subscription=sub, period_start=start, period_end=end, bytes_in=bytes_in,
                                            bytes_out=bytes_out, source="agent")
+                touched.add(sub.pk)
                 accepted += 1
+        if touched:  # fair usage is checked as soon as fresh usage arrives, not only on the 15-minute run
+            from apps.subscriptions.models import Subscription
+            from apps.subscriptions.services import check_fair_usage
+
+            for sub in Subscription.objects.filter(pk__in=touched, status="active", fup_applied=False).select_related("package__internet"):
+                try:
+                    check_fair_usage(sub)
+                except Exception:  # noqa: BLE001 — retried by the scheduled check
+                    pass
         return response.Response({"accepted": accepted})

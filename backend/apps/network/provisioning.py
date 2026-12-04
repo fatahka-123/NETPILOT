@@ -84,6 +84,12 @@ def _short(r):
     return str(r)[:120]
 
 
+def _profile_name(pkg, fup):
+    """Router-managed speed profiles are shared by everyone on a package, so a fair-usage slowdown uses its own
+    profile ("<package>-fup") instead of rewriting the shared one (which would slow down every customer)."""
+    return f"{pkg.profile_name}-fup" if fup else pkg.profile_name
+
+
 def provision(subscription):
     """Create/refresh the subscriber on RADIUS and/or router and enable access."""
     pkg = subscription.package.internet
@@ -101,16 +107,16 @@ def provision(subscription):
                 static_ip=acct.remote_address).sync_status, "simulated": integration_mode("freeradius") == "demo"},
                 undo=None if existed else (lambda: radius.delete_user(acct.username)))
         else:
-            job.step("router.ensure_profile", lambda: mikrotik.call(router, "ensure_ppp_profile", pkg.profile_name, pkg.rate_limit(fup=fup)))
+            job.step("router.ensure_profile", lambda: mikrotik.call(router, "ensure_ppp_profile", _profile_name(pkg, fup), pkg.rate_limit(fup=fup)))
             job.step("router.upsert_secret", lambda: mikrotik.call(router, "upsert_ppp_secret", acct.username, acct.password,
-                                                                    pkg.profile_name, acct.remote_address, False,
+                                                                    _profile_name(pkg, fup), acct.remote_address, False,
                                                                     f"NetPilot {subscription.customer.account_number}"),
                      undo=lambda: mikrotik.call(router, "remove_ppp_secret", acct.username))
 
             def verify():
                 # Read back what the router now holds: the subscriber exists, is enabled and has the paid profile.
                 row = mikrotik.call(router, "get_ppp_secret", acct.username)
-                if not row or row.get("disabled") or row.get("profile") != pkg.profile_name:
+                if not row or row.get("disabled") or row.get("profile") != _profile_name(pkg, fup):
                     raise IntegrationError(f"Router did not confirm the change for {acct.username}: {row}", kind="mikrotik")
                 return {"verified": True, **({"simulated": True} if row.get("simulated") else {})}
 
@@ -186,14 +192,14 @@ def change_profile(subscription, fup=False):
                 acct.username, acct.password, pkg.profile_name, pkg.rate_limit(fup=fup), enabled=acct.is_enabled,
                 static_ip=acct.remote_address).sync_status, "simulated": integration_mode("freeradius") == "demo"})
         else:
-            job.step("router.ensure_profile", lambda: mikrotik.call(router, "ensure_ppp_profile", pkg.profile_name, pkg.rate_limit(fup=fup)))
+            job.step("router.ensure_profile", lambda: mikrotik.call(router, "ensure_ppp_profile", _profile_name(pkg, fup), pkg.rate_limit(fup=fup)))
             job.step("router.upsert_secret", lambda: mikrotik.call(router, "upsert_ppp_secret", acct.username, acct.password,
-                                                                    pkg.profile_name, acct.remote_address, not acct.is_enabled))
+                                                                    _profile_name(pkg, fup), acct.remote_address, not acct.is_enabled))
         job.step("router.kick_session", lambda: mikrotik.call(router, "kick_active_session", acct.username))
     except Exception as exc:
         job.fail(exc)
         raise
-    acct.profile = pkg.profile_name
+    acct.profile = _profile_name(pkg, fup) if router.provisioning_method != "radius" else pkg.profile_name
     acct.save(update_fields=["profile"])
     return job.done()
 

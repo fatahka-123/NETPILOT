@@ -176,7 +176,14 @@ def redeem(customer, item: RewardItem):
 
 
 def retention_offer_for(subscription):
-    """Retention offers use account/service data only (no demographic profiling)."""
+    """Retention offers use account/service data only (no demographic profiling).
+
+    At most one accepted offer per customer every 6 months, so "ask to cancel, take free days, repeat" doesn't work."""
+    from apps.subscriptions.models import CancellationRequest
+
+    if CancellationRequest.objects.filter(subscription__customer=subscription.customer, status="retained",
+                                          updated_at__gte=timezone.now() - timedelta(days=180)).exists():
+        return ""
     months = (timezone.now() - subscription.customer.created_at).days // 30
     if months >= 6:
         return "Loyal customer offer: 7 free days added to your plan if you stay."

@@ -342,7 +342,9 @@ def fulfil_payment(payment_id):
                 # Prepaid before installation: service time starts when the technician completes the install.
                 log(pay.subscription, "prepaid_awaiting_installation", payment=pay.pk)
             else:
-                activate_or_extend(pay.subscription, payment=pay, extra_days=pay.extra_days)
+                from apps.subscriptions.services import apply_renewal_payment
+
+                apply_renewal_payment(pay.subscription, pay)
         elif pay.purpose == "hotspot" and pay.hotspot_purchase_id:
             from apps.hotspot.services import fulfil_purchase
 

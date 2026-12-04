@@ -20,6 +20,24 @@ class SubscriptionSerializer(serializers.ModelSerializer):
     pppoe_username = serializers.CharField(read_only=True)
     remaining_seconds = serializers.IntegerField(read_only=True)
     speed = serializers.SerializerMethodField()
+    renewal_price = serializers.SerializerMethodField()
+    booked_change = serializers.SerializerMethodField()
+
+    def _booked(self, obj):
+        if not hasattr(obj, "_np_booked"):
+            from .services import booked_change
+
+            obj._np_booked = booked_change(obj) if obj.pk else None
+        return obj._np_booked
+
+    def get_renewal_price(self, obj):
+        """What the next renewal costs: the booked package's price if a change is booked, otherwise this package's."""
+        b = self._booked(obj)
+        return str((b.new_package if b else obj.package).price)
+
+    def get_booked_change(self, obj):
+        b = self._booked(obj)
+        return {"package": b.new_package.name, "price": str(b.new_package.price), "effective_at": b.effective_at} if b else None
 
     class Meta:
         model = Subscription

@@ -96,7 +96,10 @@ class SubscriptionViewSet(NetPilotViewSet):
         from apps.payments.serializers import PaymentSerializer
         from apps.payments.services import initiate_payment
 
-        pay = initiate_payment(customer=sub.customer, purpose="renewal", subscription=sub, product=sub.package,
+        # A downgrade booked for this renewal: renew at the new (lower) price.
+        booked = services.booked_change(sub)
+        product = booked.new_package if booked else sub.package
+        pay = initiate_payment(customer=sub.customer, purpose="renewal", subscription=sub, product=product,
                                phone=request.data.get("phone") or sub.customer.user.phone,
                                promo_code=request.data.get("promo_code", ""), initiated_by=request.user)
         return response.Response(PaymentSerializer(pay).data, status=201)
@@ -168,6 +171,9 @@ class SubscriptionViewSet(NetPilotViewSet):
     @decorators.action(detail=True, methods=["post"])
     def cancel(self, request, pk=None):
         sub = self.get_object()
+        open_req = sub.cancellations.filter(status="pending").first()
+        if open_req:
+            return response.Response(CancellationRequestSerializer(open_req).data)  # one open request at a time
         s = CancellationRequestSerializer(data={"subscription": sub.pk, "reason": request.data.get("reason", "other"),
                                                 "details": request.data.get("details", "")})
         s.is_valid(raise_exception=True)
@@ -285,7 +291,7 @@ class CancellationRequestViewSet(NetPilotViewSet):
     @decorators.action(detail=True, methods=["post"])
     def accept_offer(self, request, pk=None):
         req = self.get_object()
-        if not req.retention_offer:
+        if not req.retention_offer or req.status != "pending":
             raise ValidationError("No offer to accept.")
         from apps.rewards.services import apply_retention_offer
 
