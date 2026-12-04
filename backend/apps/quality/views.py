@@ -1,7 +1,7 @@
 import os
 
 from django.http import HttpResponse, StreamingHttpResponse
-from rest_framework import decorators, permissions, response, views
+from rest_framework import decorators, permissions, response, views, throttling
 
 from apps.core.api import NetPilotViewSet
 from apps.core.middleware import client_ip
@@ -100,14 +100,24 @@ class PerformanceHistoryView(views.APIView):
         return response.Response(services.performance_history(sub, to_int(request.query_params.get("days"), 30)))
 
 
+class SpeedTestThrottle(throttling.SimpleRateThrottle):
+    """Each test moves up to 100 MB: cap it per person/device so nobody can run up the hosting bandwidth bill."""
+
+    rate = "40/hour"
+
+    def get_cache_key(self, request, view):
+        ident = request.user.pk if request.user and request.user.is_authenticated else self.get_ident(request)
+        return f"speedtest:{ident}"
+
+
 class SpeedTestDownloadView(views.APIView):
     """Streams incompressible bytes for browser speed tests. size in MB (max 100)."""
 
     permission_classes = [permissions.AllowAny]
-    throttle_classes = []
+    throttle_classes = [SpeedTestThrottle]
 
     def get(self, request):
-        size = min(to_int(request.query_params.get("size"), 10), 100) * 1024 * 1024
+        size = max(1, min(to_int(request.query_params.get("size"), 10), 100)) * 1024 * 1024
         chunk = os.urandom(256 * 1024)
 
         def gen():
@@ -124,7 +134,7 @@ class SpeedTestDownloadView(views.APIView):
 
 class SpeedTestUploadView(views.APIView):
     permission_classes = [permissions.AllowAny]
-    throttle_classes = []
+    throttle_classes = [SpeedTestThrottle]
 
     def post(self, request):
         n = 0

@@ -82,6 +82,9 @@ class HotspotPurchase(TimeStampedModel):
     status = models.CharField(max_length=10, choices=STATUS_CHOICES, default="pending")
     voucher = models.OneToOneField(Voucher, on_delete=models.SET_NULL, null=True, blank=True)
     amount = models.DecimalField(max_digits=8, decimal_places=2)
+    # Secret handed only to the phone that started the purchase: everyone at a venue shares one internet address,
+    # so the address alone must never be enough to read someone's Wi-Fi code.
+    access_token = models.CharField(max_length=64, blank=True, db_index=True)
 
 
 class HotspotSession(TimeStampedModel):

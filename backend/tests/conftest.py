@@ -57,3 +57,19 @@ def clear_cache():
     cache.clear()
     yield
     cache.clear()
+
+
+
+def guest_token(phone):
+    """A Wi-Fi guest who has already confirmed their phone with the SMS code (needed before paying)."""
+    import secrets
+
+    from django.utils import timezone
+
+    from apps.accounts.validators import normalize_ke_phone
+    from apps.hotspot.models import HotspotGuest
+
+    tok = secrets.token_urlsafe(24)
+    HotspotGuest.objects.create(phone=normalize_ke_phone(phone), token=tok, verified_at=timezone.now(),
+                                accepted_terms_at=timezone.now())
+    return tok

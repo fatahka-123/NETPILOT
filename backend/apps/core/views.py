@@ -1,6 +1,7 @@
 from django.db import connection
 from django.http import JsonResponse
 from rest_framework import decorators, parsers, permissions, response, viewsets
+from rest_framework.exceptions import PermissionDenied
 
 from .api import HasCode, NetPilotViewSet
 from .audit import audit
@@ -257,6 +258,10 @@ class SecurityAlertViewSet(viewsets.ReadOnlyModelViewSet):
         from django.utils import timezone
 
         a = self.get_object()
+        # Nobody marks their own alarm as "reviewed": an alert about you needs someone who manages permissions.
+        if a.actor_id == request.user.id and not request.user.has_code("permissions.manage"):
+            audit("staff.blocked", category="permission", target=a, metadata={"attempt": "review an alert about themselves"})
+            raise PermissionDenied("An alert about your own actions must be reviewed by another administrator.")
         a.acknowledged_by, a.acknowledged_at = request.user, timezone.now()
         a.note = (request.data.get("note") or "")[:500]
         a.save(update_fields=["acknowledged_by", "acknowledged_at", "note"])
@@ -269,12 +274,14 @@ class SecurityAlertViewSet(viewsets.ReadOnlyModelViewSet):
 
         from .models import SecurityAlert
 
+        if request.user.role not in ("super_admin", "isp_owner"):
+            raise PermissionDenied("Only the owner can mark alerts reviewed in bulk.")
         sev = request.data.get("severity")
         qs = SecurityAlert.objects.filter(acknowledged_at__isnull=True)
         if sev:
             qs = qs.filter(severity=sev)
         if not sev or sev == "critical":
             qs = qs.exclude(severity="critical")  # critical alerts are reviewed one by one
-        n = qs.update(acknowledged_by=request.user, acknowledged_at=timezone.now(), note="Marked reviewed in bulk")
+        n = qs.exclude(actor=request.user).update(acknowledged_by=request.user, acknowledged_at=timezone.now(), note="Marked reviewed in bulk")
         audit("security.alerts_bulk_reviewed", category="general", metadata={"count": n, "severity": sev or "all"})
         return response.Response({"acknowledged": n})

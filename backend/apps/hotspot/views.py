@@ -222,6 +222,25 @@ class PortalVerifyView(views.APIView):
         return response.Response({"guest_token": guest.token})
 
 
+def _verified_guest(request, phone=None):
+    """The guest must have proved the phone number with an SMS code in the last 24 hours."""
+    token = str(request.data.get("guest_token") or "")
+    guest = HotspotGuest.objects.filter(token=token, verified_at__gte=timezone.now() - timedelta(hours=24)).first() if token else None
+    if not guest or (phone and guest.phone != phone):
+        raise PermissionDenied("Confirm your phone number with the SMS code first.")
+    return guest
+
+
+def _purchase_for(request, pk):
+    """A purchase can only be read or simulated with its own secret (or by signed-in staff)."""
+    p = get_object_or_404(HotspotPurchase, pk=pk)
+    token = str(request.query_params.get("token") or request.data.get("token") or "")
+    staff = request.user.is_authenticated and request.user.has_code("hotspot.view")
+    if not staff and not (p.access_token and token and secrets.compare_digest(token, p.access_token)):
+        raise PermissionDenied()
+    return p
+
+
 class PortalPurchaseView(views.APIView):
     permission_classes = [permissions.AllowAny]
     throttle_classes = [PortalThrottle]
@@ -231,27 +250,31 @@ class PortalPurchaseView(views.APIView):
         product = loc.packages.filter(pk=request.data.get("package"), is_active=True).first()
         if not product:
             raise ValidationError({"package": "Package not available at this location."})
-        phone = request.data.get("phone", "")
+        phone = normalize_ke_phone(request.data.get("phone", ""))
+        _verified_guest(request, phone)  # no M-Pesa prompt to a number its owner hasn't confirmed
+        recent = HotspotPurchase.objects.filter(phone=phone, created_at__gte=timezone.now() - timedelta(minutes=10))
+        if recent.filter(status="pending").count() >= 2 or recent.count() >= 5:
+            raise ValidationError("Too many payment attempts for this number. Wait a few minutes and try again.")
         user = request.user if request.user.is_authenticated else None
-        purchase = HotspotPurchase.objects.create(location=loc, product=product, phone=normalize_ke_phone(phone),
+        purchase = HotspotPurchase.objects.create(location=loc, product=product, phone=phone,
                                                   mac_address=request.data.get("mac", "")[:17], ip_address=client_ip(request),
-                                                  user=user, amount=product.price)
+                                                  user=user, amount=product.price, access_token=secrets.token_urlsafe(32))
         from apps.payments.services import initiate_payment
 
         customer = getattr(user, "customer", None) if user else None
         pay = initiate_payment(customer=customer, purpose="hotspot", amount=product.price, product=product, phone=phone,
                                hotspot_purchase=purchase, description="NetPilot WiFi")
-        return response.Response({"purchase_id": purchase.id, "payment_id": pay.id, "payment_status": pay.status,
-                                  "demo": pay.is_demo, "message": pay.result_description}, status=201)
+        return response.Response({"purchase_id": purchase.id, "token": purchase.access_token, "payment_id": pay.id,
+                                  "payment_status": pay.status, "demo": pay.is_demo, "message": pay.result_description},
+                                 status=201)
 
 
 class PortalPurchaseStatusView(views.APIView):
     permission_classes = [permissions.AllowAny]
+    throttle_classes = [PortalThrottle]
 
     def get(self, request, pk):
-        p = get_object_or_404(HotspotPurchase, pk=pk)
-        if p.ip_address and p.ip_address != client_ip(request) and not request.user.is_authenticated:
-            raise PermissionDenied()
+        p = _purchase_for(request, pk)
         pay = p.payments.order_by("-created_at").first()
         data = {"status": p.status, "payment_status": pay.status if pay else None, "demo": bool(pay and pay.is_demo)}
         if p.status == "paid" and p.voucher:
@@ -266,9 +289,7 @@ class PortalPurchaseSimulateView(views.APIView):
     throttle_classes = [PortalThrottle]
 
     def post(self, request, pk):
-        p = get_object_or_404(HotspotPurchase, pk=pk)
-        if p.ip_address and p.ip_address != client_ip(request) and not request.user.is_authenticated:
-            raise PermissionDenied()
+        p = _purchase_for(request, pk)
         pay = p.payments.order_by("-created_at").first()
         if not pay or not pay.is_demo:
             raise PermissionDenied("Simulation is only available for demo-mode payments.")

@@ -15,7 +15,7 @@ from rest_framework.test import APIClient
 from apps.payments.models import Payment, PaymentCallback
 from apps.payments.mpesa_config import SANDBOX, get_config
 
-from .conftest import login
+from .conftest import guest_token, login
 
 pytestmark = pytest.mark.django_db
 SITE = "https://np-test.example.com"
@@ -491,12 +491,13 @@ def test_hotspot_purchase_is_activated_by_sandbox_payment(daraja):
     loc = HotspotLocation.objects.get(slug="kitengela-mall")
     c = APIClient()
     r = c.post("/api/v1/hotspot/portal/purchase/", {"location": loc.slug, "package": loc.packages.first().id,
-                                                    "phone": "0711222333", "mac": "AA:BB:CC:DD:EE:01"}, format="json")
+                                                    "phone": "0711222333", "mac": "AA:BB:CC:DD:EE:01",
+                                                    "guest_token": guest_token("0711222333")}, format="json")
     assert r.status_code == 201, r.content
     pay = Payment.objects.get(pk=r.json()["payment_id"])
     assert pay.environment == "sandbox" and not pay.is_demo
     callback(daraja, pay, phone=254711222333)
-    st = c.get(f"/api/v1/hotspot/portal/purchase/{r.json()['purchase_id']}/").json()
+    st = c.get(f"/api/v1/hotspot/portal/purchase/{r.json()['purchase_id']}/?token={r.json()['token']}").json()
     assert st["status"] == "paid" and st["voucher"]["code"]
 
 

@@ -139,6 +139,8 @@ SIMPLE = {
     "payment.callback_rejected": ("warning", "attack", "Fake payment confirmation rejected",
                                   "A payment confirmation arrived without NetPilot's secret callback key (from {ip}). It was ignored — "
                                   "someone may be trying to fake payments."),
+    "whatsapp.link_code_locked": ("warning", "attack", "WhatsApp account-linking codes being guessed",
+                                  "A WhatsApp number ({m[phone]}) sent 5 wrong linking codes in an hour and was paused for an hour."),
     "whatsapp.webhook_rejected": ("info", "attack", "Unsigned WhatsApp message rejected",
                                   "A message claiming to be from WhatsApp failed the signature check (from {ip}). It was ignored."),
     "auth.mfa_disabled": ("warning", "access", "Two-step sign-in turned off", "{who} turned off two-step sign-in for {target}."),

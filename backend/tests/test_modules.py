@@ -1,6 +1,7 @@
 """Smoke + behaviour tests for every ecosystem module."""
 import pytest
 from rest_framework.test import APIClient
+from .conftest import guest_token
 
 LIST_ENDPOINTS = {
     "owner": ["/api/v1/core/company/", "/api/v1/core/integrations/", "/api/v1/core/audit-logs/", "/api/v1/accounts/roles/matrix/",
@@ -60,10 +61,11 @@ def test_hotspot_purchase_to_voucher_login(seeded, settings):
     loc = HotspotLocation.objects.get(slug="kitengela-mall")
     pkg = loc.packages.first()
     r = c.post("/api/v1/hotspot/portal/purchase/", {"location": loc.slug, "package": pkg.id, "phone": "0711222333",
-                                                    "mac": "AA:BB:CC:DD:EE:FF"}, format="json")
+                                                    "mac": "AA:BB:CC:DD:EE:FF", "guest_token": guest_token("0711222333")},
+               format="json")
     assert r.status_code == 201, r.content
     simulate_demo_callback(Payment.objects.get(pk=r.json()["payment_id"]))
-    st = c.get(f"/api/v1/hotspot/portal/purchase/{r.json()['purchase_id']}/").json()
+    st = c.get(f"/api/v1/hotspot/portal/purchase/{r.json()['purchase_id']}/?token={r.json()['token']}").json()
     assert st["status"] == "paid" and st["voucher"]
     login = c.post("/api/v1/hotspot/portal/login/", {"location": loc.slug, "code": st["voucher"]["code"], "mac": "AA:BB:CC:DD:EE:FF"},
                    format="json").json()
@@ -223,11 +225,12 @@ def test_portal_demo_simulate_issues_voucher(seeded):
 
     c = APIClient()
     loc = HotspotLocation.objects.get(slug="kitengela-mall")
-    r = c.post("/api/v1/hotspot/portal/purchase/", {"location": loc.slug, "package": loc.packages.first().id, "phone": "0711222334"},
-               format="json").json()
+    r = c.post("/api/v1/hotspot/portal/purchase/", {"location": loc.slug, "package": loc.packages.first().id, "phone": "0711222334",
+                                                    "guest_token": guest_token("0711222334")}, format="json").json()
     assert r["demo"] is True
-    assert c.post(f"/api/v1/hotspot/portal/purchase/{r['purchase_id']}/simulate/", {"success": True}, format="json").status_code == 200
-    st = c.get(f"/api/v1/hotspot/portal/purchase/{r['purchase_id']}/").json()
+    assert c.post(f"/api/v1/hotspot/portal/purchase/{r['purchase_id']}/simulate/", {"success": True, "token": r["token"]},
+                  format="json").status_code == 200
+    st = c.get(f"/api/v1/hotspot/portal/purchase/{r['purchase_id']}/?token={r['token']}").json()
     assert st["status"] == "paid" and st["voucher"]["code"]
 
 

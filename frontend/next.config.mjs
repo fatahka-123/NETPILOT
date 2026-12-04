@@ -25,6 +25,11 @@ const nextConfig = {
         { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
         { key: "X-Frame-Options", value: "DENY" },
         { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(self)" },
+        // Browsers must always use HTTPS for this site (only sent over HTTPS, so local development is unaffected).
+        { key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" },
+        // No framing, no plugins, no <base> hijacking. Scripts stay as Next.js needs them; the Wi-Fi page may still
+        // hand the guest back to the router's http:// sign-in form.
+        { key: "Content-Security-Policy", value: "frame-ancestors 'none'; base-uri 'self'; object-src 'none'" },
       ],
     }];
   },

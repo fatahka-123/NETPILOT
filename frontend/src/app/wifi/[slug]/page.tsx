@@ -65,7 +65,7 @@ function Portal() {
 
   usePoll(async () => {
     if (!purchase) return true;
-    const s = await get(`/hotspot/portal/purchase/${purchase.purchase_id}/`).catch(() => null);
+    const s = await get(`/hotspot/portal/purchase/${purchase.purchase_id}/?token=${encodeURIComponent(purchase.token)}`).catch(() => null);
     if (!s) return false;
     if (s.voucher) { setCreds({ username: s.voucher.code, password: s.voucher.password }); setStep("done"); return true; }
     if (["failed", "cancelled"].includes(s.status) || ["failed", "cancelled", "timeout"].includes(s.payment_status)) { setErr("Payment was not completed. You can try again."); setStep("pay"); setPurchase(null); return true; }
@@ -127,13 +127,13 @@ function Portal() {
           {step === "pay" && pkg && <div className="space-y-3">
             <h2 className="font-semibold">{pkg.name} — {kes(pkg.price)}</h2>
             <p className="text-sm text-slate-500">You'll get an M-Pesa prompt on {phone}. Enter your PIN to pay. Access starts only after Safaricom confirms the payment.</p>
-            <Button className="w-full" loading={busy} onClick={() => run(async () => { const r = await post("/hotspot/portal/purchase/", { location: slug, package: pkg.id, phone, mac }); if (r.payment_status === "failed") throw new Error(r.message || "Could not start payment."); setPurchase(r); setStep("waiting"); })}><Smartphone className="h-4 w-4" />Pay with M-Pesa</Button>
+            <Button className="w-full" loading={busy} onClick={() => run(async () => { const r = await post("/hotspot/portal/purchase/", { location: slug, package: pkg.id, phone, mac, guest_token: guest }); if (r.payment_status === "failed") throw new Error(r.message || "Could not start payment."); setPurchase(r); setStep("waiting"); })}><Smartphone className="h-4 w-4" />Pay with M-Pesa</Button>
             <Button variant="ghost" className="w-full" onClick={() => setStep("choose")}>Choose another package</Button>
           </div>}
 
           {step === "waiting" && <div className="space-y-4 text-center">
             <Spinner /><p className="font-semibold">Check your phone</p><p className="text-sm text-slate-500">Enter your M-Pesa PIN to complete payment. This page updates automatically.</p>
-            {purchase?.demo && <Alert tone="warning"><b>Demo mode</b> — no real STK prompt was sent.<span className="mt-2 flex gap-2"><Button size="sm" onClick={() => post(`/hotspot/portal/purchase/${purchase.purchase_id}/simulate/`, { success: true })}>Simulate success</Button><Button size="sm" variant="outline" onClick={() => post(`/hotspot/portal/purchase/${purchase.purchase_id}/simulate/`, { success: false })}>Simulate cancel</Button></span></Alert>}
+            {purchase?.demo && <Alert tone="warning"><b>Demo mode</b> — no real STK prompt was sent.<span className="mt-2 flex gap-2"><Button size="sm" onClick={() => post(`/hotspot/portal/purchase/${purchase.purchase_id}/simulate/`, { success: true, token: purchase.token })}>Simulate success</Button><Button size="sm" variant="outline" onClick={() => post(`/hotspot/portal/purchase/${purchase.purchase_id}/simulate/`, { success: false, token: purchase.token })}>Simulate cancel</Button></span></Alert>}
           </div>}
 
           {step === "voucher" && <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); run(async () => { setCreds(await post("/hotspot/portal/login/", { location: slug, code: code.trim().toUpperCase(), mac })); setStep("done"); }); }}>

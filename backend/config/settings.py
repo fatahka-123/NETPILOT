@@ -149,6 +149,7 @@ DEFAULT_PHONE_REGION = "KE"
 
 STATIC_URL = "/static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
+NETPILOT_DJANGO_ADMIN = env_bool("NETPILOT_DJANGO_ADMIN", False)
 MEDIA_URL = "/media/"
 MEDIA_ROOT = Path(env("NETPILOT_MEDIA_ROOT", BASE_DIR / "media"))
 FILE_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
@@ -199,6 +200,8 @@ SPECTACULAR_SETTINGS = {
     "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
     "COMPONENT_SPLIT_REQUEST": True,
+    # The full API map is a gift to attackers: only signed-in staff see it outside development.
+    "SERVE_PERMISSIONS": ["apps.core.api.ApiDocsPermission"],
 }
 
 CORS_ALLOWED_ORIGINS = env_list("CORS_ALLOWED_ORIGINS", "http://localhost:3000")

@@ -110,8 +110,19 @@ def _try_link_code(conv, text):
     m = re.fullmatch(r"(?:link\s*)?(\d{6})", text.strip(), re.I)
     if not m:
         return False
+    # Guessing six-digit codes from one chat: after 5 wrong tries this number must wait an hour.
+    tries = [t for t in conv.context.get("link_fails", []) if t > timezone.now().timestamp() - 3600]
+    if len(tries) >= 5:
+        send(conv, "Too many wrong codes. Please wait an hour, or ask us for help by sending *5*.")
+        return True
     lc = WhatsAppLinkCode.objects.filter(code=m.group(1), expires_at__gte=timezone.now()).select_related("customer__user").first()
     if not lc:
+        conv.context = {**conv.context, "link_fails": tries + [timezone.now().timestamp()]}
+        conv.save(update_fields=["context"])
+        if len(tries) + 1 >= 5:
+            from apps.core.audit import audit
+
+            audit("whatsapp.link_code_locked", category="security", metadata={"phone": conv.phone[-4:].rjust(len(conv.phone), "•")})
         send(conv, "That code isn't valid or has expired. Open the customer portal → Account → WhatsApp to get a new one.")
         return True
     conv.customer = lc.customer

@@ -417,10 +417,17 @@ class AgentIngestView(views.APIView):
         for item in request.data.get("usage", []):
             from apps.subscriptions.models import Subscription
 
-            sub = Subscription.objects.filter(pppoe__username=item.get("username")).first()
-            if sub:
-                UsageRecord.objects.create(subscription=sub, period_start=parse_datetime(item["period_start"]),
-                                           period_end=parse_datetime(item["period_end"]), bytes_in=int(item.get("bytes_in", 0)),
-                                           bytes_out=int(item.get("bytes_out", 0)), source="agent")
+            subs = Subscription.objects.filter(pppoe__username=str(item.get("username") or ""))
+            if tok.node_id:  # a site's agent may only report usage for customers on that site's routers
+                subs = subs.filter(pppoe__router__node_id=tok.node_id)
+            sub = subs.first()
+            try:
+                bytes_in, bytes_out = max(0, int(item.get("bytes_in", 0))), max(0, int(item.get("bytes_out", 0)))
+                start, end = parse_datetime(str(item.get("period_start", ""))), parse_datetime(str(item.get("period_end", "")))
+            except (TypeError, ValueError):
+                continue
+            if sub and start and end:
+                UsageRecord.objects.create(subscription=sub, period_start=start, period_end=end, bytes_in=bytes_in,
+                                           bytes_out=bytes_out, source="agent")
                 accepted += 1
         return response.Response({"accepted": accepted})

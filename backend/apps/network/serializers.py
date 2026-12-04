@@ -37,6 +37,14 @@ class RouterSerializer(serializers.ModelSerializer):
     def get_has_credentials(self, obj):
         return bool(obj.api_username and obj._api_password)
 
+    def validate_host(self, value):
+        from .validators import validate_router_host
+
+        try:
+            return validate_router_host(value)
+        except serializers.ValidationError as e:
+            raise serializers.ValidationError(e.detail["host"])
+
     def _save(self, instance, validated):
         pw = validated.pop("api_password", None)
         for k, v in validated.items():

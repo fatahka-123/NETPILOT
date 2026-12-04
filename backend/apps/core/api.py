@@ -215,3 +215,12 @@ def model_serializer(model_cls, fields="__all__", read_only=(), exclude=None, ex
     attrs = {"Meta": type("Meta", (), meta_attrs)}
     attrs.update(extra or {})
     return type(f"{model_cls.__name__}Serializer", (serializers.ModelSerializer,), attrs)
+
+
+class ApiDocsPermission(permissions.BasePermission):
+    """The full API map helps attackers: open in development, signed-in staff only in production."""
+
+    def has_permission(self, request, view):
+        from django.conf import settings
+
+        return settings.DEBUG or bool(request.user and request.user.is_authenticated and request.user.is_staff_member)

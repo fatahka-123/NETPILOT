@@ -7,6 +7,8 @@ bundles per package, package management (live at chosen locations immediately), 
 Router passwords never leave the server: the generated script creates its own API user with a password the operator
 chooses on the router, and NetPilot only ever stores router credentials encrypted.
 """
+import html
+import re
 from datetime import timedelta
 from decimal import Decimal
 
@@ -31,6 +33,43 @@ from .models import HotspotGuest, HotspotLocation, HotspotPurchase, HotspotSessi
 
 SAFARICOM_HOSTS = ["safaricom.co.ke", "*.safaricom.co.ke", "api.safaricom.co.ke", "sandbox.safaricom.co.ke", "m-pesa.com",
                    "*.m-pesa.com"]
+
+
+def _one_line(v):
+    """Names typed by staff end up inside router commands and pages: never let them carry a line break."""
+    return " ".join(str(v or "").split())
+
+
+def _int(v, default=0, lo=None, hi=None, field="value"):
+    """Whole number from user input; a clear 400 instead of a server error on junk like "abc"."""
+    if v in (None, ""):
+        v = default
+    try:
+        n = int(str(v).strip())
+    except (TypeError, ValueError):
+        raise ValidationError({field: "Enter a whole number."})
+    if lo is not None and n < lo:
+        raise ValidationError({field: f"Must be at least {lo}."})
+    if hi is not None and n > hi:
+        n = hi if field in ("limit", "days") else n
+        if field not in ("limit", "days"):
+            raise ValidationError({field: f"Must be at most {hi}."})
+    return n
+
+
+def _dec(v, default="0", lo=None, hi=None, field="value"):
+    from decimal import InvalidOperation
+    try:
+        n = Decimal(str(default if v in (None, "") else v).strip())
+    except (InvalidOperation, ValueError):
+        raise ValidationError({field: "Enter a number."})
+    if not n.is_finite() or (lo is not None and n < lo) or (hi is not None and n > hi):
+        raise ValidationError({field: f"Must be between {lo} and {hi}."})
+    return n
+
+
+def _bool(v):
+    return v is True or str(v).strip().lower() in ("1", "true", "yes", "on")
 
 
 def mask(phone):
@@ -145,10 +184,10 @@ class PaymentsView(_Base):
             digits = "".join(ch for ch in p["search"] if ch.isdigit())
             qs = qs.filter(Q(phone__icontains=digits[-9:] if digits else p["search"]) | Q(payments__mpesa_receipt__iexact=p["search"].strip()))
         if p.get("days"):
-            qs = qs.filter(created_at__gte=timezone.now() - timedelta(days=int(p["days"])))
+            qs = qs.filter(created_at__gte=timezone.now() - timedelta(days=_int(p["days"], 7, 1, 366, "days")))
         counts = {r["status"]: r["n"] for r in qs.values("status").annotate(n=Count("id"))}
         rows = []
-        for h in qs.order_by("-created_at")[: min(int(p.get("limit", 100)), 500)]:
+        for h in qs.order_by("-created_at")[: _int(p.get("limit"), 100, 1, 500, "limit")]:
             pay = h.payments.order_by("-created_at").first()
             rows.append({"id": h.id, "customer": mask(h.phone), "package": h.product.name, "location": h.location.name,
                          "amount": str(h.amount), "status": h.status, "created_at": h.created_at,
@@ -188,7 +227,7 @@ class SubscribersView(_Base):
                                            spent=Sum("amount", filter=Q(status="paid")), first=Min("created_at"),
                                            last=Max("created_at")).order_by("-last"))
         total = agg.count()
-        rows = list(agg[: min(int(request.query_params.get("limit", 200)), 1000)])
+        rows = list(agg[: _int(request.query_params.get("limit"), 200, 1, 1000, "limit")])
         phones = [r["phone"] for r in rows]
         online = set(HotspotSession.objects.filter(status="active", expires_at__gt=now, phone__in=phones).values_list("phone", flat=True))
         guests = {g.phone: g for g in HotspotGuest.objects.filter(phone__in=phones).select_related("last_location")}
@@ -323,7 +362,9 @@ class PackagesView(_Base):
     def post(self, request):
         self.need_manage()
         d = request.data
-        name, price, minutes = (d.get("name") or "").strip(), Decimal(str(d.get("price") or 0)), int(d.get("minutes") or 0)
+        name = str(d.get("name") or "").strip()[:120]
+        price = _dec(d.get("price"), "0", 0, 100000, "price")
+        minutes = _int(d.get("minutes"), 0, 0, 60 * 24 * 366, "minutes")
         if not name or price <= 0 or minutes <= 0:
             raise ValidationError("Give the package a name, a price above zero and a duration in minutes.")
         code = slugify(d.get("code") or f"wifi-{name}")[:40]
@@ -332,9 +373,10 @@ class PackagesView(_Base):
         p = Product.objects.create(code=code, name=name, category="hotspot", audience="all", price=price,
                                    billing_period="hour", duration_minutes=minutes, is_active=True,
                                    description=d.get("description", "") or f"{name} of Wi-Fi.")
-        InternetPackage.objects.create(product=p, service_type="hotspot", download_mbps=Decimal(str(d.get("download_mbps") or 5)),
-                                       upload_mbps=Decimal(str(d.get("upload_mbps") or 2)), data_cap_mb=d.get("data_cap_mb") or None,
-                                       max_devices=int(d.get("devices") or 1))
+        InternetPackage.objects.create(product=p, service_type="hotspot", download_mbps=_dec(d.get("download_mbps"), "5", Decimal("0.1"), 10000, "download_mbps"),
+                                       upload_mbps=_dec(d.get("upload_mbps"), "2", Decimal("0.1"), 10000, "upload_mbps"),
+                                       data_cap_mb=_int(d.get("data_cap_mb"), 0, 0, 10_000_000, "data_cap_mb") or None,
+                                       max_devices=_int(d.get("devices"), 1, 1, 50, "devices"))
         locs = HotspotLocation.objects.filter(pk__in=d.get("locations") or [])
         for loc in locs:
             loc.packages.add(p)
@@ -351,12 +393,12 @@ class PackageDetailView(_Base):
         p = get_object_or_404(Product.objects.select_related("internet"), pk=pk, category="hotspot")
         d, i = request.data, p.internet
         changed = {}
-        for f, cast in (("name", str), ("price", lambda v: Decimal(str(v))), ("is_active", bool)):
+        for f, cast in (("name", lambda v: str(v).strip()[:120]), ("price", lambda v: _dec(v, "0", 0, 100000, "price")), ("is_active", _bool)):
             if f in d:
                 setattr(p, f, cast(d[f]))
                 changed[f] = str(d[f])
         if "minutes" in d:
-            p.duration_minutes = int(d["minutes"])
+            p.duration_minutes = _int(d["minutes"], 0, 0, 60 * 24 * 366, "minutes")
             changed["minutes"] = d["minutes"]
         if p.price <= 0 or p.service_minutes <= 0:
             raise ValidationError("Price and duration must be above zero.")
@@ -364,12 +406,12 @@ class PackageDetailView(_Base):
         speed_changed = False
         for f in ("download_mbps", "upload_mbps"):
             if f in d:
-                setattr(i, f, Decimal(str(d[f])))
+                setattr(i, f, _dec(d[f], "1", Decimal("0.1"), 10000, f))
                 speed_changed = True
         if "data_cap_mb" in d:
-            i.data_cap_mb = int(d["data_cap_mb"]) if d["data_cap_mb"] not in (None, "", 0, "0") else None
+            i.data_cap_mb = _int(d["data_cap_mb"], 0, 0, 10_000_000, "data_cap_mb") or None
         if "devices" in d:
-            i.max_devices = max(1, int(d["devices"]))
+            i.max_devices = _int(d["devices"], 1, 1, 50, "devices")
             speed_changed = True
         i.save()
         if "locations" in d:
@@ -435,7 +477,10 @@ class LocationSetupView(_Base):
     def post(self, request):
         self.need_manage()
         d = request.data
-        name = (d.get("name") or "").strip()
+        name = _one_line(d.get("name"))[:120]
+        color = str(d.get("portal_color") or "#1E7BFF").strip()
+        if not re.fullmatch(r"#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?|#[0-9A-Fa-f]{3}", color):
+            raise ValidationError({"portal_color": "Use a colour like #1E7BFF."})
         if not name or not (d.get("address") or "").strip():
             raise ValidationError("Enter the location's name and address.")
         slug = slugify(d.get("slug") or name)[:50] or "hotspot"
@@ -447,9 +492,11 @@ class LocationSetupView(_Base):
             router = get_object_or_404(Router, pk=d["router"])
         elif (d.get("new_router") or {}).get("name"):
             nr = d["new_router"]
-            if not (nr.get("host") or "").strip():
-                raise ValidationError({"new_router": "Enter the router's IP address or hostname."})
-            router = Router(name=nr["name"].strip(), role="hotspot", host=nr["host"].strip(), api_port=int(nr.get("api_port") or 8729),
+            from apps.network.validators import validate_router_host
+
+            host = validate_router_host(nr.get("host"))
+            router = Router(name=_one_line(nr["name"])[:100], role="hotspot", host=host,
+                            api_port=_int(nr.get("api_port"), 8729, 1, 65535, "api_port"),
                             use_ssl=bool(nr.get("use_ssl", True)), api_username=(nr.get("api_username") or "").strip(),
                             provisioning_method=nr.get("method") or "radius", model=nr.get("model", ""))
             if nr.get("api_password"):
@@ -460,8 +507,9 @@ class LocationSetupView(_Base):
             name=name, slug=slug, venue_type=d.get("venue_type") or "other", address=d["address"].strip(),
             latitude=d.get("latitude") or None, longitude=d.get("longitude") or None, router=router,
             partner_id=d.get("partner") or None, commission_percent=d.get("commission_percent") or 20,
-            free_minutes=int(d.get("free_minutes") or 0), portal_title=d.get("portal_title") or f"{name} Wi-Fi",
-            portal_welcome=d.get("portal_welcome", ""), portal_color=d.get("portal_color") or "#1E7BFF",
+            free_minutes=_int(d.get("free_minutes"), 0, 0, 240, "free_minutes"),
+            portal_title=_one_line(d.get("portal_title"))[:120] or f"{name} Wi-Fi",
+            portal_welcome=d.get("portal_welcome", ""), portal_color=color,
             login_url=d.get("login_url", ""), status="online" if router and router.status == "online" else "unknown")
         pkgs = Product.objects.filter(category="hotspot", is_active=True, pk__in=d.get("packages") or [])
         loc.packages.set(pkgs)
@@ -490,7 +538,7 @@ def router_script(loc):
     garden = sorted({site, api, f"*.{site.split('.', 1)[-1]}" if site.count(".") > 1 else site, *SAFARICOM_HOSTS,
                      "fonts.googleapis.com", "fonts.gstatic.com"})
     lines = [
-        f"# NetPilot public hotspot — {loc.name} ({loc.slug})",
+        f"# NetPilot public hotspot — {_one_line(loc.name)} ({loc.slug})",
         "# Paste into the router terminal (Winbox → New Terminal). Replace values in <ANGLE BRACKETS> first.",
         "# Assumes: ether1 = Starlink/WAN, bridge-hotspot = the guest Wi-Fi / access point ports.",
         "",
@@ -544,13 +592,15 @@ def login_page(loc):
     """MikroTik hotspot login.html: sends the phone straight to the NetPilot portal with the router's details."""
     site, _ = _hosts()
     portal = f"https://{site}/wifi/{loc.slug}"
+    # Escape the title for HTML, and its "$" so the router can't read it as one of its own $(variables).
+    title = html.escape(_one_line(loc.portal_title)).replace("$", "&#36;")
     return f"""<!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{loc.portal_title}</title>
+<title>{title}</title>
 <meta http-equiv="refresh" content="0; url={portal}?mac=$(mac-esc)&ip=$(ip)&link-login-only=$(link-login-only-esc)&dst=$(link-orig-esc)">
 <style>body{{font-family:system-ui,sans-serif;text-align:center;padding:40px 16px;color:#0b1f3a}}a{{color:#1E7BFF;font-weight:600}}</style>
 </head><body>
-<h1>{loc.portal_title}</h1>
+<h1>{title}</h1>
 <p>Opening the Wi-Fi sign-in page…</p>
 <p><a href="{portal}?mac=$(mac-esc)&ip=$(ip)&link-login-only=$(link-login-only-esc)&dst=$(link-orig-esc)">Tap here if it doesn't open</a></p>
 $(if error)<p style="color:#c00">$(error)</p>$(endif)
