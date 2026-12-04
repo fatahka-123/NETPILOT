@@ -24,6 +24,11 @@ class Command(BaseCommand):
 
     @transaction.atomic
     def handle(self, *args, **opts):
+        from apps.core.live import live_mode
+
+        if live_mode() and not opts.get("minimal"):
+            self.stdout.write("Live system: demo data is not loaded.")
+            return
         self.seed_roles()
         self.seed_config()
         if opts["minimal"]:

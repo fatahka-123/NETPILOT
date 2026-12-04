@@ -202,3 +202,29 @@ def apply_retention_offer(cancel_request):
         type(sub).objects.filter(pk=sub.pk).update(expires_at=sub.expires_at + timedelta(days=days))
     PointsTransaction.objects.create(customer=sub.customer, points=0, reason=f"Retention offer: +{days} days", idempotency_key=key)
     audit("rewards.retention_offer_applied", target=sub, metadata={"days": days})
+
+
+def reverse_rewards_for_payment(payment):
+    """A payment was fully refunded: take back the points and credit it earned (idempotent)."""
+    from apps.payments.models import WalletTransaction
+    from apps.payments.wallet import spend_credit, wallet_balance
+
+    customer = payment.customer
+    if customer is None:
+        return 0
+    prefix = f"renewal:{payment.pk}:"
+    n = 0
+    for t in PointsTransaction.objects.filter(customer=customer, idempotency_key__startswith=prefix, points__gt=0):
+        if _post(customer, -t.points, f"Reversed: refund of {payment.reference}", f"rev:{t.idempotency_key}"[:80]):
+            n += 1
+    for w in WalletTransaction.objects.filter(customer=customer, idempotency_key__startswith=prefix, amount__gt=0):
+        ref = f"rev:{w.idempotency_key}"[:64]
+        if WalletTransaction.objects.filter(customer=customer, reference=ref).exists():
+            continue
+        take = min(Decimal(w.remaining if w.remaining is not None else w.amount), wallet_balance(customer))
+        if take > 0:
+            spend_credit(customer, take, f"Reversed reward: refund of {payment.reference}", reference=ref)
+            n += 1
+    if n:
+        audit("rewards.reversed_after_refund", target=payment, metadata={"items": n})
+    return n

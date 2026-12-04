@@ -61,6 +61,9 @@ def activate_or_extend(sub: Subscription, *, minutes=None, payment=None, actor=N
     minutes += extra_days * 1440
     was_live = sub.status in ("active", "grace")
     base = sub.expires_at if (was_live and sub.expires_at and sub.expires_at > now) else now
+    if sub.status == "grace" and sub.expires_at and sub.expires_at <= now:
+        # The grace hours were used: the new period starts where the old one ended, so they are paid for, not free.
+        base = sub.expires_at
     if not was_live:
         sub.starts_at = now
     sub.expires_at = base + timedelta(minutes=minutes)

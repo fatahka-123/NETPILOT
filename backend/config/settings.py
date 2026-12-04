@@ -150,6 +150,8 @@ DEFAULT_PHONE_REGION = "KE"
 STATIC_URL = "/static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
 NETPILOT_DJANGO_ADMIN = env_bool("NETPILOT_DJANGO_ADMIN", False)
+# Real customers: no simulated payments, no demo sign-ins, no demo data (see apps/core/live.py).
+NETPILOT_LIVE = env_bool("NETPILOT_LIVE", False)
 MEDIA_URL = "/media/"
 MEDIA_ROOT = Path(env("NETPILOT_MEDIA_ROOT", BASE_DIR / "media"))
 FILE_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
@@ -254,6 +256,9 @@ CELERY_BEAT_SCHEDULE = {
     "expire-subscriptions": {"task": "apps.subscriptions.tasks.process_expirations", "schedule": 300.0},
     "enforce-cutoffs": {"task": "apps.subscriptions.tasks.enforce_cutoffs", "schedule": 120.0},
     "fair-usage": {"task": "apps.subscriptions.tasks.check_fair_usage", "schedule": 900.0},
+    "router-session-audit": {"task": "apps.core.tasks.audit_router_sessions", "schedule": 300.0},
+    "ops-watch": {"task": "apps.core.tasks.ops_watch", "schedule": 300.0},
+    "daily-report": {"task": "apps.core.tasks.daily_report", "schedule": 3600.0},
     "sync-hotspot-usage": {"task": "apps.hotspot.tasks.sync_hotspot_usage", "schedule": 180.0},
     "renewal-reminders": {"task": "apps.subscriptions.tasks.send_renewal_reminders", "schedule": 3600.0},
     "poll-routers": {"task": "apps.network.tasks.poll_all_routers", "schedule": 60.0},

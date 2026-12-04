@@ -255,7 +255,8 @@ class SecurityAlert(models.Model):
 
     SEVERITY_CHOICES = [("info", "For information"), ("warning", "Review"), ("critical", "Act now")]
     KIND_CHOICES = [("money", "Money & free service"), ("access", "Staff access & permissions"),
-                    ("settings", "Payment & system settings"), ("attack", "Possible attack"), ("data", "Customer data")]
+                    ("settings", "Payment & system settings"), ("attack", "Possible attack"), ("data", "Customer data"),
+                    ("operations", "Operations & network")]
     severity = models.CharField(max_length=10, choices=SEVERITY_CHOICES, default="warning", db_index=True)
     kind = models.CharField(max_length=10, choices=KIND_CHOICES, default="money", db_index=True)
     code = models.CharField(max_length=60, db_index=True)

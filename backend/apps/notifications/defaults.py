@@ -129,6 +129,10 @@ DEFAULTS = {
         "en": ("{severity}: {title}", "{detail} Review it in Admin → Security & fraud."),
         "sw": ("{severity}: {title}", "{detail} Angalia kwenye Admin → Security & fraud."),
     },
+    "daily_report": {
+        "en": ("NetPilot daily report — {date}", "{body}"),
+        "sw": ("Ripoti ya kila siku ya NetPilot — {date}", "{body}"),
+    },
     "generic": {"en": ("{title}", "{body}"), "sw": ("{title}", "{body}")},
 }
 

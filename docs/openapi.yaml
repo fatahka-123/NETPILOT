@@ -15662,6 +15662,53 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/v1/core/go-live/:
+    get:
+      operationId: v1_core_go_live_retrieve
+      description: 'Admin → Go live: what still needs doing before real customers,
+        and the switch itself (owner only).'
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    post:
+      operationId: v1_core_go_live_create
+      description: 'Admin → Go live: what still needs doing before real customers,
+        and the switch itself (owner only).'
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
   /api/v1/core/integration-logs/:
     get:
       operationId: v1_core_integration_logs_list
@@ -16603,6 +16650,7 @@ paths:
           - attack
           - data
           - money
+          - operations
           - settings
         description: |-
           * `money` - Money & free service
@@ -16610,6 +16658,7 @@ paths:
           * `settings` - Payment & system settings
           * `attack` - Possible attack
           * `data` - Customer data
+          * `operations` - Operations & network
       - name: ordering
         required: false
         in: query
@@ -68851,6 +68900,7 @@ components:
       - settings
       - attack
       - data
+      - operations
       type: string
       description: |-
         * `money` - Money & free service
@@ -68858,6 +68908,7 @@ components:
         * `settings` - Payment & system settings
         * `attack` - Possible attack
         * `data` - Customer data
+        * `operations` - Operations & network
     SecurityAlertRequest:
       type: object
       properties:

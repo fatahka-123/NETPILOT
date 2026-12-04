@@ -1,5 +1,6 @@
 from django.db import connection
 from django.http import JsonResponse
+from rest_framework import views as drf_views
 from rest_framework import decorators, parsers, permissions, response, viewsets
 from rest_framework.exceptions import PermissionDenied
 
@@ -249,9 +250,26 @@ class SecurityAlertViewSet(viewsets.ReadOnlyModelViewSet):
         open_qs = SecurityAlert.objects.filter(acknowledged_at__isnull=True)
         by = {r["severity"]: r["n"] for r in open_qs.values("severity").annotate(n=Count("id"))}
         day = SecurityAlert.objects.filter(last_seen_at__gte=timezone.now() - timedelta(days=1))
+        from .live import live_mode, scheduler_alive
+        from .models import SystemSetting
+
+        alive = scheduler_alive()
+        if not alive and SystemSetting.get("scheduler.heartbeat"):
+            # The background jobs stopped: nobody is cutting off expired customers or confirming payments.
+            from .operations import _alert
+
+            _alert("ops.scheduler_stopped", "critical", "Automatic jobs have stopped",
+                   "Cut-offs, renewals, reminders and payment checks haven't run for 10+ minutes. Restart the service "
+                   "in Render (Manual deploy → Restart) and check the logs.")
+        open_qs = SecurityAlert.objects.filter(acknowledged_at__isnull=True)
+        by = {r["severity"]: r["n"] for r in open_qs.values("severity").annotate(n=Count("id"))}
         return response.Response({"open_critical": by.get("critical", 0), "open_warning": by.get("warning", 0),
                                   "open_info": by.get("info", 0), "last_24h": day.count(),
-                                  "by_kind": {r["kind"]: r["n"] for r in open_qs.values("kind").annotate(n=Count("id"))}})
+                                  "by_kind": {r["kind"]: r["n"] for r in open_qs.values("kind").annotate(n=Count("id"))},
+                                  # None until the scheduler has reported in once (e.g. right after a deploy)
+                                  "automation_ok": alive if SystemSetting.get("scheduler.heartbeat") else None,
+                                  "live": live_mode(),
+                                  "last_report": SystemSetting.get("operations.last_daily_report")})
 
     @decorators.action(detail=True, methods=["post"])
     def acknowledge(self, request, pk=None):
@@ -285,3 +303,38 @@ class SecurityAlertViewSet(viewsets.ReadOnlyModelViewSet):
         n = qs.exclude(actor=request.user).update(acknowledged_by=request.user, acknowledged_at=timezone.now(), note="Marked reviewed in bulk")
         audit("security.alerts_bulk_reviewed", category="general", metadata={"count": n, "severity": sev or "all"})
         return response.Response({"acknowledged": n})
+
+
+class GoLiveView(drf_views.APIView):
+    """Admin → Go live: what still needs doing before real customers, and the switch itself (owner only)."""
+
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        if not request.user.has_code("permissions.manage"):
+            raise PermissionDenied()
+        from .live import readiness
+
+        return response.Response(readiness())
+
+    def post(self, request):
+        from .live import lock_demo_accounts, readiness
+        from .models import SystemSetting
+
+        if request.user.role not in ("super_admin", "isp_owner"):
+            raise PermissionDenied("Only the owner can switch the system to live.")
+        r = readiness()
+        if not r["can_go_live"]:
+            blocking = [i["label"] for i in r["items"] if i["blocking"]]
+            return response.Response({"detail": "Not ready yet: " + "; ".join(blocking), **r}, status=400)
+        if str(request.data.get("confirm", "")).upper() != "GO LIVE":
+            return response.Response({"detail": 'Type GO LIVE to confirm.'}, status=400)
+        SystemSetting.objects.update_or_create(key="system.live_mode", defaults={"value": True, "category": "security"})
+        locked = lock_demo_accounts()
+        audit("system.go_live", category="settings", metadata={"demo_accounts_locked": locked})
+        from . import security_alerts
+
+        security_alerts.record(code="system.go_live", severity="warning", kind="settings", title="System switched to live",
+                               detail=f"{request.user.email} switched NetPilot to live. {locked} demo accounts were switched off; "
+                                      "simulated payments are now refused.", actor=request.user, actor_label=request.user.email)
+        return response.Response(readiness())

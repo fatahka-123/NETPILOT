@@ -72,6 +72,10 @@ class LoginView(views.APIView):
         s.is_valid(raise_exception=True)
         email = s.validated_data["email"].lower()
         user = User.objects.filter(email__iexact=email).first()
+        from apps.core.live import is_demo_email, live_mode
+
+        if user and live_mode() and is_demo_email(user.email):
+            user = None  # demo passwords are public: never accepted on a live system
         generic = {"error": "invalid_credentials", "detail": "Invalid email or password."}
         if not user or not user.is_active:
             services.record_login(None, "login_failed", request, email)

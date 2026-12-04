@@ -30,8 +30,18 @@ class Command(BaseCommand):
         jobs = {name: spec for name, spec in settings.CELERY_BEAT_SCHEDULE.items() if name not in skip}
         next_run = {name: 0.0 for name in jobs}
         self.stdout.write(f"Scheduler running {len(jobs)} jobs: {', '.join(sorted(jobs))}")
+        last_beat = 0.0
         while True:
             now = time.monotonic()
+            if now - last_beat >= 60:  # "I'm alive": checked by the dashboard and the go-live checklist
+                try:
+                    from apps.core.operations import heartbeat
+
+                    close_old_connections()
+                    heartbeat()
+                    last_beat = now
+                except Exception:  # noqa: BLE001
+                    log.exception("Scheduler heartbeat failed")
             for name, spec in jobs.items():
                 if now < next_run[name]:
                     continue

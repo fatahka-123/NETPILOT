@@ -59,6 +59,16 @@ def initiate_payment(*, customer=None, purpose, amount=None, product=None, subsc
     except DjangoValidationError:
         raise ValidationError({"phone": "Enter a valid Safaricom number, e.g. 0712345678."})
     phone = normalize_ke_phone(phone)
+    from apps.core.live import live_mode
+
+    if live_mode():
+        from .mpesa_config import active_environment
+
+        env = active_environment()
+        if env != "live":
+            # Live system but M-Pesa isn't on live keys: never send a demo/sandbox prompt that could "pay" for free.
+            audit("payment.blocked_not_live", category="payment", metadata={"environment": env, "purpose": purpose})
+            raise ValidationError("Payments are temporarily unavailable. Please try again shortly or contact support.")
     if idempotency_key:
         existing = Payment.objects.filter(idempotency_key=idempotency_key).first()
         if existing:
@@ -334,6 +344,15 @@ def fulfil_payment(payment_id):
     pay = Payment.objects.select_for_update(of=("self",)).select_related("customer__user", "subscription", "product").get(pk=payment_id)
     if pay.status != "completed" or pay.fulfilled_at:
         return pay
+    from apps.core.live import live_mode
+
+    if live_mode() and (pay.is_demo or pay.environment in ("demo", "sandbox")) and pay.method == "mpesa_stk":
+        # Not real money: hold it for a person to check instead of giving service.
+        pay.status = "review"
+        pay.result_description = "Held: not a live M-Pesa payment."
+        pay.save(update_fields=["status", "result_description"])
+        audit("payment.demo_blocked", category="payment", target=pay, metadata={"environment": pay.environment})
+        return pay
     try:
         if pay.purpose in ("subscription", "renewal") and pay.subscription:
             from apps.subscriptions.services import activate_or_extend, log
@@ -502,6 +521,11 @@ def process_c2b(payload, *, source_ip=None, token_valid=False, ip_allowed=True, 
 
 def simulate_demo_callback(pay, success=True):
     """DEMO MODE ONLY — builds a Safaricom-shaped callback with a DEMO receipt and processes it."""
+    from apps.core.live import live_mode
+
+    if live_mode():
+        audit("payment.demo_blocked", category="payment", target=pay, metadata={"mode": "live system"})
+        raise PermissionDenied("This system is live: payments can't be simulated.")
     if not pay.is_demo:
         raise ValidationError("Simulation is only available for demo-mode payments.")
     from .mpesa_config import active_environment
@@ -658,6 +682,13 @@ def _take_back_service(payment_id):
         from apps.subscriptions.services import take_back_paid_time
 
         take_back_paid_time(pay.subscription, pay)
+    if pay.customer_id:
+        try:
+            from apps.rewards.services import reverse_rewards_for_payment
+
+            reverse_rewards_for_payment(pay)
+        except Exception:  # noqa: BLE001 — never blocks the refund itself
+            logger.exception("Couldn't reverse rewards for refunded payment %s", pay.pk)
 
 
 def next_invoice_number():

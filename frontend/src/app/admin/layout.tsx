@@ -1,5 +1,5 @@
 "use client";
-import { Activity, Award, BarChart3, Boxes, Briefcase, Building2, ClipboardList, Cpu, FileText, Gauge, Handshake, LayoutDashboard, Map, MapPin, MessageCircle, MonitorDot, Package, RadioTower, Router as RouterIcon, Settings, ShieldAlert, ShieldCheck, Smartphone, Ticket, TicketCheck, TimerOff, TrendingUp, Users, Wallet, Wifi, Wrench } from "lucide-react";
+import { Activity, Award, BarChart3, Boxes, Briefcase, Building2, ClipboardList, Cpu, FileText, Gauge, Handshake, LayoutDashboard, Map, MapPin, MessageCircle, MonitorDot, Package, RadioTower, Rocket, Router as RouterIcon, Settings, ShieldAlert, ShieldCheck, Smartphone, Ticket, TicketCheck, TimerOff, TrendingUp, Users, Wallet, Wifi, Wrench } from "lucide-react";
 import AppShell from "@/components/AppShell";
 import { STAFF_ROLES } from "@/lib/auth";
 
@@ -43,6 +43,7 @@ const NAV = [
     { href: "/admin/employees", label: "Employees & roles", icon: Briefcase, code: "staff.view" },
     { href: "/admin/settings", label: "Settings & integrations", icon: Settings, code: "settings.manage" },
     { href: "/admin/security", label: "Security & fraud", icon: ShieldAlert, code: "audit.view" },
+    { href: "/admin/go-live", label: "Go live & health", icon: Rocket, code: "permissions.manage" },
     { href: "/admin/audit", label: "Audit trail", icon: ShieldCheck, code: "audit.view" },
     { href: "/noc", label: "Network Operations", icon: FileText, code: "network.view" },
   ] },

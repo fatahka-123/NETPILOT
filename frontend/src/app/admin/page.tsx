@@ -10,14 +10,30 @@ import { useAuth } from "@/lib/auth";
 function SecurityBanner() {
   const { can } = useAuth();
   const { data } = useApi<any>(can("audit.view") ? "/core/security-alerts/summary/" : null);
-  if (!data || (!data.open_critical && !data.open_warning)) return null;
-  return (
+  if (!data) return null;
+  const notices = (
+    <>
+      {data.automation_ok === false && (
+        <div className="mb-3 rounded-2xl border border-red-300 bg-red-50 p-4 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/30 dark:text-red-200">
+          <b>Automatic jobs have stopped.</b> Expired customers aren't being cut off and payments aren't being checked. Restart the service in Render.
+        </div>
+      )}
+      {data.live === false && can("permissions.manage") && (
+        <Link href="/admin/go-live" className="mb-3 flex items-center gap-3 rounded-2xl border border-slate-300 bg-slate-50 p-4 text-sm text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
+          <span className="flex-1"><b>Demo mode.</b> Payments can be simulated and the demo accounts can sign in. Switch to live before taking real customers.</span>
+          <span className="font-semibold">Go-live checklist →</span>
+        </Link>
+      )}
+    </>
+  );
+  if (!data.open_critical && !data.open_warning) return notices;
+  return (<>{notices}
     <Link href="/admin/security" className={`mb-6 flex items-center gap-3 rounded-2xl border p-4 text-sm ${data.open_critical ? "border-red-300 bg-red-50 text-red-800 dark:border-red-900 dark:bg-red-950/30 dark:text-red-200" : "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200"}`}>
       <ShieldAlert className="h-5 w-5 shrink-0" />
       <span className="flex-1"><b>{data.open_critical ? `${data.open_critical} security alert${data.open_critical > 1 ? "s" : ""} need${data.open_critical > 1 ? "" : "s"} action` : `${data.open_warning} security alert${data.open_warning > 1 ? "s" : ""} to review`}</b>
         {data.open_critical > 0 && data.open_warning > 0 && ` · ${data.open_warning} more to review`}</span>
       <span className="font-semibold">Open Security & fraud →</span>
-    </Link>
+    </Link></>
   );
 }
 

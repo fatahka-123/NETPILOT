@@ -15,4 +15,6 @@ router.register("privacy-requests", views.PrivacyRequestViewSet)
 router.register("attachments", views.AttachmentViewSet)
 router.register("testimonials", views.TestimonialViewSet)
 router.register("search", views.SearchViewSet, basename="search")
-urlpatterns = router.urls
+from django.urls import path
+
+urlpatterns = router.urls + [path("go-live/", views.GoLiveView.as_view())]

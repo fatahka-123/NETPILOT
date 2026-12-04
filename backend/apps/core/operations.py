@@ -1,0 +1,225 @@
+"""Automatic watch over the running business: finds problems, fixes what it safely can, and tells the owner.
+
+- audit_router_sessions: compares who is actually online on each router with who has paid. Anyone online without a
+  running paid plan or a valid Wi-Fi code is signed out (and an unknown router login switched off), and the owner is
+  alerted. This catches logins added directly on a router, stale sessions and anything the other checks missed.
+- watch: every 5 minutes, raises grouped alerts for things that need a person (payments not confirmed, payments held
+  for review, activations that keep failing, routers offline, customers whose cut-off or reconnection is stuck,
+  anything still simulated on a live system).
+- daily_report: once a day, the owner gets yesterday's money, customers, network and accountability figures.
+"""
+import logging
+from datetime import timedelta
+from decimal import Decimal
+
+from django.db.models import Count, Q, Sum
+from django.utils import timezone
+
+from . import security_alerts
+from .audit import audit
+from .models import SystemSetting
+
+logger = logging.getLogger("netpilot.operations")
+
+
+def heartbeat():
+    SystemSetting.objects.update_or_create(key="scheduler.heartbeat", defaults={"value": timezone.now().isoformat(),
+                                                                               "category": "general"})
+
+
+def _alert(code, severity, title, detail, target=""):
+    return security_alerts.record(code=code, severity=severity, kind="operations", title=title, detail=detail,
+                                  actor_label="NetPilot automatic check", target_repr=str(target)[:255])
+
+
+# ------------------------------------------------------------------------------------------------ router audit
+def audit_router_sessions():
+    """Sign out anyone online on a router without paying. Returns counts."""
+    from apps.hotspot.models import Voucher
+    from apps.network import mikrotik
+    from apps.network.models import PPPoEAccount, Router
+
+    now = timezone.now()
+    kicked = unknown = 0
+    for router in Router.objects.filter(is_managed=True).exclude(provisioning_method="radius"):
+        try:
+            ppp = mikrotik.call(router, "active_ppp")
+        except Exception as exc:  # noqa: BLE001 — offline routers are reported by watch()
+            logger.info("session audit skipped for %s: %s", router, exc)
+            continue
+        names = [r.get("name") for r in ppp if r.get("name")]
+        accts = {a.username: a for a in PPPoEAccount.objects.filter(username__in=names).select_related("subscription")}
+        for name in names:
+            acct = accts.get(name)
+            if acct and acct.subscription.status in ("active", "grace"):
+                continue
+            try:
+                mikrotik.call(router, "kick_active_session", name)
+                if acct is None:
+                    # A login NetPilot never created (e.g. typed in on the router): switch it off.
+                    mikrotik.call(router, "set_ppp_secret_disabled", name, True)
+                    unknown += 1
+                kicked += 1
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("couldn't sign out %s on %s: %s", name, router, exc)
+                continue
+            if acct is None:
+                _alert("ops.unknown_router_login", "critical", "Unknown login used internet on a router",
+                       f"Login '{name}' on router {router.name} isn't a NetPilot customer. It was signed out and switched "
+                       "off. If it's legitimate, create the customer in NetPilot instead.", target=router)
+            else:
+                audit("network.unpaid_session_kicked", category="network", target=acct.subscription,
+                      metadata={"router": router.pk, "status": acct.subscription.status})
+                _alert("ops.unpaid_session", "warning", "Customer online without a running plan",
+                       f"{acct.subscription.customer} was online on {router.name} with a {acct.subscription.status} plan. "
+                       "They were signed out and their login blocked again.", target=acct.subscription)
+                acct.is_enabled = True  # make enforce_cutoffs re-apply the block
+                acct.save(update_fields=["is_enabled"])
+        # Wi-Fi: anyone signed in with something that isn't a NetPilot code
+        try:
+            hs = mikrotik.call(router, "active_hotspot")
+        except Exception:  # noqa: BLE001
+            continue
+        users = {r.get("user") for r in hs if r.get("user")}
+        known = set(Voucher.objects.filter(code__in=users).values_list("code", flat=True))
+        for r in hs:
+            u = r.get("user")
+            if not u or u in known or not r.get("mac"):
+                continue
+            try:
+                mikrotik.call(router, "kick_hotspot_device", r["mac"])
+                mikrotik.call(router, "remove_hotspot_user", u)
+                kicked += 1
+                unknown += 1
+                _alert("ops.unknown_wifi_login", "critical", "Unknown Wi-Fi login used on a venue router",
+                       f"Wi-Fi login '{u}' on {router.name} isn't a NetPilot code. The device was signed out and the login "
+                       "removed.", target=router)
+            except Exception:  # noqa: BLE001
+                pass
+    return {"kicked": kicked, "unknown": unknown, "at": now.isoformat()}
+
+
+# ------------------------------------------------------------------------------------------------ watch
+def watch():
+    """Raise alerts for anything stuck. Each problem is one grouped alert, not a flood."""
+    from apps.hotspot.models import Voucher
+    from apps.network.models import PPPoEAccount, Router
+    from apps.payments.models import Payment
+    from apps.subscriptions.models import Subscription
+
+    from .live import live_mode, readiness
+
+    now = timezone.now()
+    found = []
+
+    stuck = Payment.objects.filter(status="processing", created_at__lt=now - timedelta(minutes=20),
+                                   created_at__gte=now - timedelta(days=2)).count()
+    if stuck:
+        found.append(("ops.payments_unconfirmed", "warning", f"{stuck} M-Pesa payment(s) not confirmed after 20 minutes",
+                      "Safaricom hasn't confirmed them and the automatic status check couldn't either. Check them in "
+                      "Admin → Payments; customers may have paid without receiving service."))
+    review = Payment.objects.filter(status="review").count()
+    if review:
+        found.append(("ops.payments_review", "warning", f"{review} payment(s) waiting for a person to check",
+                      "Wrong amount, unknown account or not a live payment. Approve or refund them in Admin → Payments."))
+    failed_act = Payment.objects.filter(status="completed", provisioning_status="failed",
+                                        verified_at__gte=now - timedelta(days=7)).count()
+    if failed_act:
+        found.append(("ops.activation_failed", "critical", f"{failed_act} paid customer(s) not activated",
+                      "Payment received but the connection couldn't be switched on after several tries. Check the "
+                      "router and use Retry activation in Admin → Payments."))
+    offline = Router.objects.filter(is_managed=True, status__in=("offline", "degraded"),
+                                    last_seen_at__lt=now - timedelta(minutes=10))
+    for r in offline[:20]:
+        found.append((f"ops.router_offline.{r.pk}", "critical", f"Router {r.name} is {r.status}",
+                      f"Last seen {timezone.localtime(r.last_seen_at):%d %b %H:%M}. Customers on it may be offline, and "
+                      "cut-offs/activations for it are waiting." if r.last_seen_at else "Never seen online."))
+    waiting = Voucher.objects.filter(status__in=("sold", "active"), provisioned=False, location__router__isnull=False,
+                                     created_at__lt=now - timedelta(minutes=15), created_at__gte=now - timedelta(days=2)).count()
+    if waiting:
+        found.append(("ops.codes_waiting", "warning", f"{waiting} paid Wi-Fi code(s) haven't reached their router",
+                      "The venue router couldn't be reached for 15+ minutes. Codes are re-sent automatically."))
+    cut_stuck = PPPoEAccount.objects.filter(is_enabled=True, subscription__status__in=("expired", "suspended", "cancelled"),
+                                            subscription__updated_at__lt=now - timedelta(minutes=15)).count()
+    if cut_stuck:
+        found.append(("ops.cutoff_stuck", "critical", f"{cut_stuck} unpaid customer(s) still able to connect",
+                      "Their plan ended 15+ minutes ago but the router hasn't blocked them yet (router unreachable?). "
+                      "NetPilot keeps retrying every 2 minutes."))
+    reconnect_stuck = Subscription.objects.filter(status__in=("active", "grace"), pppoe__is_enabled=False,
+                                                  updated_at__lt=now - timedelta(minutes=15)).count()
+    if reconnect_stuck:
+        found.append(("ops.reconnect_stuck", "critical", f"{reconnect_stuck} paying customer(s) still disconnected",
+                      "They have a running plan but the router hasn't switched them back on. NetPilot keeps retrying."))
+    if live_mode():
+        for item in readiness()["items"]:
+            if item["blocking"]:
+                found.append((f"ops.not_live.{item['key']}", "critical", f"Live system problem: {item['label']} — no",
+                              item["detail"]))
+    for code, sev, title, detail in found:
+        _alert(code, sev, title, detail)
+    # Problems that cleared up on their own are closed automatically, so open alerts always mean "still wrong".
+    from .models import SecurityAlert
+
+    still = {f[0] for f in found}
+    for a in SecurityAlert.objects.filter(kind="operations", acknowledged_at__isnull=True, actor_label="NetPilot automatic check"):
+        if a.code.startswith(WATCH_PREFIXES) and a.code not in still:
+            a.acknowledged_at = now
+            a.detail = (a.detail + " — Resolved automatically.")[:2000]
+            a.save(update_fields=["acknowledged_at", "detail"])
+    return len(found)
+
+
+WATCH_PREFIXES = ("ops.payments_", "ops.activation_failed", "ops.router_offline", "ops.codes_waiting", "ops.cutoff_stuck",
+                  "ops.reconnect_stuck", "ops.not_live", "ops.scheduler")
+
+
+# ------------------------------------------------------------------------------------------------ daily report
+def daily_report(force=False):
+    """Once a day (after 7 a.m. Nairobi): yesterday's figures to everyone who manages permissions (the owner)."""
+    from apps.accounts.models import User
+    from apps.customers.models import Customer
+    from apps.network.models import Router
+    from apps.notifications.services import notify_staff
+    from apps.payments.models import Payment, Refund
+    from apps.subscriptions.models import Subscription, SubscriptionEvent
+
+    from .models import AuditLog, SecurityAlert
+
+    local = timezone.localtime()
+    day = (local - timedelta(days=1)).date()
+    if not force and (local.hour < 7 or SystemSetting.get("operations.daily_report_for") == day.isoformat()):
+        return None
+    start = timezone.make_aware(timezone.datetime.combine(day, timezone.datetime.min.time()))
+    end = start + timedelta(days=1)
+    paid = Payment.objects.filter(status__in=("completed", "partially_refunded"), verified_at__gte=start, verified_at__lt=end)
+    by = {r["purpose"]: r for r in paid.values("purpose").annotate(n=Count("id"), s=Sum("amount"))}
+    total = paid.aggregate(s=Sum("amount"))["s"] or Decimal(0)
+    ev = SubscriptionEvent.objects.filter(created_at__gte=start, created_at__lt=end)
+    audits = AuditLog.objects.filter(created_at__gte=start, created_at__lt=end)
+    lines = [
+        f"Money in: KES {total:,.0f} from {paid.count()} payments "
+        f"(home {by.get('renewal', {}).get('n', 0) + by.get('subscription', {}).get('n', 0)}, "
+        f"Wi-Fi {by.get('hotspot', {}).get('n', 0)}).",
+        f"Refunds: KES {Refund.objects.filter(status='completed', processed_at__gte=start, processed_at__lt=end).aggregate(s=Sum('amount'))['s'] or 0:,.0f}.",
+        f"Failed or cancelled payments: {Payment.objects.filter(created_at__gte=start, created_at__lt=end, status__in=('failed', 'cancelled', 'timeout')).count()}; "
+        f"waiting for review: {Payment.objects.filter(status='review').count()}.",
+        f"New customers: {Customer.objects.filter(created_at__gte=start, created_at__lt=end).count()}. "
+        f"Plans activated/renewed: {ev.filter(event__in=('activated', 'renewed', 'auto_renewed_from_credit', 'renewed_from_account_balance')).count()}; "
+        f"expired and cut off: {ev.filter(event='expired').count()}.",
+        f"Running home plans: {Subscription.objects.filter(status__in=('active', 'grace')).count()}.",
+        f"Accountability — free time or money given by staff: "
+        f"{audits.filter(action__in=('subscription.manual_activate', 'wallet.credit', 'payment.manual_recorded', 'hotspot.voucher_batch')).count()} action(s); "
+        f"payments simulated or blocked: {audits.filter(action='payment.demo_blocked').count()}; "
+        f"people online without paying who were signed out: {audits.filter(action='network.unpaid_session_kicked').count()}.",
+        f"Routers offline now: {Router.objects.filter(is_managed=True, status='offline').count()} of {Router.objects.filter(is_managed=True).count()}.",
+        f"Alerts still open: {SecurityAlert.objects.filter(acknowledged_at__isnull=True).count()} "
+        f"({SecurityAlert.objects.filter(acknowledged_at__isnull=True, severity='critical').count()} need action now).",
+    ]
+    body = "\n".join(lines)
+    notify_staff("permissions.manage", "daily_report", {"date": day.strftime("%a %d %b"), "body": body},
+                 channels=("in_app", "email"))
+    SystemSetting.objects.update_or_create(key="operations.daily_report_for", defaults={"value": day.isoformat(),
+                                                                                       "category": "general"})
+    SystemSetting.objects.update_or_create(key="operations.last_daily_report", defaults={"value": {"date": day.isoformat(), "lines": lines},
+                                                                                        "category": "general"})
+    return lines
