@@ -1,6 +1,8 @@
 import logging
 import string
 
+from django.conf import settings
+from django.db import transaction
 from django.utils import timezone
 
 from .defaults import CATEGORY, DEFAULTS
@@ -57,9 +59,40 @@ def notify(user, code, context=None, channels=None):
                                                 error="" if enabled else "Disabled by user preferences")
         if d.status == "queued":
             d.__wa_template = wa_tpl
-            deliver(d)
+            if ch in ("sms", "email", "whatsapp", "push") and getattr(settings, "NETPILOT_ASYNC_DELIVERY", False):
+                # Sent in the background right after the change is saved: nothing (an M-Pesa confirmation, a sign-up)
+                # waits for an SMS or email provider. dispatch_pending retries anything that fails.
+                transaction.on_commit(lambda pk=d.pk, tpl=wa_tpl: _send_in_background(pk, tpl))
+            else:
+                deliver(d)
         created.append(d)
     return created
+
+
+_executor = None
+
+
+def _send_in_background(pk, wa_tpl=""):
+    global _executor
+    if _executor is None:
+        from concurrent.futures import ThreadPoolExecutor
+
+        _executor = ThreadPoolExecutor(max_workers=4, thread_name_prefix="np-send")
+
+    def run():
+        from django.db import close_old_connections
+
+        try:
+            d = NotificationDelivery.objects.filter(pk=pk, status="queued").first()
+            if d:
+                d.__wa_template = wa_tpl
+                deliver(d)
+        except Exception:  # noqa: BLE001 — retried by dispatch_pending
+            logger.exception("background delivery %s failed", pk)
+        finally:
+            close_old_connections()
+
+    _executor.submit(run)
 
 
 def deliver(d):

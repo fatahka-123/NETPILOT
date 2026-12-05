@@ -17,4 +17,4 @@ router.register("testimonials", views.TestimonialViewSet)
 router.register("search", views.SearchViewSet, basename="search")
 from django.urls import path
 
-urlpatterns = router.urls + [path("go-live/", views.GoLiveView.as_view())]
+urlpatterns = router.urls + [path("go-live/", views.GoLiveView.as_view()), path("inbox/", views.InboxView.as_view())]

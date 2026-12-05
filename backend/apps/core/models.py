@@ -281,3 +281,18 @@ class SecurityAlert(models.Model):
 
     def __str__(self):
         return self.title
+
+
+class InboxState(TimeStampedModel):
+    """The owner's oversight inbox: what was done about a message or enquiry from anywhere in NetPilot.
+
+    key is "<kind>:<id>" (e.g. "ticket:12"). An item marked handled reappears if something new arrives after that."""
+
+    key = models.CharField(max_length=60, unique=True)
+    handled_at = models.DateTimeField(null=True, blank=True)
+    handled_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    note = models.TextField(blank=True)
+    last_escalated_at = models.DateTimeField(null=True, blank=True)
+
+    def __str__(self):
+        return self.key

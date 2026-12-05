@@ -158,6 +158,30 @@ def watch():
     if waiting_install:
         found.append(("ops.installs_unscheduled", "warning", f"{waiting_install} paid installation(s) not scheduled after 2 days",
                       "These customers have paid and are waiting. Schedule a technician in Support desk → Installations."))
+    from apps.notifications.models import NotificationDelivery
+
+    undelivered = NotificationDelivery.objects.filter(status="failed", created_at__gte=now - timedelta(hours=24)).count()
+    stuck_msgs = NotificationDelivery.objects.filter(status="queued", created_at__lt=now - timedelta(minutes=10)).count()
+    if undelivered or stuck_msgs:
+        found.append(("ops.messages_undelivered", "warning",
+                      f"{undelivered + stuck_msgs} message(s) to customers or staff didn't go out",
+                      f"{undelivered} failed after 3 tries in the last day, {stuck_msgs} still waiting after 10 minutes "
+                      "(SMS or email provider down, wrong number or address). See Admin → Communications."))
+    try:
+        from . import inbox
+
+        overdue = [i for i in inbox.collect() if i["overdue"]]
+    except Exception:  # noqa: BLE001 — never stop the watch
+        logger.exception("inbox check failed")
+        overdue = []
+    if overdue:
+        worst = max(overdue, key=lambda i: i["waiting_minutes"])
+        unseen = sum(i["unseen"] for i in overdue)
+        found.append(("ops.unanswered", "critical" if unseen else "warning",
+                      f"{len(overdue)} customer message(s) or enquiries waiting too long"
+                      + (f" — {unseen} not seen by any staff member" if unseen else ""),
+                      f"Longest: {worst['kind_label']} '{worst['title']}' waiting {worst['waiting_minutes']} min. "
+                      "Open Admin → Communications to reply or assign it."))
     found += _silence(now)
     if live_mode():
         for item in readiness()["items"]:
@@ -180,7 +204,7 @@ def watch():
 
 WATCH_PREFIXES = ("ops.payments_", "ops.activation_failed", "ops.router_offline", "ops.codes_waiting", "ops.cutoff_stuck",
                   "ops.reconnect_stuck", "ops.not_live", "ops.scheduler", "ops.starlink_silent", "ops.agent_silent",
-                  "ops.commands_", "ops.installs_")
+                  "ops.commands_", "ops.installs_", "ops.messages_", "ops.unanswered")
 
 
 def _silence(now):

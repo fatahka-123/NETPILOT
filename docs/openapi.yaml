@@ -15709,6 +15709,53 @@ paths:
                 type: object
                 additionalProperties: {}
           description: ''
+  /api/v1/core/inbox/:
+    get:
+      operationId: v1_core_inbox_retrieve
+      description: 'Admin → Communications: every message, enquiry and request in
+        one list (owner / permissions.manage).'
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    post:
+      operationId: v1_core_inbox_create
+      description: 'Admin → Communications: every message, enquiry and request in
+        one list (owner / permissions.manage).'
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
   /api/v1/core/integration-logs/:
     get:
       operationId: v1_core_integration_logs_list

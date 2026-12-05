@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import ResourcePage, { dateCol } from "@/components/ResourcePage";
 import { Badge, Button, Card, Field, Input, Loading, Modal, Select, Textarea, useToast, ErrorState } from "@/components/ui";
 import { post } from "@/lib/api";
@@ -50,6 +50,11 @@ function TicketPanel({ id, close }: { id: number; close: () => void }) {
 
 export default function Queue() {
   const [open, setOpen] = useState<number | null>(null);
+  // Links such as /support-desk?ticket=12 (from Admin → Communications) open that ticket straight away.
+  useEffect(() => {
+    const id = Number(new URLSearchParams(window.location.search).get("ticket"));
+    if (id) setOpen(id);
+  }, []);
   return (
     <>
       <ResourcePage title="Ticket queue" endpoint="/support/tickets/" exportPath="/support/tickets/report/" canCreate createLabel="Log ticket for customer" onRowClick={(t: any) => setOpen(t.id)}

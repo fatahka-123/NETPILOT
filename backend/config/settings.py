@@ -152,6 +152,8 @@ STATIC_ROOT = BASE_DIR / "staticfiles"
 NETPILOT_DJANGO_ADMIN = env_bool("NETPILOT_DJANGO_ADMIN", False)
 # Real customers: no simulated payments, no demo sign-ins, no demo data (see apps/core/live.py).
 NETPILOT_LIVE = env_bool("NETPILOT_LIVE", False)
+# SMS/email/WhatsApp go out in the background after the triggering change is saved (tests send inline).
+NETPILOT_ASYNC_DELIVERY = env_bool("NETPILOT_ASYNC_DELIVERY", True)
 MEDIA_URL = "/media/"
 MEDIA_ROOT = Path(env("NETPILOT_MEDIA_ROOT", BASE_DIR / "media"))
 FILE_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
@@ -253,7 +255,7 @@ CELERY_RESULT_BACKEND = env("CELERY_RESULT_BACKEND", REDIS_URL or "cache+memory:
 CELERY_TASK_ALWAYS_EAGER = env_bool("CELERY_TASK_ALWAYS_EAGER", not bool(REDIS_URL))
 CELERY_TIMEZONE = TIME_ZONE
 CELERY_BEAT_SCHEDULE = {
-    "expire-subscriptions": {"task": "apps.subscriptions.tasks.process_expirations", "schedule": 300.0},
+    "expire-subscriptions": {"task": "apps.subscriptions.tasks.process_expirations", "schedule": 60.0},
     "enforce-cutoffs": {"task": "apps.subscriptions.tasks.enforce_cutoffs", "schedule": 120.0},
     "fair-usage": {"task": "apps.subscriptions.tasks.check_fair_usage", "schedule": 900.0},
     "router-session-audit": {"task": "apps.core.tasks.audit_router_sessions", "schedule": 300.0},

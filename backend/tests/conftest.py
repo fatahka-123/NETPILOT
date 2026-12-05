@@ -73,3 +73,9 @@ def guest_token(phone):
     HotspotGuest.objects.create(phone=normalize_ke_phone(phone), token=tok, verified_at=timezone.now(),
                                 accepted_terms_at=timezone.now())
     return tok
+
+
+@pytest.fixture(autouse=True)
+def send_notifications_inline(settings):
+    """Production sends SMS/email in the background; tests send inline so results can be checked straight away."""
+    settings.NETPILOT_ASYNC_DELIVERY = False

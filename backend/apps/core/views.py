@@ -338,3 +338,53 @@ class GoLiveView(drf_views.APIView):
                                detail=f"{request.user.email} switched NetPilot to live. {locked} demo accounts were switched off; "
                                       "simulated payments are now refused.", actor=request.user, actor_label=request.user.email)
         return response.Response(readiness())
+
+
+class InboxView(drf_views.APIView):
+    """Admin → Communications: every message, enquiry and request in one list (owner / permissions.manage)."""
+
+    permission_classes = [permissions.IsAuthenticated]
+
+    def _check(self, request):
+        if not request.user.has_code("permissions.manage"):
+            raise PermissionDenied("The communications overview is for the owner and administrators.")
+
+    def get(self, request):
+        self._check(request)
+        from . import inbox
+
+        items = inbox.collect()
+        view = request.query_params.get("view", "attention")
+        kind = request.query_params.get("kind")
+        shown = [i for i in items if (view == "all" or (view == "attention" and i["needs_attention"])
+                                      or (view == "overdue" and i["overdue"]) or (view == "unseen" and i["unseen"])
+                                      or (view == "handled" and i["handled"]))]
+        if kind:
+            shown = [i for i in shown if i["kind"] == kind]
+        from apps.accounts.models import User
+        from apps.accounts.rbac import STAFF_ROLES
+
+        staff = [{"id": u.pk, "name": u.get_full_name() or u.email, "role": u.get_role_display()}
+                 for u in User.objects.filter(is_active=True, role__in=STAFF_ROLES).order_by("first_name")]
+        return response.Response({"summary": inbox.summary(items), "items": shown[:300], "staff": staff,
+                                  "kinds": inbox.KIND_LABEL})
+
+    def post(self, request):
+        self._check(request)
+        from apps.accounts.models import User
+
+        from . import inbox
+
+        assignee = None
+        if request.data.get("assignee"):
+            assignee = User.objects.filter(pk=request.data["assignee"], is_active=True).first()
+        try:
+            msg = inbox.act(request.user, str(request.data.get("key", "")), str(request.data.get("action", "")),
+                            body=str(request.data.get("body", "")), assignee=assignee)
+        except (ValueError, LookupError) as exc:
+            return response.Response({"detail": str(exc)}, status=400)
+        except Exception as exc:  # noqa: BLE001 — e.g. the item was deleted meanwhile
+            if exc.__class__.__name__ == "DoesNotExist":
+                return response.Response({"detail": "That item no longer exists."}, status=404)
+            raise
+        return response.Response({"detail": msg})
