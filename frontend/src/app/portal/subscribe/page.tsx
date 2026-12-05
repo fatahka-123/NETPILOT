@@ -1,6 +1,6 @@
 "use client";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useState } from "react";
+import { Suspense, useState, useRef } from "react";
 import PaymentFlow from "@/components/PaymentFlow";
 import PackageCard from "@/components/public/PackageCard";
 import { useAuth } from "@/lib/auth";
@@ -36,6 +36,7 @@ function Subscribe() {
   const [quote, setQuote] = useState<any>(null);
   const [err, setErr] = useState("");
   const [result, setResult] = useState<any>(null);
+  const resultRef = useRef<any>(null);
   if (!pkgId) return <ChoosePackage />;
   if (error && !loading) return <ErrorState error={error} />;
   if (loading || !p) return <Loading />;
@@ -54,17 +55,19 @@ function Subscribe() {
           {(
             <PaymentFlow amount={quote?.total ?? p.price} label="Subscribe & pay" start={async (phone) => {
               const r = await post("/subscriptions/subscriptions/subscribe/", { package: p.id, phone, promo_code: quote?.promo || "" });
+              resultRef.current = r;
               setResult(r);
               return r.payment;
             }} onDone={async () => {
               // Only after a confirmed payment: see whether the next step is installation, then go to the dashboard.
-              const sub = result?.subscription?.id ? await get(`/subscriptions/subscriptions/${result.subscription.id}/`).catch(() => null) : null;
-              if (sub) setResult((r: any) => ({ ...r, subscription: sub, paid: true }));
+              const order = resultRef.current;  // the order just paid (state inside this callback may be outdated)
+              const sub = order?.subscription?.id ? await get(`/subscriptions/subscriptions/${order.subscription.id}/`).catch(() => null) : null;
+              setResult((r: any) => ({ ...r, ...(sub ? { subscription: sub } : {}), paid: true }));
               if (!sub || sub.status !== "pending_installation") setTimeout(() => router.push("/portal"), 1500);
             }} />
           )}
           {!result?.paid && <p className="mt-3 text-xs text-slate-500">Nothing is set up until your payment is confirmed. If the payment doesn't go through, you're not charged — you can try again or cancel.</p>}
-          {result?.paid && result?.subscription?.status === "pending_installation" && <Alert tone="info" className="mt-4">This is a new connection: your service time starts when our technician completes installation. <a className="underline" href="/portal/installation">Request installation</a>.</Alert>}
+          {result?.paid && result?.subscription?.status === "pending_installation" && <Alert tone="info" className="mt-4">This is a new connection: we've opened your installation request and our team will call you to agree a date. Your service time starts when the technician completes installation. <a className="underline" href="/portal/installation">Track your installation or confirm your address</a>.</Alert>}
         </div>
       </Card>
     </div>

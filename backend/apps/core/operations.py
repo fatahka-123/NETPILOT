@@ -150,6 +150,14 @@ def watch():
     if reconnect_stuck:
         found.append(("ops.reconnect_stuck", "critical", f"{reconnect_stuck} paying customer(s) still disconnected",
                       "They have a running plan but the router hasn't switched them back on. NetPilot keeps retrying."))
+    from apps.support.models import InstallationRequest
+
+    waiting_install = (InstallationRequest.objects.filter(subscription__status="pending_installation",
+                                                          created_at__lt=now - timedelta(days=2))
+                       .exclude(status__in=("scheduled", "in_progress", "completed", "cancelled", "not_feasible")).count())
+    if waiting_install:
+        found.append(("ops.installs_unscheduled", "warning", f"{waiting_install} paid installation(s) not scheduled after 2 days",
+                      "These customers have paid and are waiting. Schedule a technician in Support desk → Installations."))
     found += _silence(now)
     if live_mode():
         for item in readiness()["items"]:
@@ -172,7 +180,7 @@ def watch():
 
 WATCH_PREFIXES = ("ops.payments_", "ops.activation_failed", "ops.router_offline", "ops.codes_waiting", "ops.cutoff_stuck",
                   "ops.reconnect_stuck", "ops.not_live", "ops.scheduler", "ops.starlink_silent", "ops.agent_silent",
-                  "ops.commands_")
+                  "ops.commands_", "ops.installs_")
 
 
 def _silence(now):

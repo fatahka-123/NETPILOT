@@ -41,7 +41,9 @@ class Customer(TimeStampedModel):
 
     @property
     def primary_location(self):
-        return self.locations.filter(is_primary=True).first() or self.locations.first()
+        # One lookup (none when the list prefetched the locations) instead of two per customer.
+        locs = list(self.locations.all())
+        return next((loc for loc in locs if loc.is_primary), locs[0] if locs else None)
 
 
 class ServiceLocation(TimeStampedModel):

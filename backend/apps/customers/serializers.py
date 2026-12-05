@@ -31,7 +31,9 @@ class CustomerSerializer(serializers.ModelSerializer):
         read_only_fields = ["account_number", "user", "account_balance", "churn_risk", "public_id", "is_demo"]
 
     def get_active_subscription(self, obj):
-        sub = obj.subscriptions.filter(status__in=["active", "grace"]).select_related("package").first()
+        live = getattr(obj, "_np_live_subs", None)  # prefetched by the customer list
+        sub = live[0] if live else (None if live is not None else
+                                    obj.subscriptions.filter(status__in=["active", "grace"]).select_related("package").first())
         if not sub:
             return None
         return {"id": sub.id, "package": sub.package.name, "status": sub.status, "expires_at": sub.expires_at}

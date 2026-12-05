@@ -46,7 +46,7 @@ class PaymentThrottle(throttling.UserRateThrottle):
 
 
 class PaymentViewSet(NetPilotViewSet):
-    queryset = Payment.objects.select_related("customer__user", "product", "subscription")
+    queryset = Payment.objects.select_related("customer__user", "product", "subscription", "receipt")
     serializer_class = PaymentSerializer
     module = "payments"
     owner_field = "customer__user"

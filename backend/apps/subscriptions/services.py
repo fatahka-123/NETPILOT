@@ -426,13 +426,48 @@ def confirm_paid_order(sub, payment):
         sub.status = "pending_installation"
         sub.save(update_fields=["status", "updated_at"])
         log(sub, "paid_order_awaiting_installation", payment=payment.pk)
+        req = ensure_installation_request(sub)
         notify(sub.customer.user, "generic", {"title": "Payment received — let's get you installed",
-                                              "body": f"Thank you! {sub.package.name} is paid. Book or track your "
-                                                      "installation in the portal; your service time starts when it's installed."})
+                                              "body": f"Thank you! {sub.package.name} is paid and installation request "
+                                                      f"{req.number} is open. Our team will call you to agree a date; you can "
+                                                      "also confirm your address in the portal under Installation. Your "
+                                                      "service time starts when it's installed."})
         return sub
     sub.status = "pending"
     sub.save(update_fields=["status", "updated_at"])
     return activate_or_extend(sub, payment=payment, extra_days=payment.extra_days)
+
+
+def ensure_installation_request(sub):
+    """A paid order that needs installing always has an installation request the field team can see and schedule —
+    the customer doesn't have to remember to book it."""
+    from apps.support.models import InstallationRequest
+    from apps.support.services import submit_installation
+
+    open_req = (InstallationRequest.objects.filter(customer=sub.customer)
+                .exclude(status__in=("completed", "not_feasible", "cancelled")).order_by("-created_at").first())
+    if open_req:
+        if not open_req.subscription_id or not open_req.package_id:
+            open_req.subscription, open_req.package = open_req.subscription or sub, open_req.package or sub.package
+            open_req.save(update_fields=["subscription", "package"])
+        return open_req
+    loc = sub.customer.primary_location
+    if loc is not None:
+        req = submit_installation(sub.customer, loc, package=sub.package, notes="Paid order — schedule installation.")
+        req.subscription = sub
+        req.save(update_fields=["subscription"])
+    else:
+        from apps.notifications.services import notify_staff
+        from apps.support.services import _seq
+
+        req = InstallationRequest.objects.create(number=_seq(InstallationRequest, "IN"), customer=sub.customer,
+                                                 package=sub.package, subscription=sub, status="submitted",
+                                                 notes="Paid order — no address yet: call the customer to confirm it.")
+        notify_staff("fieldops.manage", "generic", {"title": f"Paid installation {req.number} — needs an address",
+                                                    "body": f"{sub.customer} paid for {sub.package.name}. Call "
+                                                            f"{sub.customer.user.phone or 'them'} to confirm the address and date."})
+    log(sub, "installation_request_opened", request=req.number)
+    return req
 
 
 def cancel_unpaid_orders(hours=UNPAID_ORDER_HOURS):

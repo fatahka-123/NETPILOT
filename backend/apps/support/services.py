@@ -206,17 +206,25 @@ def complete_work_order(wo, actor, report, signature_name=""):
             # Subscriptions waiting for installation: activate if already prepaid, otherwise they become payable.
             from apps.subscriptions.services import activate_or_extend
 
+            went_live = needs_payment = False
             for sub in c.subscriptions.filter(status="pending_installation"):
                 prepaid = sub.payments.filter(status="completed", fulfilled_at__isnull=False).order_by("-verified_at").first()
                 if prepaid:
                     activate_or_extend(sub, payment=prepaid, extra_days=prepaid.extra_days)
+                    went_live = True
                 else:
                     sub.status = "pending"
                     sub.save(update_fields=["status"])
+                    needs_payment = True
+            c.refresh_from_db()
+            if c.status == "pending_installation" and went_live:
+                c.status = "active"
+                c.save(update_fields=["status"])
             from apps.notifications.services import notify
 
-            notify(c.user, "installation_update", {"number": inst.number, "status": "completed",
-                                                   "message": "Your connection is installed. Pay via M-Pesa in the portal to go live."})
+            message = ("Your connection is installed and your internet is now live — enjoy!" if went_live and not needs_payment
+                       else "Your connection is installed. Pay via M-Pesa in the portal to go live.")
+            notify(c.user, "installation_update", {"number": inst.number, "status": "completed", "message": message})
         elif wo.work_type == "site_survey":
             inst.status = "approved" if wo.signal_readings.get("feasible", True) else "not_feasible"
             inst.save()

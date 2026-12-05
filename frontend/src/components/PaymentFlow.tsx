@@ -28,10 +28,19 @@ export default function PaymentFlow({ amount, start, onDone, label = "Pay with M
   const [polls, setPolls] = useState(0);
   // Once paid, fetch the final details (receipt, activation) even if the confirmation came from a simulation.
   const finalFetched = useRef<number | null>(null);
+  // Tell the page exactly once per payment, however the confirmation arrived (status check, live update or demo button).
+  const doneFor = useRef<number | null>(null);
+  const onDoneRef = useRef(onDone);
+  onDoneRef.current = onDone;
+  const fireDone = (s: any) => {
+    if (s?.id != null && doneFor.current !== s.id) { doneFor.current = s.id; onDoneRef.current?.(s); }
+  };
   useEffect(() => {
     if (pay?.status === "completed" && finalFetched.current !== pay.id) {
       finalFetched.current = pay.id;
-      get(`/payments/payments/${pay.id}/status/`).then((s) => setPay((p: any) => ({ ...p, ...s, is_demo: s.demo }))).catch(() => null);
+      const id = pay.id;
+      get(`/payments/payments/${id}/status/`).then((s) => { setPay((p: any) => ({ ...p, ...s, is_demo: s.demo })); fireDone({ ...s, id }); })
+        .catch(() => fireDone({ ...pay }));
     }
   }, [pay?.status, pay?.id]);
 
@@ -42,7 +51,7 @@ export default function PaymentFlow({ amount, start, onDone, label = "Pay with M
     if (!s) return false;
     const wasDone = pay.status === "completed";
     setPay((p: any) => ({ ...p, ...s, is_demo: s.demo }));
-    if (s.status === "completed" && !wasDone) onDone?.(s);
+    if (s.status === "completed" && !wasDone) fireDone({ ...s, id: pay.id });
     if (s.status === "completed") return !["pending", "retrying"].includes(s.provisioning_status) || polls > 40;
     return !["pending", "processing"].includes(s.status);
   }, 3000, !!pending || !!activating);

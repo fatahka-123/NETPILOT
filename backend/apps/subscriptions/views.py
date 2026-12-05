@@ -1,5 +1,6 @@
 from django.conf import settings
 from django.db import transaction
+from django.db.models import Prefetch
 from django.utils import timezone
 from rest_framework import decorators, response, status
 from rest_framework.exceptions import PermissionDenied, ValidationError
@@ -22,7 +23,9 @@ from .serializers import (
 
 
 class SubscriptionViewSet(NetPilotViewSet):
-    queryset = Subscription.objects.select_related("customer__user", "package__internet", "pppoe")
+    queryset = Subscription.objects.select_related("customer__user", "package__internet", "pppoe").prefetch_related(
+        Prefetch("scheduled_changes", to_attr="_np_sched",
+                 queryset=ScheduledChange.objects.filter(status="scheduled").select_related("new_package").order_by("-created_at")))
     serializer_class = SubscriptionSerializer
     module = "subscriptions"
     owner_field = "customer__user"

@@ -25,9 +25,18 @@ class SubscriptionSerializer(serializers.ModelSerializer):
 
     def _booked(self, obj):
         if not hasattr(obj, "_np_booked"):
-            from .services import booked_change
+            sched = getattr(obj, "_np_sched", None)  # prefetched by the list
+            if sched is not None:
+                from datetime import timedelta
 
-            obj._np_booked = booked_change(obj) if obj.pk else None
+                from django.utils import timezone
+
+                limit = (obj.expires_at or timezone.now()) + timedelta(minutes=1)
+                obj._np_booked = next((c for c in sched if c.effective_at <= limit), None)
+            else:
+                from .services import booked_change
+
+                obj._np_booked = booked_change(obj) if obj.pk else None
         return obj._np_booked
 
     def get_renewal_price(self, obj):

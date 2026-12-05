@@ -2,6 +2,7 @@ import csv
 import io
 
 from django.db import transaction
+from django.db.models import Prefetch
 from django.utils import timezone
 from rest_framework import decorators, parsers, response, status
 from rest_framework.exceptions import ValidationError
@@ -10,6 +11,7 @@ from apps.accounts.models import User
 from apps.core.api import NetPilotViewSet
 from apps.core.audit import audit
 from apps.core.reports import export
+from apps.subscriptions.models import Subscription
 
 from .models import Customer, CustomerEquipment, CustomerNote, IdentityDocument, ServiceLocation
 from .serializers import (CustomerCreateSerializer, CustomerEquipmentSerializer, CustomerNoteSerializer,
@@ -19,7 +21,10 @@ from .services import create_customer_for_user
 
 
 class CustomerViewSet(NetPilotViewSet):
-    queryset = Customer.objects.select_related("user", "coverage_zone")
+    queryset = Customer.objects.select_related("user", "coverage_zone").prefetch_related(
+        "locations",
+        Prefetch("subscriptions", to_attr="_np_live_subs",
+                 queryset=Subscription.objects.filter(status__in=["active", "grace"]).select_related("package")))
     module = "customers"
     owner_field = "user"
     owner_actions = {"list", "retrieve", "partial_update", "update", "me", "overview"}
