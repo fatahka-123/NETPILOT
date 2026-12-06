@@ -1,3 +1,4 @@
+import logging
 from decimal import Decimal
 
 from django.conf import settings
@@ -39,6 +40,9 @@ from .serializers import (
     WalletTransactionSerializer,
 )
 from .wallet import add_credit, wallet_balance
+
+
+logger = logging.getLogger("netpilot.mpesa")
 
 
 class PaymentThrottle(throttling.UserRateThrottle):
@@ -107,6 +111,10 @@ class PaymentViewSet(NetPilotViewSet):
     @decorators.action(detail=True, methods=["get"])
     def status(self, request, pk=None):
         p = self.get_object()
+        if p.status in ("processing", "pending"):
+            # The customer is watching this screen: ask Safaricom directly instead of waiting for its message.
+            services.check_pending_now(p)
+            p.refresh_from_db()
         r = getattr(p, "receipt", None)
         return response.Response({"id": p.id, "status": p.status, "status_label": p.get_status_display(),
                                   "receipt": p.mpesa_receipt, "result": p.result_description,
@@ -241,6 +249,8 @@ class MpesaCallbackView(views.APIView):
     def post(self, request, kind, token):
         cfg, ip_ok, ip = _callback_checks(request, token)
         token_valid = cfg is not None
+        logger.info("M-Pesa %s message received from %s (key %s, agent %s)", kind, ip,
+                    "valid" if token_valid else "UNKNOWN", request.META.get("HTTP_USER_AGENT", "-")[:60])
         if not token_valid or not ip_ok:
             audit("payment.callback_rejected", category="payment",
                   metadata={"kind": kind, "reason": "bad callback key" if not token_valid else "address not allowed"})

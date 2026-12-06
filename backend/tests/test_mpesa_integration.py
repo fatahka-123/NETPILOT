@@ -523,3 +523,52 @@ def test_test_stk_push_from_settings_and_overview_report(daraja):
     assert ov["counts"]["successful"] >= 1 and Decimal(ov["collected"]["today"]) >= 1
     detail = daraja.fin.get(f"/api/v1/payments/payments/{pay.pk}/callbacks/").json()
     assert detail and "254708374149" not in str(detail)  # phone masked in the investigation view
+
+
+def _age(pay, seconds=40):
+    Payment.objects.filter(pk=pay.pk).update(created_at=timezone.now() - timedelta(seconds=seconds))
+
+
+def test_waiting_screen_completes_payment_when_safaricom_message_is_lost(daraja):
+    """Safaricom's confirmation never arrives: the customer's waiting screen asks Safaricom and the plan renews."""
+    r = renew()
+    pay = Payment.objects.get(pk=r.json()["id"])
+    _age(pay)
+    client = APIClient()
+    client.force_authenticate(pay.customer.user)
+    s = client.get(f"/api/v1/payments/payments/{pay.pk}/status/").json()
+    assert s["status"] == "completed"
+    pay.refresh_from_db()
+    assert pay.verification_method in ("stk_query", "stk_query_missing_callback")
+
+
+def test_waiting_screen_ignores_unclear_answers_but_ends_on_a_cancel(daraja):
+    from django.core.cache import cache
+
+    r = renew()
+    pay = Payment.objects.get(pk=r.json()["id"])
+    _age(pay)
+    client = APIClient()
+    client.force_authenticate(pay.customer.user)
+    daraja.query[pay.checkout_request_id] = "4999"  # unclear sandbox answer: keep waiting for the confirmation
+    assert client.get(f"/api/v1/payments/payments/{pay.pk}/status/").json()["status"] == "processing"
+    cache.delete(f"pay-check:{pay.pk}")
+    daraja.query[pay.checkout_request_id] = "1032"  # the customer cancelled the prompt
+    assert client.get(f"/api/v1/payments/payments/{pay.pk}/status/").json()["status"] == "cancelled"
+
+
+def test_wifi_guest_gets_code_even_if_safaricom_message_is_lost(daraja):
+    from apps.hotspot.models import HotspotLocation
+
+    loc = HotspotLocation.objects.get(slug="kitengela-mall")
+    pkg = loc.packages.order_by("price").first()
+    c = APIClient()
+    r = c.post("/api/v1/hotspot/portal/purchase/", {"location": loc.slug, "package": pkg.id, "phone": "0711222555",
+                                                    "guest_token": guest_token("0711222555")}, format="json")
+    assert r.status_code == 201, r.content
+    pay = Payment.objects.get(pk=r.json()["payment_id"])
+    _age(pay)
+    s = c.get(f"/api/v1/hotspot/portal/purchase/{r.json()['purchase_id']}/?token={r.json()['token']}").json()
+    if "voucher" not in s:  # the code is issued right after the payment is saved; the next poll shows it
+        s = c.get(f"/api/v1/hotspot/portal/purchase/{r.json()['purchase_id']}/?token={r.json()['token']}").json()
+    assert s["payment_status"] == "completed" and s.get("voucher", {}).get("code")

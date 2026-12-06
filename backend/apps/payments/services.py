@@ -558,7 +558,22 @@ def simulate_demo_callback(pay, success=True):
     return process_stk_callback(payload, token_valid=True, kind="demo")
 
 
-def verify_pending(pay):
+def check_pending_now(pay, *, min_age=20, every=15):
+    """Ask Safaricom about a payment the customer is waiting on, without waiting for the 2-minute job.
+
+    Called while the customer's payment screen is open, so a lost or slow confirmation from Safaricom doesn't leave
+    them waiting: at most one question per payment every few seconds, only after the prompt has had time to show."""
+    from django.core.cache import cache
+
+    if (pay.status not in ("processing", "pending") or not pay.checkout_request_id or pay.is_demo
+            or pay.environment == "demo" or (timezone.now() - pay.created_at).total_seconds() < min_age):
+        return pay.status
+    if not cache.add(f"pay-check:{pay.pk}", 1, every):
+        return pay.status
+    return verify_pending(pay, early=True)
+
+
+def verify_pending(pay, early=False):
     """Reconciliation: ask Daraja (in the payment's own environment) about a payment still awaiting confirmation.
 
     If Safaricom's confirmation never reached us but Safaricom's record says it was paid, the payment completes
@@ -586,6 +601,10 @@ def verify_pending(pay):
                 transaction.on_commit(lambda: fulfil_payment(locked.pk))
             pay.refresh_from_db()
     elif code:
+        if early and code not in ("1032", "1037", "2001", "1"):
+            # Safaricom's sandbox sometimes reports "failed" for prompts that were paid: while the customer is still
+            # within the payment window, only a clear answer (cancelled, no response, wrong PIN, no funds) ends it.
+            return pay.status
         pay.status = {"1032": "cancelled", "1037": "timeout", "2001": "failed"}.get(code, "failed")
         pay.result_description = str(q.get("ResultDesc", ""))[:255]
         pay.save()

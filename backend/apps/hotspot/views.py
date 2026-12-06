@@ -285,6 +285,13 @@ class PortalPurchaseStatusView(views.APIView):
     def get(self, request, pk):
         p = _purchase_for(request, pk)
         pay = p.payments.order_by("-created_at").first()
+        if pay and pay.status in ("processing", "pending"):
+            # The guest is waiting at the venue: ask Safaricom directly rather than wait for its message.
+            from apps.payments.services import check_pending_now
+
+            if check_pending_now(pay) == "completed":
+                p.refresh_from_db()
+            pay.refresh_from_db()
         data = {"status": p.status, "payment_status": pay.status if pay else None, "demo": bool(pay and pay.is_demo)}
         if p.status == "paid" and p.voucher:
             data["voucher"] = {"code": p.voucher.code, "password": p.voucher.password}
