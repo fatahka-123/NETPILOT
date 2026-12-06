@@ -83,3 +83,14 @@ def test_site_router_script_carries_starlink_to_customers_through_radius(seeded)
         assert must in text, must
     assert "<RADIUS-SHARED-SECRET>" in text  # no real secret is ever written into the file
     assert login("support@demo.netpilot.co.ke").get(f"/api/v1/network/routers/{r.pk}/setup_script/").status_code == 403
+
+
+def test_no_free_hours_after_a_plan_ends(seeded):
+    """Owner's policy: access stops the moment paid time runs out (no grace hours)."""
+    from apps.subscriptions.services import process_expirations
+
+    sub = Subscription.objects.filter(status="active", package__category="internet").first()
+    Subscription.objects.filter(pk=sub.pk).update(expires_at=timezone.now() - timedelta(minutes=1), auto_renew=False)
+    process_expirations()
+    sub.refresh_from_db()
+    assert sub.status in ("expired", "suspended")

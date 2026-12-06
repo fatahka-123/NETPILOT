@@ -18,7 +18,7 @@ def grace_hours(sub):
     pkg = getattr(sub.package, "internet", None)
     if pkg and pkg.grace_hours is not None:
         return pkg.grace_hours
-    return int(SystemSetting.get("subscriptions.grace_hours", 24) or 0)
+    return int(SystemSetting.get("subscriptions.grace_hours", 0) or 0)
 
 
 def log(sub, event, actor=None, **detail):

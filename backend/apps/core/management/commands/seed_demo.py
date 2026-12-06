@@ -54,7 +54,7 @@ class Command(BaseCommand):
 
         CompanyProfile.objects.get_or_create(name="NetPilot", defaults={"email": "hello@netpilot.co.ke", "phone": "+254700000000"})
         for key, cat, val, desc in [
-            ("subscriptions.grace_hours", "subscriptions", 24, "Hours of grace after expiry before suspension"),
+            ("subscriptions.grace_hours", "subscriptions", 0, "Free hours after a plan ends before access stops (0 = stop at once; owner policy: no free use)"),
             ("subscriptions.reminder_hours", "subscriptions", [72, 24, 2], "Renewal reminder schedule (hours before expiry)"),
             ("subscriptions.outage_credit", "subscriptions", {"min_hours": 4, "credit_ratio": 1.0}, "Service protection policy"),
             ("network.upstream_capacity_mbps", "network", 350, "Total upstream capacity for capacity planning"),
