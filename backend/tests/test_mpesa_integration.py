@@ -193,6 +193,16 @@ def test_no_answer_from_safaricom_is_never_resent_and_is_matched_later(daraja):
     assert pay.status == "completed" and pay.checkout_request_id == "ws_CO_LATE"
 
 
+def test_late_confirmation_with_hidden_phone_digits_is_still_matched(daraja):
+    """Safaricom now hides part of the payer's number in confirmations (0722000***)."""
+    daraja.stk = "timeout"
+    pay = Payment.objects.get(pk=renew().json()["id"])
+    r = callback(daraja, pay, checkout="ws_CO_MASK", merchant="m-mask", phone="0722000***")
+    assert r.status_code == 200
+    pay.refresh_from_db()
+    assert pay.status == "completed" and pay.checkout_request_id == "ws_CO_MASK"
+
+
 def test_successful_callback_renews_once_with_receipt_and_one_notification(daraja):
     from apps.notifications.models import Notification
 

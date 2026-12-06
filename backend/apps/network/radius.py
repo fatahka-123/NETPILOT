@@ -62,12 +62,14 @@ def _delete_sql(username):
 
 
 def upsert_user(username, password, group, rate_limit, *, enabled=True, service="pppoe", static_ip=None,
-                session_timeout=None, total_bytes=None, simultaneous_use=None, nas_identifier=""):
+                session_timeout=None, total_bytes=None, simultaneous_use=None, nas_identifier="", access_until=None):
     """Writes a login to FreeRADIUS.
 
     simultaneous_use: how many devices may be signed in at once (checked by FreeRADIUS against open sessions).
     nas_identifier: only this router may log the user in, so a code bought at one venue can't be used at another
-    venue that shares the same RADIUS server."""
+    venue that shares the same RADIUS server.
+    access_until: the moment paid access ends. RADIUS itself refuses the login after it and the router ends a live
+    session then (Session-Timeout), so nobody stays online past their plan even if NetPilot can't be reached."""
     mode = integration_mode("freeradius")
     if simultaneous_use is None and service == "pppoe":
         simultaneous_use = 1  # one home connection per account: stops an account being shared from several places
@@ -76,6 +78,11 @@ def upsert_user(username, password, group, rate_limit, *, enabled=True, service=
         checks.append(("Simultaneous-Use", ":=", int(simultaneous_use)))
     if nas_identifier:
         checks.append(("NAS-Identifier", "==", nas_identifier))
+    if access_until is not None:
+        # FreeRADIUS's expiration module refuses logins after this and shortens Session-Timeout to the time left.
+        if access_until <= timezone.now():
+            enabled = False
+        checks.append(("Expiration", ":=", int(access_until.timestamp())))
     attrs = {"Mikrotik-Rate-Limit": rate_limit}
     if total_bytes:
         # MikroTik data cap: low 32 bits + "gigawords" (multiples of 4 GiB) for bigger bundles.

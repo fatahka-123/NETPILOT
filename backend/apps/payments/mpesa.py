@@ -133,7 +133,10 @@ class DarajaClient:
             rec["response"] = {k: data.get(k) for k in ("ResponseCode", "ResponseDescription", "errorCode", "errorMessage",
                                                         "ResultCode", "ResultDesc") if k in data}
             if resp.status_code >= 400 or data.get("errorCode"):
-                raise IntegrationError(data.get("errorMessage") or f"Daraja error {resp.status_code}", kind="mpesa")
+                msg = data.get("errorMessage")
+                if not msg and resp.status_code >= 500:
+                    msg = "Safaricom hasn't finished with this request yet; NetPilot checks again automatically"
+                raise IntegrationError(msg or f"Safaricom refused the request (error {resp.status_code})", kind="mpesa")
             return data
 
     def _password(self, ts):

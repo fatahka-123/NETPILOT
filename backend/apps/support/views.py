@@ -332,6 +332,22 @@ class WorkOrderViewSet(NetPilotViewSet):
     ordering_fields = ["scheduled_start", "created_at", "priority"]
     audit_category = "general"
 
+    @decorators.action(detail=False, methods=["get"])
+    def technicians(self, request):
+        """Field technicians to pick from when scheduling or assigning a job, busiest last."""
+        if not request.user.has_code("fieldops.manage"):
+            raise PermissionDenied("Only staff who schedule field work can see this list.")
+        from django.contrib.auth import get_user_model
+        from django.db.models import Count, Q
+
+        open_states = ("open", "scheduled", "en_route", "on_site", "awaiting_parts")
+        rows = (get_user_model().objects.filter(role="field_technician", is_active=True)
+                .annotate(open_jobs=Count("work_orders", filter=Q(work_orders__status__in=open_states)))
+                .order_by("open_jobs", "first_name"))
+        return response.Response([{"id": u.pk, "name": u.get_full_name() or u.email, "open_jobs": u.open_jobs,
+                                   "label": f"{u.get_full_name() or u.email} · {u.open_jobs} open job{'s' if u.open_jobs != 1 else ''}"}
+                                  for u in rows])
+
     def staff_queryset(self, qs, user):
         # Technicians only ever see their own jobs (and therefore only those customers).
         if not user.has_code("fieldops.manage"):

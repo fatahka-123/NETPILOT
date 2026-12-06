@@ -30,6 +30,6 @@ export default function Rewards() {
     { value: "special", label: "Special rewards", render: () => <ResourcePage title="Points transactions" subtitle="Special rewards are created pending and need approval." endpoint="/rewards/points/" canCreate filters={[{ name: "status", label: "Status", options: ["posted", "pending_approval", "rejected"] }]}
       columns={[{ key: "customer", label: "Customer" }, { key: "points", label: "Points" }, { key: "reason", label: "Reason" }, statusCol(), dateCol("created_at", "Created")]}
       actions={[{ label: "Approve", endpoint: (t: any) => `/rewards/points/${t.id}/approve/`, show: (t: any) => t.status === "pending_approval" }]}
-      fields={[{ name: "customer", type: "number", required: true }, { name: "points", type: "number", required: true }, { name: "reason", required: true }]} /> },
+      fields={[{ name: "customer", type: "customer", required: true }, { name: "points", type: "number", required: true }, { name: "reason", required: true }]} /> },
   ]} />;
 }

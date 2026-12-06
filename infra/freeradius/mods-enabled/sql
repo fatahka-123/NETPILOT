@@ -1,0 +1,49 @@
+# NetPilot: FreeRADIUS SQL module (PostgreSQL).
+# Reads the logins NetPilot writes (radcheck / radreply / radusergroup) and stores sessions in radacct.
+# Connection details come from the environment so no password lives in this file:
+#   RADIUS_DB_HOST, RADIUS_DB_PORT, RADIUS_DB_USER, RADIUS_DB_PASSWORD, RADIUS_DB_NAME
+sql {
+	dialect = "postgresql"
+	driver = "rlm_sql_postgresql"
+
+	postgresql {
+		send_application_name = yes
+	}
+
+	server = "$ENV{RADIUS_DB_HOST}"
+	port = "$ENV{RADIUS_DB_PORT}"
+	login = "$ENV{RADIUS_DB_USER}"
+	password = "$ENV{RADIUS_DB_PASSWORD}"
+	radius_db = "$ENV{RADIUS_DB_NAME}"
+
+	acct_table1 = "radacct"
+	acct_table2 = "radacct"
+	postauth_table = "radpostauth"
+	authcheck_table = "radcheck"
+	groupcheck_table = "radgroupcheck"
+	authreply_table = "radreply"
+	groupreply_table = "radgroupreply"
+	usergroup_table = "radusergroup"
+	read_groups = yes
+	read_profiles = yes
+	delete_stale_sessions = yes
+
+	# Routers are listed in clients.conf (or the nas table when read_clients = yes).
+	read_clients = no
+	client_table = "nas"
+
+	pool {
+		start = 2
+		min = 2
+		max = 16
+		spare = 4
+		uses = 0
+		retry_delay = 5
+		lifetime = 0
+		idle_timeout = 60
+		max_retries = 3
+	}
+
+	group_attribute = "SQL-Group"
+	$INCLUDE ${modconfdir}/${.:name}/main/${dialect}/queries.conf
+}

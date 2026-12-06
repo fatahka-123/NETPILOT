@@ -539,13 +539,16 @@ def _hosts():
 def router_script(loc):
     site, api = _hosts()
     portal = f"https://{site}/wifi/{loc.slug}"
-    radius_host = getattr(settings, "RADIUS_SERVER_ADDRESS", "") or "<RADIUS-SERVER-IP>"
     use_radius = not loc.router or loc.router.provisioning_method == "radius"
     garden = sorted({site, api, *SAFARICOM_HOSTS})
     lines = [
         f"# NetPilot public hotspot — {_one_line(loc.name)} ({loc.slug})",
         "# Paste into the router terminal (Winbox → New Terminal). Replace values in <ANGLE BRACKETS> first.",
         "# Assumes: ether1 = Starlink/WAN, bridge-hotspot = the guest Wi-Fi / access point ports.",
+        "",
+        "# 0. Internet from Starlink, shared to guests (NAT). Skip if this router already has it (e.g. the site router).",
+        "/ip dhcp-client add interface=ether1 disabled=no comment=\"NetPilot: Starlink WAN\"",
+        "/ip firewall nat add chain=srcnat out-interface=ether1 action=masquerade comment=\"NetPilot: share Starlink\"",
         "",
         "# 1. Guest network, addresses (DHCP) and name lookups (DNS)",
         "/interface bridge add name=bridge-hotspot comment=\"NetPilot guests\"",
@@ -574,7 +577,8 @@ def router_script(loc):
             "# 4. RADIUS: NetPilot decides who may log in, for how long and how much data.",
             "#    The router's name must match NetPilot so codes only work at the venue they were bought for.",
             f"/system identity set name={ident}",
-            f"/radius add service=hotspot address={radius_host} secret=<RADIUS-SHARED-SECRET> timeout=3s comment=NetPilot",
+            "#    RADIUS goes through the NetPilot tunnel (set up with the site-router script: NOC → Routers → Setup script).",
+            f"/radius add service=hotspot address=10.88.0.1 secret=<RADIUS-SHARED-SECRET> timeout=3s comment=NetPilot",
             "/radius incoming set accept=yes port=3799",
             "",
         ]

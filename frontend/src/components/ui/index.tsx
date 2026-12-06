@@ -12,7 +12,17 @@ type BtnProps = React.ButtonHTMLAttributes<HTMLButtonElement> & {
   loading?: boolean;
   href?: string;
 };
-export function Button({ variant = "primary", size = "md", loading, className, children, href, disabled, ...rest }: BtnProps) {
+export function Button({ variant = "primary", size = "md", loading, className, children, href, disabled, onClick, ...rest }: BtnProps) {
+  // Async click handlers: the button waits (no double submissions) and a failure is shown instead of vanishing.
+  const [running, setRunning] = useState(false);
+  const toast = useContext(ToastCtx);
+  const handle = onClick && ((e: React.MouseEvent<HTMLButtonElement>) => {
+    const r: any = (onClick as any)(e);
+    if (r && typeof r.then === "function") {
+      setRunning(true);
+      r.catch((x: any) => toast(x?.message || "Something went wrong — please try again.", "error")).finally(() => setRunning(false));
+    }
+  });
   const cls = clsx(
     "inline-flex items-center justify-center gap-2 rounded-xl font-semibold transition disabled:cursor-not-allowed disabled:opacity-50",
     { sm: "px-3 py-1.5 text-xs", md: "px-4 py-2.5 text-sm", lg: "px-6 py-3.5 text-base" }[size],
@@ -25,9 +35,9 @@ export function Button({ variant = "primary", size = "md", loading, className, c
     }[variant],
     className,
   );
-  const content = (<>{loading && <Loader2 className="h-4 w-4 animate-spin" />}{children}</>);
+  const content = (<>{(loading || running) && <Loader2 className="h-4 w-4 animate-spin" />}{children}</>);
   if (href) return <Link href={href} className={cls}>{content}</Link>;
-  return <button className={cls} disabled={disabled || loading} {...rest}>{content}</button>;
+  return <button className={cls} disabled={disabled || loading || running} onClick={handle} {...rest}>{content}</button>;
 }
 
 /* ---------------------------------------------------------------- Card / layout */

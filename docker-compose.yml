@@ -87,11 +87,17 @@ services:
     restart: unless-stopped
     profiles: ["network"]          # enable with: docker compose --profile network up -d
     environment:
+      RADIUS_DB_HOST: postgres
+      RADIUS_DB_PORT: "5432"
+      RADIUS_DB_USER: ${RADIUS_DB_USER:-radius}
       RADIUS_DB_PASSWORD: ${RADIUS_DB_PASSWORD}
+      RADIUS_DB_NAME: ${RADIUS_DB_NAME:-radius}
       RADIUS_NAS_SECRET: ${RADIUS_NAS_SECRET:?set RADIUS_NAS_SECRET in .env}
     ports: ["1812:1812/udp", "1813:1813/udp"]
     volumes:
-      - ./infra/freeradius/sql:/etc/raddb/mods-enabled/sql:ro
+      - ./infra/freeradius/mods-enabled/sql:/etc/raddb/mods-enabled/sql:ro
+      - ./infra/freeradius/sites-enabled:/etc/raddb/sites-enabled:ro   # only the NetPilot site
+      - /dev/null:/etc/raddb/mods-enabled/eap:ro                        # no EAP (it needs the removed inner-tunnel site)
       - ./infra/freeradius/clients.conf:/etc/raddb/clients.conf:ro
     depends_on:
       postgres: { condition: service_healthy }

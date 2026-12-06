@@ -3,13 +3,15 @@ import { useParams } from "next/navigation";
 import { useState } from "react";
 import { Lines } from "@/components/Charts";
 import { Alert, Badge, Button, Card, DemoBadge, Field, Input, Loading, PageHeader, Stat, Table, useToast } from "@/components/ui";
-import { post } from "@/lib/api";
+import { download, post } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 import { dt, mbps } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 import { Cpu, MemoryStick, Timer, Users } from "lucide-react";
 
 export default function RouterDetail() {
   const { id } = useParams<{ id: string }>();
+  const { can } = useAuth();
   const toast = useToast();
   const r = useApi<any>(`/network/routers/${id}/`);
   const m = useApi<any>(`/network/routers/${id}/metrics/?hours=24`);
@@ -26,6 +28,7 @@ export default function RouterDetail() {
     <div>
       <PageHeader back="/noc/routers" title={<span className="flex items-center gap-3">{d.name}<Badge>{d.status}</Badge></span>} subtitle={`${d.model || ""} · RouterOS ${d.routeros_version || "?"} · ${d.host}`}
         actions={<><Button variant="outline" onClick={async () => { const x = await post(`/network/routers/${id}/test_connection/`); toast(x.ok ? `Connected: ${x.identity}` : x.error, x.ok ? "success" : "error"); }}>Test connection</Button>
+          {can("network.manage") && <Button variant="outline" onClick={() => download(`/network/routers/${id}/setup_script/`, `netpilot-router-${id}.rsc`)}>Setup script</Button>}
           <Button onClick={async () => { await post(`/network/routers/${id}/poll/`); r.reload(); m.reload(); ifs.reload(); }}>Poll now</Button></>} />
       {d.last_poll_error && <Alert tone="error" className="mb-4">{d.last_poll_error}</Alert>}
       <div className="grid gap-4 sm:grid-cols-4">

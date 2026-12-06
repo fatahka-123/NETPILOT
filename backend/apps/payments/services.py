@@ -163,13 +163,25 @@ def _match_unconfirmed(checkout_id, items):
     within the last 30 minutes — only when exactly one such payment exists, never by guessing."""
     from apps.accounts.validators import normalize_ke_phone
 
-    phone = normalize_ke_phone(str(items.get("PhoneNumber", "")))
+    raw = str(items.get("PhoneNumber", "")).strip()
     amount = items.get("Amount")
-    if not phone or amount is None:
+    if not raw or amount is None:
         return None
-    cands = list(Payment.objects.select_for_update().filter(
-        status="processing", fulfilment_error="unconfirmed_request", checkout_request_id__isnull=True, phone=phone,
-        amount=Decimal(str(amount)), created_at__gte=timezone.now() - timedelta(minutes=30)))
+    qs = Payment.objects.select_for_update().filter(
+        status="processing", fulfilment_error="unconfirmed_request", checkout_request_id__isnull=True,
+        amount=Decimal(str(amount)), created_at__gte=timezone.now() - timedelta(minutes=30))
+    if "*" in raw:
+        # Since 2026 Safaricom hides part of the number (e.g. 0722000***): match on the digits it does show.
+        visible = raw.split("*")[0]
+        if len(visible) < 6:
+            return None
+        prefix = "254" + visible[1:] if visible.startswith("0") else visible
+        cands = list(qs.filter(phone__startswith=prefix))
+    else:
+        phone = normalize_ke_phone(raw)
+        if not phone:
+            return None
+        cands = list(qs.filter(phone=phone))
     if len(cands) != 1:
         return None
     pay = cands[0]

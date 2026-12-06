@@ -1,11 +1,20 @@
-# FreeRADIUS
+# FreeRADIUS for NetPilot
 
-The compose file runs `freeradius/freeradius-server` with the SQL module pointed at the `radius` database.
-NetPilot provisions PPPoE and hotspot users into `radcheck`/`radreply`/`radusergroup` (see `backend/apps/network/radius.py`).
+Tested end to end against NetPilot (`backend/tests/test_radius_server.py`, run with `NETPILOT_RADIUS_TEST=1`).
 
-To enable SQL authorisation/accounting in the default site, ensure `sql` is listed in the `authorize`, `accounting`,
-`session` and `post-auth` sections of `sites-enabled/default` (it is in the stock image, commented with `-sql`; the leading
-dash means "use if present", so mounting `mods-enabled/sql` is enough).
+Files:
+- `mods-enabled/sql` — PostgreSQL module; connection from environment (`RADIUS_DB_HOST`, `RADIUS_DB_PORT`,
+  `RADIUS_DB_USER`, `RADIUS_DB_PASSWORD`, `RADIUS_DB_NAME`). No password in the file.
+- `sites-enabled/netpilot` — the only site: authorize (sql + expiration), session (Simultaneous-Use from radacct),
+  accounting (start/interim/stop into radacct), post-auth log **without passwords**.
+- `clients.conf` — routers are accepted only from the WireGuard tunnel network `10.88.0.0/24` with `RADIUS_NAS_SECRET`
+  (Starlink sites share and change public addresses, so addresses can't identify a router).
 
-MikroTik side: `/radius add service=ppp,hotspot address=<radius-ip> secret=<RADIUS_NAS_SECRET>` and
-`/ppp aaa set use-radius=yes accounting=yes interim-update=5m`. See `docs/NETWORK_INTEGRATION.md`.
+What NetPilot writes per login (`backend/apps/network/radius.py`):
+- `radcheck`: `Cleartext-Password`; `Auth-Type := Reject` when blocked; `Simultaneous-Use` (device limit);
+  `NAS-Identifier ==` (Wi-Fi codes only work at the venue they were bought for); `Expiration` (paid-until time:
+  RADIUS refuses the login after it and shortens Session-Timeout, even if NetPilot can't be reached).
+- `radreply`: `Mikrotik-Rate-Limit`, data cap (`Mikrotik-Total-Limit[-Gigawords]`), `Session-Timeout`, static IP.
+
+Router side: NOC → Routers → a router → **Setup script** (Starlink WAN + NAT, WireGuard tunnel to 10.88.0.1, RADIUS for
+PPPoE and hotspot with 5-minute accounting, PPPoE server). Hotspot venues: Public hotspot → Locations → Router script.

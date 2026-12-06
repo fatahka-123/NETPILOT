@@ -12,11 +12,37 @@ import { REFRESH_EVENT } from "@/lib/hooks";
 import { Alert, Badge, Button, Card, Column, DemoBadge, ErrorState, Field, Input, Loading, Modal, PageHeader, Pagination, Select, Table, Textarea, useToast } from "./ui";
 
 export type FieldDef = {
-  name: string; label?: string; type?: "text" | "number" | "email" | "textarea" | "select" | "checkbox" | "date" | "datetime-local" | "json" | "password" | "tel";
+  name: string; label?: string; type?: "text" | "number" | "email" | "textarea" | "select" | "checkbox" | "date" | "datetime-local" | "json" | "password" | "tel" | "customer";
   options?: (string | { value: any; label: string })[]; optionsFrom?: { endpoint: string; label: string; value?: string };
   required?: boolean; hint?: string; placeholder?: string; createOnly?: boolean;
 };
-export type RowAction<T> = { label: string; endpoint?: (row: T) => string; method?: "post" | "patch" | "delete"; body?: (row: T) => any; confirm?: string; show?: (row: T) => boolean; onClick?: (row: T) => void; prompt?: { field: string; label: string } };
+export type RowAction<T> = { label: string; endpoint?: (row: T) => string; method?: "post" | "patch" | "delete"; body?: (row: T) => any; confirm?: string; show?: (row: T) => boolean; onClick?: (row: T) => void; prompt?: { field: string; label: string; optionsFrom?: { endpoint: string; label: string; value?: string }; when?: { field: string; label: string } } };
+
+/** The small form a row action asks for: free text, or a pick-list loaded from the API, plus an optional date & time. */
+function ActionPrompt({ prompt, onSubmit }: { prompt: NonNullable<RowAction<any>["prompt"]>; onSubmit: (values: Record<string, string>) => void }) {
+  const [value, setValue] = useState("");
+  const [when, setWhen] = useState(() => { const d = new Date(Date.now() + 864e5); d.setHours(9, 0, 0, 0); return new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16); });
+  const [opts, setOpts] = useState<{ value: any; label: string }[] | null>(prompt.optionsFrom ? null : []);
+  useEffect(() => {
+    const src = prompt.optionsFrom;
+    if (!src) return;
+    api(src.endpoint).then((d: any) => setOpts((d.results ?? d).map((o: any) => ({ value: o[src.value || "id"], label: String(o[src.label] ?? o.id) }))))
+      .catch(() => setOpts([]));
+  }, [prompt.optionsFrom]);
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); onSubmit({ [prompt.field]: value, ...(prompt.when ? { [prompt.when.field]: new Date(when).toISOString() } : {}) }); }} className="space-y-4">
+      <Field label={prompt.label}>
+        {prompt.optionsFrom
+          ? (opts === null ? <Loading /> : opts.length
+            ? <Select value={value} onChange={(e) => setValue(e.target.value)} required options={opts} placeholder="Choose…" />
+            : <Alert tone="warning">Nothing to choose from yet.</Alert>)
+          : <Textarea value={value} onChange={(e) => setValue(e.target.value)} required />}
+      </Field>
+      {prompt.when && <Field label={prompt.when.label}><Input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} required /></Field>}
+      <div className="flex justify-end"><Button type="submit" disabled={!value}>Confirm</Button></div>
+    </form>
+  );
+}
 
 type Props<T> = {
   title: string; subtitle?: string; endpoint: string; columns: Column<T>[]; fields?: FieldDef[];
@@ -46,6 +72,39 @@ function OptionsSelect({ def, value, onChange }: { def: FieldDef; value: any; on
       .catch(() => setOpts([]));
   }, [def.optionsFrom]);
   return <Select value={value ?? ""} onChange={(e) => onChange(e.target.value || null)} options={def.options ?? opts} placeholder="Select…" required={def.required} />;
+}
+
+/** Find a customer by account number, name or phone instead of typing an internal ID. */
+function CustomerPicker({ value, onChange, required }: { value: any; onChange: (v: any) => void; required?: boolean }) {
+  const [q, setQ] = useState("");
+  const [rows, setRows] = useState<any[]>([]);
+  const [chosen, setChosen] = useState<string>("");
+  useEffect(() => {
+    if (!value || chosen) return;
+    api(`/customers/customers/${value}/`).then((c: any) => setChosen(`${c.account_number} · ${c.name || ""}`)).catch(() => setChosen(`Customer #${value}`));
+  }, [value]);  // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (q.trim().length < 2) { setRows([]); return; }
+    const t = setTimeout(() => api(`/customers/customers/?search=${encodeURIComponent(q.trim())}&page_size=8`)
+      .then((d: any) => setRows(d.results ?? d)).catch(() => setRows([])), 250);
+    return () => clearTimeout(t);
+  }, [q]);
+  if (value && chosen) return (
+    <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 px-3 py-2 text-sm dark:border-white/10">
+      <span className="truncate">{chosen}</span>
+      <Button type="button" size="sm" variant="outline" onClick={() => { onChange(null); setChosen(""); setQ(""); }}>Change</Button>
+    </div>);
+  return (
+    <div className="relative">
+      <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Account number, name or phone" required={required && !value} aria-label="Find customer" />
+      {rows.length > 0 && (
+        <ul className="absolute z-20 mt-1 max-h-64 w-full overflow-auto rounded-xl border border-slate-200 bg-white shadow-lg dark:border-white/10 dark:bg-slate-900">
+          {rows.map((c) => (
+            <li key={c.id}><button type="button" className="w-full px-3 py-2 text-left text-sm hover:bg-slate-100 dark:hover:bg-white/5"
+              onClick={() => { onChange(c.id); setChosen(`${c.account_number} · ${c.name || ""}`); setRows([]); }}>
+              <span className="font-mono">{c.account_number}</span> · {c.name}</button></li>))}
+        </ul>)}
+    </div>);
 }
 
 export function ResourceForm({ fields, initial, onSubmit, submitLabel = "Save" }: { fields: FieldDef[]; initial?: any; onSubmit: (data: any) => Promise<void>; submitLabel?: string }) {
@@ -94,6 +153,7 @@ export function ResourceForm({ fields, initial, onSubmit, submitLabel = "Save" }
               {f.type === "textarea" ? <Textarea value={v ?? ""} onChange={(e) => set(f.name, e.target.value)} required={f.required} placeholder={f.placeholder} />
                 : f.type === "json" ? <Textarea value={typeof v === "string" ? v : v ? JSON.stringify(v, null, 2) : ""} onChange={(e) => set(f.name, e.target.value)} className="font-mono text-xs" placeholder={f.placeholder} />
                 : f.type === "select" ? <OptionsSelect def={f} value={v} onChange={(x) => set(f.name, x)} />
+                : f.type === "customer" ? <CustomerPicker value={v} onChange={(x) => set(f.name, x)} required={f.required} />
                 : f.type === "checkbox" ? <input type="checkbox" checked={!!v} onChange={(e) => set(f.name, e.target.checked)} className="h-5 w-5 rounded border-slate-300 text-electric-500" />
                 : <Input type={f.type || "text"} value={v ?? ""} onChange={(e) => set(f.name, e.target.value)} required={f.required} placeholder={f.placeholder} />}
             </Field>
@@ -116,7 +176,6 @@ export default function ResourcePage<T extends { id?: any; is_demo?: boolean }>(
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState<any>(null);
   const [prompting, setPrompting] = useState<{ action: RowAction<T>; row: T } | null>(null);
-  const [promptValue, setPromptValue] = useState("");
 
   const url = useMemo(() => {
     const params = new URLSearchParams({ page: String(page) });
@@ -163,7 +222,7 @@ export default function ResourcePage<T extends { id?: any; is_demo?: boolean }>(
       render: (row: T) => (
         <div className="flex justify-end gap-1" onClick={(e) => e.stopPropagation()}>
           {p.actions?.filter((a) => !a.show || a.show(row)).map((a) => (
-            <Button key={a.label} size="sm" variant="outline" onClick={() => a.prompt ? (setPromptValue(""), setPrompting({ action: a, row })) : runAction(a, row)}>{a.label}</Button>
+            <Button key={a.label} size="sm" variant="outline" onClick={() => a.prompt ? setPrompting({ action: a, row }) : runAction(a, row)}>{a.label}</Button>
           ))}
           {p.canEdit && <Button size="sm" variant="ghost" aria-label="Edit" onClick={() => setEditing(row)}><Pencil className="h-4 w-4" /></Button>}
           {p.canDelete && <Button size="sm" variant="ghost" aria-label="Delete" onClick={async () => {
@@ -210,10 +269,7 @@ export default function ResourcePage<T extends { id?: any; is_demo?: boolean }>(
       </Modal>
 
       <Modal open={!!prompting} onClose={() => setPrompting(null)} title={prompting?.action.label || ""}>
-        <form onSubmit={(e) => { e.preventDefault(); if (prompting) { runAction(prompting.action, prompting.row, { [prompting.action.prompt!.field]: promptValue }); setPrompting(null); } }} className="space-y-4">
-          <Field label={prompting?.action.prompt?.label}><Textarea value={promptValue} onChange={(e) => setPromptValue(e.target.value)} required /></Field>
-          <div className="flex justify-end"><Button type="submit">Confirm</Button></div>
-        </form>
+        {prompting?.action.prompt && <ActionPrompt prompt={prompting.action.prompt} onSubmit={(values) => { runAction(prompting.action, prompting.row, values); setPrompting(null); }} />}
       </Modal>
     </div>
   );

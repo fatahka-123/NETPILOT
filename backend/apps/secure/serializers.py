@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from apps.core.api import model_serializer
+from apps.core.api import UserByContactField, model_serializer
 
 from .models import (Camera, CameraAccessGrant, CameraAccessLog, Recording, SecurityCheck, SecurityDevice, SecurityEvent,
                      SecurityIncidentReport, SecuritySite)
@@ -8,7 +8,7 @@ from .models import (Camera, CameraAccessGrant, CameraAccessLog, Recording, Secu
 SecuritySiteSerializer = model_serializer(SecuritySite)
 SecurityDeviceSerializer = model_serializer(SecurityDevice)
 SecurityEventSerializer = model_serializer(SecurityEvent)
-CameraAccessGrantSerializer = model_serializer(CameraAccessGrant, read_only=("granted_by",))
+CameraAccessGrantSerializer = model_serializer(CameraAccessGrant, read_only=("granted_by",), extra={"user": UserByContactField(), "user_name": serializers.CharField(source="user.get_full_name", read_only=True)})
 CameraAccessLogSerializer = model_serializer(CameraAccessLog)
 RecordingSerializer = model_serializer(Recording, exclude=["object_key"])
 SecurityCheckSerializer = model_serializer(SecurityCheck)

@@ -204,6 +204,33 @@ class NetPilotReadOnlyViewSet(NetPilotViewSet):
     http_method_names = ["get", "head", "options"]
 
 
+class UserByContactField(serializers.PrimaryKeyRelatedField):
+    """Lets a customer share access by typing the other person's email or phone (people don't know user IDs).
+    Staff tools may still send the numeric id."""
+
+    def __init__(self, **kw):
+        from django.contrib.auth import get_user_model
+
+        kw.setdefault("queryset", get_user_model().objects.filter(is_active=True))
+        super().__init__(**kw)
+
+    def to_internal_value(self, data):
+        text = str(data).strip()
+        if text.isdigit() and len(text) < 9:
+            return super().to_internal_value(text)
+        from apps.accounts.validators import normalize_ke_phone
+
+        qs = self.get_queryset()
+        user = (qs.filter(email__iexact=text).first() if "@" in text
+                else qs.filter(phone=normalize_ke_phone(text)).first())
+        if not user:
+            raise serializers.ValidationError("No NetPilot account uses that email or phone. Ask them to sign up first.")
+        return user
+
+    def to_representation(self, value):
+        return value.pk
+
+
 def model_serializer(model_cls, fields="__all__", read_only=(), exclude=None, extra=None):
     """Build a ModelSerializer for simple models. Base audit fields are always read-only."""
     base_ro = [f for f in ("public_id", "created_at", "updated_at", "is_demo") if hasattr(model_cls, f)]

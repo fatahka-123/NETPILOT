@@ -1,0 +1,80 @@
+# NetPilot RADIUS site: one place for MikroTik hotspot and PPPoE logins.
+#  - authorize:  look up the login NetPilot wrote (password, speed, data/time limits, which router may use it)
+#  - session:    count open sessions in radacct, so Simultaneous-Use stops a code or account being used twice
+#  - accounting: store start / interim / stop records, which NetPilot reads to track usage and catch sharing
+#  - post-auth:  record every accept and reject (NetPilot's monitor alerts on sudden reject spikes)
+server netpilot {
+	listen {
+		type = auth
+		ipaddr = *
+		port = 1812
+		limit {
+			max_connections = 0
+			lifetime = 0
+			idle_timeout = 30
+		}
+	}
+	listen {
+		type = acct
+		ipaddr = *
+		port = 1813
+	}
+
+	authorize {
+		filter_username
+		preprocess
+		chap
+		mschap
+		sql
+		# No such login (never sold, expired or deleted by NetPilot): refuse straight away.
+		if (notfound) {
+			reject
+		}
+		expiration
+		logintime
+		pap
+	}
+
+	authenticate {
+		Auth-Type PAP {
+			pap
+		}
+		Auth-Type CHAP {
+			chap
+		}
+		Auth-Type MS-CHAP {
+			mschap
+		}
+	}
+
+	preacct {
+		preprocess
+		acct_unique
+	}
+
+	accounting {
+		sql
+		attr_filter.accounting_response
+	}
+
+	session {
+		sql
+	}
+
+	post-auth {
+		# Never keep customers' passwords in the log table.
+		update request {
+			&User-Password !* ANY
+			&CHAP-Password !* ANY
+		}
+		sql
+		Post-Auth-Type REJECT {
+			update request {
+				&User-Password !* ANY
+				&CHAP-Password !* ANY
+			}
+			sql
+			attr_filter.access_reject
+		}
+	}
+}

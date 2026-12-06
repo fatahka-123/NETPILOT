@@ -90,6 +90,24 @@ def _profile_name(pkg, fup):
     return f"{pkg.profile_name}-fup" if fup else pkg.profile_name
 
 
+def access_until(subscription):
+    """The last moment this plan may be online: the paid time plus any grace hours. RADIUS enforces it on its own."""
+    if not subscription.expires_at:
+        return None
+    if subscription.status == "grace" and subscription.grace_until:
+        return subscription.grace_until
+    from apps.subscriptions.services import grace_hours
+
+    from datetime import timedelta
+
+    return subscription.expires_at + timedelta(hours=grace_hours(subscription) or 0)
+
+
+def _radius_write(subscription, acct, pkg, fup, enabled):
+    return radius.upsert_user(acct.username, acct.password, pkg.profile_name, pkg.rate_limit(fup=fup), enabled=enabled,
+                              static_ip=acct.remote_address, access_until=access_until(subscription))
+
+
 def provision(subscription):
     """Create/refresh the subscriber on RADIUS and/or router and enable access."""
     pkg = subscription.package.internet
@@ -102,9 +120,8 @@ def provision(subscription):
     try:
         if router.provisioning_method == "radius":
             existed = radius.RadiusAccount.objects.filter(username=acct.username).exists()
-            job.step("radius.upsert", lambda: {"status": radius.upsert_user(
-                acct.username, acct.password, pkg.profile_name, pkg.rate_limit(fup=fup), enabled=True,
-                static_ip=acct.remote_address).sync_status, "simulated": integration_mode("freeradius") == "demo"},
+            job.step("radius.upsert", lambda: {"status": _radius_write(subscription, acct, pkg, fup, True).sync_status,
+                                               "simulated": integration_mode("freeradius") == "demo"},
                 undo=None if existed else (lambda: radius.delete_user(acct.username)))
         else:
             job.step("router.ensure_profile", lambda: mikrotik.call(router, "ensure_ppp_profile", _profile_name(pkg, fup), pkg.rate_limit(fup=fup)))
@@ -150,10 +167,16 @@ def set_access(subscription, enabled: bool, action):
     try:
         # Blocking access is never rolled back: if the live session can't be kicked yet, the login stays blocked and
         # the account stays marked enabled here, so subscriptions.enforce_cutoffs retries the whole suspension.
-        if router.provisioning_method == "radius":
+        if router.provisioning_method == "radius" and enabled:
+            # Write the whole login (password, speed, paid-until), not just "allowed": after a router moved to
+            # RADIUS, or a RADIUS database rebuild, a bare switch-on would leave a paying customer unable to log in.
+            pkg = subscription.package.internet
+            job.step("radius.upsert", lambda: {"status": _radius_write(subscription, acct, pkg, bool(subscription.fup_applied), True).sync_status,
+                                               "simulated": integration_mode("freeradius") == "demo"},
+                     undo=lambda: radius.set_enabled(acct.username, False))
+        elif router.provisioning_method == "radius":
             job.step("radius.set_enabled", lambda: (radius.set_enabled(acct.username, enabled) or
-                                                    {"enabled": enabled, "simulated": integration_mode("freeradius") == "demo"}),
-                     undo=(lambda: radius.set_enabled(acct.username, not enabled)) if enabled else None)
+                                                    {"enabled": enabled, "simulated": integration_mode("freeradius") == "demo"}))
         else:
             job.step("router.set_disabled", lambda: mikrotik.call(router, "set_ppp_secret_disabled", acct.username, not enabled),
                      undo=(lambda: mikrotik.call(router, "set_ppp_secret_disabled", acct.username, enabled)) if enabled else None)
@@ -169,6 +192,32 @@ def set_access(subscription, enabled: bool, action):
     acct.save(update_fields=["is_enabled", "last_synced_at"])
     audit(f"network.{action}", category="network", target=subscription, metadata={"job": finished.pk, "status": finished.status})
     return finished
+
+
+def refresh_paid_time(subscription):
+    """After a renewal of a running plan: tell RADIUS the new paid-until time (no reconnect needed).
+
+    Routers managed directly (API) don't hold an end time, so there is nothing to send."""
+    acct = getattr(subscription, "pppoe", None)
+    if acct is None:
+        return provision(subscription)
+    router = acct.router or _pick_router(subscription)
+    if router is None or router.provisioning_method != "radius":
+        return None
+    pkg = subscription.package.internet
+    _radius_write(subscription, acct, pkg, bool(subscription.fup_applied), acct.is_enabled)
+    return {"paid_until": str(access_until(subscription))}
+
+
+def radius_paid_time_stale(subscription):
+    """True when RADIUS holds a different paid-until time than the plan (renewal while RADIUS was unreachable)."""
+    acct = getattr(subscription, "pppoe", None)
+    want = access_until(subscription)
+    if acct is None or want is None:
+        return False
+    ra = radius.RadiusAccount.objects.filter(username=acct.username).only("attributes").first()
+    have = (ra.attributes or {}).get("check:Expiration") if ra else None
+    return str(have) != str(int(want.timestamp()))
 
 
 def suspend(subscription):
@@ -193,9 +242,8 @@ def change_profile(subscription, fup=None):
     job = _Job(subscription, "fup" if fup else "change_profile")
     try:
         if router.provisioning_method == "radius":
-            job.step("radius.upsert", lambda: {"status": radius.upsert_user(
-                acct.username, acct.password, pkg.profile_name, pkg.rate_limit(fup=fup), enabled=acct.is_enabled,
-                static_ip=acct.remote_address).sync_status, "simulated": integration_mode("freeradius") == "demo"})
+            job.step("radius.upsert", lambda: {"status": _radius_write(subscription, acct, pkg, fup, acct.is_enabled).sync_status,
+                                               "simulated": integration_mode("freeradius") == "demo"})
         else:
             job.step("router.ensure_profile", lambda: mikrotik.call(router, "ensure_ppp_profile", _profile_name(pkg, fup), pkg.rate_limit(fup=fup)))
             job.step("router.upsert_secret", lambda: mikrotik.call(router, "upsert_ppp_secret", acct.username, acct.password,

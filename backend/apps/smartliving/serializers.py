@@ -1,10 +1,10 @@
 from rest_framework import serializers
 
-from apps.core.api import model_serializer
+from apps.core.api import UserByContactField, model_serializer
 
 from .models import Automation, DeviceEvent, DeviceGroup, Property, PropertyMember, Room, SmartDevice
 
-PropertyMemberSerializer = model_serializer(PropertyMember)
+PropertyMemberSerializer = model_serializer(PropertyMember, extra={"user": UserByContactField(), "user_name": serializers.CharField(source="user.get_full_name", read_only=True)})
 RoomSerializer = model_serializer(Room)
 SmartDeviceSerializer = model_serializer(SmartDevice, read_only=("state", "is_online", "last_seen_at"))
 DeviceGroupSerializer = model_serializer(DeviceGroup)

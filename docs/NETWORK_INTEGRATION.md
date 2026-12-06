@@ -63,13 +63,10 @@ Code: `backend/apps/network/radius.py` writes `radcheck` (Cleartext-Password; `A
 
 - Database: separate `radius` DB (`infra/postgres/01-create-radius-db.sh` + `radius-schema.sql.tpl`), URL in `RADIUS_DATABASE_URL`.
 - Server: `docker compose --profile network up -d freeradius` (config in `infra/freeradius/`).
-- Router: 
-  ```routeros
-  /radius add service=ppp,hotspot address=<radius-ip> secret=<RADIUS_NAS_SECRET> timeout=3s
-  /ppp aaa set use-radius=yes accounting=yes interim-update=5m
-  /ip hotspot profile set [find] use-radius=yes
-  /radius incoming set accept=yes      # for CoA/disconnect
-  ```
+- Router: download the ready script from NOC → Routers → a router → **Setup script**. It sets up the Starlink WAN and NAT,
+  a WireGuard tunnel to the RADIUS server (RADIUS at 10.88.0.1; needed because Starlink addresses are shared and change),
+  RADIUS for PPPoE and hotspot (`/ppp aaa set use-radius=yes accounting=yes interim-update=5m`, CoA on 3799) and a PPPoE
+  server for home customers. See `infra/freeradius/README.md` for what each RADIUS attribute does.
 - Set `RADIUS_MODE=live`. With RADIUS live, PPP secrets on the router are optional (RADIUS authenticates); NetPilot still
   sets profiles so local fallback matches.
 

@@ -86,6 +86,9 @@ def activate_or_extend(sub: Subscription, *, minutes=None, payment=None, actor=N
         transaction.on_commit(lambda: _network(sub, "restore"))
     elif not was_live or not hasattr(sub, "pppoe"):
         transaction.on_commit(lambda: _network(sub, "provision"))
+    else:
+        # Renewed while still running: RADIUS gets the new paid-until time straight away (no disconnect).
+        transaction.on_commit(lambda: _network(sub, "refresh_paid_time"))
     if had_fup and hasattr(sub, "pppoe"):
         # A new period starts with the full package speed again (fair-usage slowdown lifted).
         transaction.on_commit(lambda: _network(sub, "change_profile"))
@@ -197,7 +200,17 @@ def enforce_cutoffs(limit=200):
     for sub in (Subscription.objects.filter(status__in=("active", "grace"), pppoe__is_enabled=True, package__category="internet")
                 .select_related("package__internet", "pppoe__router")[:limit * 10]):
         pkg = getattr(sub.package, "internet", None)
-        if not pkg or sub.pppoe.applied_rate == pkg.rate_limit(fup=sub.fup_applied):
+        if not pkg:
+            continue
+        router = sub.pppoe.router
+        if router is not None and router.provisioning_method == "radius" and provisioning.radius_paid_time_stale(sub):
+            try:
+                provisioning.refresh_paid_time(sub)
+                log(sub, "network_paid_time_resent")
+                n += 1
+            except Exception as exc:  # noqa: BLE001 — RADIUS unreachable: next run tries again
+                logger.info("paid-time re-send for sub %s waiting: %s", sub.pk, exc)
+        if sub.pppoe.applied_rate == pkg.rate_limit(fup=sub.fup_applied):
             continue
         try:
             provisioning.change_profile(sub)
