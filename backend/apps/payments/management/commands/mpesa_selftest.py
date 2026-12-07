@@ -40,10 +40,22 @@ class Command(BaseCommand):
         while time.time() - start < wait:
             if PaymentCallback.objects.filter(kind="stk", payload__Body__stkCallback__CheckoutRequestID=checkout).exists():
                 log.info("M-Pesa self-test: Safaricom's confirmation reached NetPilot after %ss", int(time.time() - start))
+                from django.utils import timezone
+
+                from apps.core.models import SecurityAlert
+
+                SecurityAlert.objects.filter(code="mpesa.selftest_no_confirmation", acknowledged_at__isnull=True).update(
+                    acknowledged_at=timezone.now(), note="Cleared automatically: Safaricom's test confirmation arrived")
                 return
             time.sleep(5)
         log.warning("M-Pesa self-test: no confirmation from Safaricom within %ss", wait)
-        _alert("ops.mpesa_confirmations_missing", "high", "M-Pesa confirmations are not reaching NetPilot",
+        try:
+            q = client.stk_query(checkout)
+            log.info("M-Pesa self-test: asking Safaricom directly works (answer %s: %s) — customers' payments are "
+                     "confirmed this way while they wait", q.get("ResultCode"), q.get("ResultDesc"))
+        except Exception as exc:  # noqa: BLE001
+            log.warning("M-Pesa self-test: asking Safaricom directly also failed: %s", exc)
+        _alert("mpesa.selftest_no_confirmation", "warning", "M-Pesa confirmations are not reaching NetPilot",
                f"A sandbox test prompt was accepted by Safaricom but its confirmation never arrived at "
                f"{client.callback_base}. NetPilot now checks each payment with Safaricom directly while the customer "
                f"waits, so payments still complete, but the confirmation address should be checked.")

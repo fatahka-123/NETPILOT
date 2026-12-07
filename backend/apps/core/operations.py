@@ -118,6 +118,19 @@ def watch():
         found.append(("ops.payments_unconfirmed", "warning", f"{stuck} M-Pesa payment(s) not confirmed after 20 minutes",
                       "Safaricom hasn't confirmed them and the automatic status check couldn't either. Check them in "
                       "Admin → Payments; customers may have paid without receiving service."))
+    # Safaricom's own "payment received" messages: if prompts went out but none came back, say so (payments still
+    # complete because NetPilot asks Safaricom directly, but the confirmation address needs checking).
+    from apps.payments.models import PaymentCallback
+
+    sent = Payment.objects.filter(method="mpesa_stk", checkout_request_id__isnull=False, environment__in=("sandbox", "live"),
+                                  created_at__gte=now - timedelta(hours=24), created_at__lt=now - timedelta(minutes=10)).count()
+    heard = PaymentCallback.objects.filter(kind="stk", token_valid=True, received_at__gte=now - timedelta(hours=24)).count()
+    if sent >= 2 and heard == 0:
+        found.append(("ops.mpesa_confirmations_missing", "warning",
+                      f"Safaricom's confirmations aren't arriving ({sent} prompt(s), 0 confirmations in 24 h)",
+                      "Payments still complete because NetPilot asks Safaricom directly while the customer waits, but "
+                      "Safaricom's messages aren't reaching the confirmation address. Check M-Pesa settings → "
+                      "Where Safaricom sends confirmations."))
     review = Payment.objects.filter(status="review").count()
     if review:
         found.append(("ops.payments_review", "warning", f"{review} payment(s) waiting for a person to check",
@@ -202,7 +215,7 @@ def watch():
     return len(found)
 
 
-WATCH_PREFIXES = ("ops.payments_", "ops.activation_failed", "ops.router_offline", "ops.codes_waiting", "ops.cutoff_stuck",
+WATCH_PREFIXES = ("ops.payments_", "ops.mpesa_", "ops.activation_failed", "ops.router_offline", "ops.codes_waiting", "ops.cutoff_stuck",
                   "ops.reconnect_stuck", "ops.not_live", "ops.scheduler", "ops.starlink_silent", "ops.agent_silent",
                   "ops.commands_", "ops.installs_", "ops.messages_", "ops.unanswered")
 

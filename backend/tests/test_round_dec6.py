@@ -94,3 +94,21 @@ def test_no_free_hours_after_a_plan_ends(seeded):
     process_expirations()
     sub.refresh_from_db()
     assert sub.status in ("expired", "suspended")
+
+
+def test_owner_is_told_when_safaricom_confirmations_stop_arriving(seeded):
+    from apps.core.models import SecurityAlert
+    from apps.core.operations import watch
+    from apps.customers.models import Customer
+    from apps.payments.models import Payment, PaymentCallback
+
+    cust = Customer.objects.first()
+    for i in range(2):
+        p = Payment.objects.create(customer=cust, amount=100, phone="254700000001", method="mpesa_stk", status="completed",
+                                   environment="sandbox", checkout_request_id=f"ws_CO_chk{i}", reference=f"NPCHK{i}")
+        Payment.objects.filter(pk=p.pk).update(created_at=timezone.now() - timedelta(minutes=30))
+    watch()
+    assert SecurityAlert.objects.filter(code="ops.mpesa_confirmations_missing", acknowledged_at__isnull=True).exists()
+    PaymentCallback.objects.create(kind="stk", payload={}, token_valid=True)
+    watch()
+    assert not SecurityAlert.objects.filter(code="ops.mpesa_confirmations_missing", acknowledged_at__isnull=True).exists()
