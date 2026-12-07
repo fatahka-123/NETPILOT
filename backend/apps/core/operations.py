@@ -303,10 +303,11 @@ def daily_report(force=False):
         f"({SecurityAlert.objects.filter(acknowledged_at__isnull=True, severity='critical').count()} need action now).",
     ]
     body = "\n".join(lines)
-    notify_staff("permissions.manage", "daily_report", {"date": day.strftime("%a %d %b"), "body": body},
-                 channels=("in_app", "email"))
+    # Mark the day as reported before sending, so a hiccup afterwards can't send the same report again every hour.
     SystemSetting.objects.update_or_create(key="operations.daily_report_for", defaults={"value": day.isoformat(),
                                                                                        "category": "general"})
+    notify_staff("permissions.manage", "daily_report", {"date": day.strftime("%a %d %b"), "body": body},
+                 channels=("in_app", "email"))
     SystemSetting.objects.update_or_create(key="operations.last_daily_report", defaults={"value": {"date": day.isoformat(), "lines": lines},
                                                                                         "category": "general"})
     return lines

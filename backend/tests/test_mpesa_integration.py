@@ -572,3 +572,25 @@ def test_wifi_guest_gets_code_even_if_safaricom_message_is_lost(daraja):
     if "voucher" not in s:  # the code is issued right after the payment is saved; the next poll shows it
         s = c.get(f"/api/v1/hotspot/portal/purchase/{r.json()['purchase_id']}/?token={r.json()['token']}").json()
     assert s["payment_status"] == "completed" and s.get("voucher", {}).get("code")
+
+
+def test_direct_checks_back_off_when_safaricom_rate_limits(daraja, monkeypatch):
+    from apps.payments import services
+    from apps.payments.mpesa import DarajaClient
+    from apps.core.exceptions import IntegrationError
+
+    r = renew()
+    pay = Payment.objects.get(pk=r.json()["id"])
+    _age(pay)
+    pay.refresh_from_db()
+    calls = []
+
+    def limited(self, checkout):
+        calls.append(checkout)
+        raise IntegrationError("Safaricom asked NetPilot to slow down (too many checks); trying again shortly", kind="mpesa")
+
+    monkeypatch.setattr(DarajaClient, "stk_query", limited)
+    assert services.check_pending_now(pay) == "processing"
+    cache.delete(f"pay-check:{pay.pk}")
+    assert services.check_pending_now(pay) == "processing"
+    assert len(calls) == 1  # paused after Safaricom's "too many requests"

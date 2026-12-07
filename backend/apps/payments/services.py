@@ -558,7 +558,7 @@ def simulate_demo_callback(pay, success=True):
     return process_stk_callback(payload, token_valid=True, kind="demo")
 
 
-def check_pending_now(pay, *, min_age=20, every=15):
+def check_pending_now(pay, *, min_age=25, every=20):
     """Ask Safaricom about a payment the customer is waiting on, without waiting for the 2-minute job.
 
     Called while the customer's payment screen is open, so a lost or slow confirmation from Safaricom doesn't leave
@@ -568,7 +568,7 @@ def check_pending_now(pay, *, min_age=20, every=15):
     if (pay.status not in ("processing", "pending") or not pay.checkout_request_id or pay.is_demo
             or pay.environment == "demo" or (timezone.now() - pay.created_at).total_seconds() < min_age):
         return pay.status
-    if not cache.add(f"pay-check:{pay.pk}", 1, every):
+    if cache.get("mpesa-query-backoff") or not cache.add(f"pay-check:{pay.pk}", 1, every):
         return pay.status
     return verify_pending(pay, early=True)
 
@@ -584,6 +584,10 @@ def verify_pending(pay, early=False):
         q = DarajaClient.for_payment(pay).stk_query(pay.checkout_request_id)
     except IntegrationError as exc:
         # e.g. "The transaction is being processed" — still waiting; try again on the next run.
+        if "slow down" in str(exc):
+            from django.core.cache import cache
+
+            cache.set("mpesa-query-backoff", 1, 60)  # Safaricom's rate limit: pause direct checks for a minute
         pay.result_description = str(exc)[:255]
         pay.save(update_fields=["result_description", "updated_at"])
         return pay.status

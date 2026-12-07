@@ -134,6 +134,8 @@ class DarajaClient:
                                                         "ResultCode", "ResultDesc") if k in data}
             if resp.status_code >= 400 or data.get("errorCode"):
                 msg = data.get("errorMessage")
+                if not msg and resp.status_code == 429:
+                    msg = "Safaricom asked NetPilot to slow down (too many checks); trying again shortly"
                 if not msg and resp.status_code >= 500:
                     msg = "Safaricom hasn't finished with this request yet; NetPilot checks again automatically"
                 raise IntegrationError(msg or f"Safaricom refused the request (error {resp.status_code})", kind="mpesa")
