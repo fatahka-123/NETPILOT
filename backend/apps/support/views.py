@@ -301,11 +301,13 @@ class InstallationRequestViewSet(NetPilotViewSet):
     def reject(self, request, pk=None):
         self.require("fieldops.manage")
         req = self.get_object()
-        req.status, req.notes = "not_feasible", (req.notes + "\n" + request.data.get("reason", "")).strip()
+        reason = request.data.get("reason", "")
+        req.status, req.notes = "not_feasible", (req.notes + "\n" + reason).strip()
         req.save()
         from apps.coverage.services import register_demand
 
         register_demand(req.location, req.customer)
+        services.installation_closed(req, reason or "We can't install at this location yet.", by=request.user)
         return response.Response(InstallationRequestSerializer(req).data)
 
     @decorators.action(detail=True, methods=["post"])
@@ -315,6 +317,7 @@ class InstallationRequestViewSet(NetPilotViewSet):
             raise ValidationError("Completed requests cannot be cancelled.")
         req.status = "cancelled"
         req.save(update_fields=["status"])
+        services.installation_closed(req, "The installation request was cancelled.", by=request.user)
         return response.Response(InstallationRequestSerializer(req).data)
 
     @decorators.action(detail=True, methods=["get"])
@@ -378,6 +381,14 @@ class WorkOrderViewSet(NetPilotViewSet):
         wo = self.get_object()
         wo.status = "en_route"
         wo.save(update_fields=["status"])
+        if wo.customer_id:
+            # The customer knows someone is coming and can be home / open the gate.
+            from apps.notifications.services import notify
+
+            tech = wo.technician.get_full_name() if wo.technician else "Our technician"
+            notify(wo.customer.user, "generic", {"title": "Your technician is on the way",
+                                                 "body": f"{tech} is on the way for {wo.title}. Please make sure someone is available."},
+                   channels=["in_app", "sms"])
         return response.Response(WorkOrderSerializer(wo).data)
 
     @decorators.action(detail=True, methods=["post"])

@@ -18,6 +18,7 @@ export default function CloudPage() {
   const [shareResult, setShareResult] = useState<any>(null);
   const [pw, setPw] = useState("");
   const [busy, setBusy] = useState(false);
+  const [device, setDevice] = useState<{ name: string; token?: string } | null>(null);
   const input = useRef<HTMLInputElement>(null);
   if (acct.loading) return <Loading />;
   const a = acct.data;
@@ -50,8 +51,15 @@ export default function CloudPage() {
       <Card className="mt-6" title="Backups">
         {(a.backup_status ?? []).length ? <Table rows={a.backup_status} columns={[{ key: "device_name", label: "Device" }, { key: "source", label: "Source" }, { key: "last_status", label: "Status", render: (b: any) => <Badge>{b.last_status}</Badge> }, { key: "last_run_at", label: "Last run", render: (b: any) => dt(b.last_run_at) }]} />
           : <p className="text-sm text-slate-500">No backup devices yet.</p>}
-        <Button size="sm" variant="outline" className="mt-3" onClick={async () => { const r = await post("/cloud/backups/", { device_name: prompt("Device name") || "My device" }); alert(`Backup client token (copy now): ${r.client_token}`); acct.reload(); }}>Add backup device</Button>
+        <Button size="sm" variant="outline" className="mt-3" onClick={() => setDevice({ name: "" })}>Add backup device</Button>
       </Card>
+      <Modal open={!!device} onClose={() => setDevice(null)} title="Add backup device">
+        {device?.token ? <Alert tone="success">Copy this backup key into the backup app on <b>{device.name}</b> now — it won't be shown again: <span className="mt-1 block break-all font-mono">{device.token}</span></Alert> : (
+          <form className="space-y-3" onSubmit={async (e) => { e.preventDefault(); const r = await post("/cloud/backups/", { device_name: device?.name || "My device" }); setDevice({ name: device?.name || "My device", token: r.client_token }); acct.reload(); }}>
+            <Field label="Device name"><Input value={device?.name || ""} onChange={(e) => setDevice({ name: e.target.value })} placeholder="e.g. Office laptop" required /></Field>
+            <div className="flex justify-end"><Button type="submit">Create backup key</Button></div>
+          </form>)}
+      </Modal>
       <Modal open={!!share} onClose={() => setShare(null)} title={`Share ${share?.name}`}>
         {shareResult ? <Alert tone="success">Secure link: <span className="break-all font-mono">{shareResult.url}</span></Alert> : (
           <form className="space-y-3" onSubmit={async (e) => { e.preventDefault(); setShareResult(await post("/cloud/shares/", { file: share.id, password: pw, expires_at: new Date(Date.now() + 7 * 864e5).toISOString() })); }}>

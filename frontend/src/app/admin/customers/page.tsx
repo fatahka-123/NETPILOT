@@ -1,7 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
 import ResourcePage, { dateCol, statusCol } from "@/components/ResourcePage";
-import { Badge, Button } from "@/components/ui";
+import { Badge, Button , useToast } from "@/components/ui";
 import { upload } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { kes } from "@/lib/format";
@@ -9,13 +9,14 @@ import { kes } from "@/lib/format";
 export default function Customers() {
   const router = useRouter();
   const { can } = useAuth();
+  const toast = useToast();
   return (
     <ResourcePage title="Customers" endpoint="/customers/customers/" exportPath={can("customers.export") ? "/customers/customers/export/" : undefined}
       canCreate={can("customers.create") || can("customers.manage")} createLabel="Register customer" onRowClick={(c: any) => router.push(`/admin/customers/${c.id}`)}
       filters={[{ name: "status", label: "Status", options: ["lead", "pending_installation", "active", "suspended", "expired", "closed"] }, { name: "customer_type", label: "Type", options: ["residential", "business", "institutional", "hotspot"] }, { name: "verification_status", label: "KYC", options: ["unverified", "pending", "verified", "rejected"] }]}
       extraHeader={can("customers.export") && <label className="inline-flex cursor-pointer items-center rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold dark:border-white/15">Import CSV<input type="file" accept=".csv" hidden onChange={async (e) => {
         const f = e.target.files?.[0]; if (!f) return; const fd = new FormData(); fd.append("file", f);
-        const r = await upload("/customers/customers/import_csv/", fd); alert(`Imported ${r.created} customers; ${r.errors.length} rows had errors.`); location.reload();
+        try { const r = await upload("/customers/customers/import_csv/", fd); toast(`Imported ${r.created} customers${r.errors.length ? `; ${r.errors.length} rows had errors (${r.errors.slice(0, 2).map((x: any) => x.error || x).join("; ")})` : ""}.`, r.errors.length ? "error" : "success"); setTimeout(() => location.reload(), 1500); } catch (x: any) { toast(x.message, "error"); } e.target.value = "";
       }} /></label>}
       columns={[
         { key: "account_number", label: "Account", render: (c: any) => <span className="font-mono">{c.account_number}</span> },

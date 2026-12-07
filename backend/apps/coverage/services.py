@@ -51,6 +51,10 @@ def check_coverage(lat, lng):
 
 
 def register_demand(location, customer=None, **extra):
+    """Remember that someone wants service here. Needs a location with a map position; without one there is nothing
+    useful to record for planning (the request itself still carries the customer's details)."""
+    if location is None or location.latitude is None or location.longitude is None:
+        return None
     u = customer.user if customer else None
     cov = check_coverage(location.latitude, location.longitude)
     return ServiceDemandRequest.objects.create(

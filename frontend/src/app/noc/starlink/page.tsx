@@ -25,7 +25,7 @@ function AgentToken() {
   const [tok, setTok] = useState<any>(null);
   const [err, setErr] = useState("");
   const { can } = useAuth();
-  if (!can("network.manage")) return null;
+  if (!can("network.change")) return null;
   return (
     <Card title="Edge agent token" subtitle="The NetPilot edge agent runs on the dish's LAN (gRPC 192.168.100.1:9200) and pushes metrics with this token.">
       {tok ? <Alert tone="success">Token (copy now — shown once): <span className="break-all font-mono">{tok.token}</span></Alert> : <Button onClick={async () => { setErr(""); try { setTok(await post("/network/agent-tokens/", { name: "Starlink edge agent" })); } catch (x: any) { setErr(x.message); } }}>Create token</Button>}

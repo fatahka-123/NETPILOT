@@ -143,6 +143,35 @@ def create_work_order(*, work_type, title, customer=None, location=None, ticket=
     return wo
 
 
+def installation_closed(req, reason, by=None):
+    """An installation won't happen (not feasible or cancelled): nobody is left waiting and no paid money is forgotten.
+
+    Open jobs for it are cancelled (the technician is told), the customer is told why, and if they already paid for
+    the plan the owner/finance get an alert to refund or offer another option."""
+    from apps.notifications.services import notify
+
+    for wo in req.work_orders.exclude(status__in=("completed", "cancelled")).select_related("technician"):
+        wo.status = "cancelled"
+        wo.save(update_fields=["status"])
+        if wo.technician_id:
+            notify(wo.technician, "generic", {"title": f"Job cancelled {wo.number}", "body": f"{wo.title}: {reason}"},
+                   channels=["in_app", "sms"])
+    if req.customer_id and getattr(by, "pk", None) != req.customer.user_id:
+        notify(req.customer.user, "generic", {"title": f"Installation {req.number}", "body": reason}, channels=["in_app", "sms"])
+    sub = req.subscription
+    if sub is not None:
+        from apps.payments.models import Payment
+
+        paid = Payment.objects.filter(subscription=sub, status="completed").exclude(purpose="refund").order_by("-created_at").first()
+        if paid is not None:
+            from apps.core.operations import _alert
+
+            _alert(f"money.install_closed_paid.{req.pk}", "critical", f"Paid customer won't be installed ({req.number})",
+                   f"{req.customer} paid KES {paid.amount:,.0f} (receipt {paid.mpesa_receipt or paid.reference}) but the "
+                   f"installation was closed: {reason} Refund them or offer another option in Admin → Payments.",
+                   target=req.customer)
+
+
 def installation_estimate(location, package=None):
     """Smart installation estimator (§23.14): preliminary, subject to technician confirmation."""
     from apps.coverage.services import check_coverage

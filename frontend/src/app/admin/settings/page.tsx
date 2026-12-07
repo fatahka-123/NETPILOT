@@ -1,11 +1,12 @@
 "use client";
 import ResourcePage, { dateCol } from "@/components/ResourcePage";
 import TabbedPage from "@/components/TabbedPage";
-import { Alert, Badge, Card } from "@/components/ui";
+import { Alert, Badge, Card, useToast } from "@/components/ui";
 import { post } from "@/lib/api";
 import { dt } from "@/lib/format";
 
 export default function Settings() {
+  const toast = useToast();
   return <TabbedPage title="Settings & integrations" tabs={[
     { value: "integrations", label: "Integrations", render: () => (
       <div className="space-y-4">
@@ -14,7 +15,7 @@ export default function Settings() {
           columns={[{ key: "kind", label: "Integration", render: (i: any) => <span><span className="font-medium capitalize">{i.kind.replace("_", " ")}</span><span className="block max-w-md text-xs text-slate-500">{i.setup_instructions}</span></span> },
             { key: "mode", label: "Mode", render: (i: any) => <Badge tone={i.mode === "live" ? "green" : i.mode === "demo" ? "violet" : "amber"}>{i.mode}</Badge> }, { key: "status", label: "Status", render: (i: any) => <Badge>{i.status}</Badge> },
             { key: "last_success_at", label: "Last success", render: (i: any) => dt(i.last_success_at) }, { key: "last_error", label: "Last error", render: (i: any) => <span className="line-clamp-2 max-w-xs text-xs text-red-600">{i.last_error}</span> }, { key: "has_secrets", label: "Secrets", render: (i: any) => i.has_secrets ? "Stored" : "—" }]}
-          actions={[{ label: "Test", onClick: async (i: any) => { const r = await post(`/core/integrations/${i.id}/test/`); alert(r.ok ? `OK: ${r.detail || JSON.stringify(r)}` : `Failed: ${r.error}`); } }]}
+          actions={[{ label: "Test", onClick: async (i: any) => { const r = await post(`/core/integrations/${i.id}/test/`); toast(r.ok ? `Connection OK${r.detail ? `: ${r.detail}` : ""}` : `Failed: ${r.error}`, r.ok ? "success" : "error"); } }]}
           fields={[{ name: "mode", type: "select", options: ["disabled", "demo", "sandbox", "live"] }, { name: "config", type: "json", hint: "Non-secret settings, e.g. {\"shortcode\":\"174379\",\"callback_base_url\":\"https://api.netpilot.co.ke\"}" }, { name: "secrets", type: "json", hint: "Write-only, e.g. {\"consumer_key\":\"…\",\"consumer_secret\":\"…\",\"passkey\":\"…\",\"callback_token\":\"…\"}" }, { name: "setup_instructions", type: "textarea" }]} />
         <ResourcePage title="Integration logs" endpoint="/core/integration-logs/" filters={[{ name: "kind", label: "Kind", options: ["mikrotik", "mpesa", "freeradius", "sms", "whatsapp", "ai", "starlink", "smarthome"] }]}
           columns={[dateCol("created_at", "When"), { key: "kind", label: "Kind" }, { key: "action", label: "Action" }, { key: "mode", label: "Mode", render: (l: any) => <Badge>{l.mode}</Badge> }, { key: "success", label: "Result", render: (l: any) => <Badge>{l.success ? "ok" : "failed"}</Badge> }, { key: "duration_ms", label: "ms" }, { key: "error", label: "Error" }]} />
