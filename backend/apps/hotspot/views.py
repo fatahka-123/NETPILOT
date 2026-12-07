@@ -274,7 +274,8 @@ class PortalPurchaseView(views.APIView):
         pay = initiate_payment(customer=customer, purpose="hotspot", amount=product.price, product=product, phone=phone,
                                hotspot_purchase=purchase, description="NetPilot WiFi")
         return response.Response({"purchase_id": purchase.id, "token": purchase.access_token, "payment_id": pay.id,
-                                  "payment_status": pay.status, "demo": pay.is_demo, "message": pay.result_description},
+                                  "payment_status": pay.status, "demo": pay.is_demo, "environment": pay.environment,
+                                  "message": pay.result_description},
                                  status=201)
 
 

@@ -75,7 +75,7 @@ function Portal() {
       setCreds(started || fallback); setStep("done"); return true;
     }
     if (s.payment_status === "review") { setErr("We received a different amount than the package price. Our team will check it and send your code by SMS."); setStep("pay"); setPurchase(null); return true; }
-    if (["failed", "cancelled"].includes(s.status) || ["failed", "cancelled", "timeout"].includes(s.payment_status)) { setErr(`${s.reason || "Payment was not completed."} No money was taken — you can try again.`); setStep("pay"); setPurchase(null); return true; }
+    if (["failed", "cancelled"].includes(s.status) || ["failed", "cancelled", "timeout"].includes(s.payment_status)) { setErr(/no money was taken/i.test(s.reason || "") ? s.reason : `${s.reason || "Payment was not completed."} No money was taken — you can try again.`); setStep("pay"); setPurchase(null); return true; }
     return false;
   }, 3000, step === "waiting");
 
@@ -140,6 +140,8 @@ function Portal() {
 
           {step === "waiting" && <div className="space-y-4 text-center">
             <Spinner /><p className="font-semibold">Check your phone</p><p className="text-sm text-slate-500">Enter your M-Pesa PIN to complete payment. This page updates automatically.</p>
+            {purchase?.environment === "sandbox" && !/708374149$/.test(phone.replace(/\s/g, "")) && <Alert tone="warning" className="text-left"><b>Test mode:</b> M-Pesa is connected to Safaricom's test system, which does not send prompts to real phones. This works for real customers once the live paybill is connected.</Alert>}
+            <p className="text-xs text-slate-500">No prompt after a minute? Make sure your phone is on and unlocked and close any open M-Pesa menu. If M-Pesa doesn't answer within about two minutes, this page will let you try again — no money is taken.</p>
             {purchase?.demo && <Alert tone="warning"><b>Demo mode</b> — no real STK prompt was sent.<span className="mt-2 flex gap-2"><Button size="sm" onClick={() => post(`/hotspot/portal/purchase/${purchase.purchase_id}/simulate/`, { success: true, token: purchase.token })}>Simulate success</Button><Button size="sm" variant="outline" onClick={() => post(`/hotspot/portal/purchase/${purchase.purchase_id}/simulate/`, { success: false, token: purchase.token })}>Simulate cancel</Button></span></Alert>}
           </div>}
 

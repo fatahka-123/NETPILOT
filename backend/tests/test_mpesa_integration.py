@@ -261,8 +261,9 @@ def test_missing_callback_is_recovered_by_reconciliation(daraja):
     daraja.query[pay.checkout_request_id] = "pending"
     reconcile_pending_payments()
     pay.refresh_from_db()
-    assert pay.status == "processing"  # Safaricom still processing → wait
-    daraja.query[pay.checkout_request_id] = "0"
+    # Ten minutes with no answer: the customer was told to try again, but the payment is still watched…
+    assert pay.status == "timeout" and pay.result_code == "NOANSWER"
+    daraja.query[pay.checkout_request_id] = "0"  # …and completes when Safaricom says it was paid
     reconcile_pending_payments()
     pay.refresh_from_db()
     sub.refresh_from_db()
@@ -596,18 +597,94 @@ def test_direct_checks_back_off_when_safaricom_rate_limits(daraja, monkeypatch):
     assert len(calls) == 1  # paused after Safaricom's "too many requests"
 
 
-def test_still_processing_answer_never_fails_a_payment_early(daraja):
+def test_still_processing_answer_is_not_a_failure_within_the_prompt_minute(daraja):
     from apps.payments.services import verify_pending
 
     r = renew()
     pay = Payment.objects.get(pk=r.json()["id"])
     daraja.query[pay.checkout_request_id] = "4999"
-    _age(pay, 300)
+    _age(pay, 60)
     pay.refresh_from_db()
-    assert verify_pending(pay) == "processing"  # the background check after the timeout doesn't fail it either
-    _age(pay, 31 * 60)
+    assert verify_pending(pay) == "processing"  # the prompt may still be on the phone
+
+
+def test_customer_is_not_left_waiting_when_mpesa_never_answers_and_a_late_payment_still_counts(daraja):
+    """No answer well after the prompt's minute (e.g. no prompt reached the phone): the customer is told at once
+    that nothing was taken. If Safaricom later says it was paid, the payment still completes and the plan renews."""
+    from apps.payments.services import NO_ANSWER, verify_pending
+    from apps.payments.tasks import reconcile_pending_payments
+
+    r = renew()
+    pay = Payment.objects.get(pk=r.json()["id"])
+    client = APIClient()
+    client.force_authenticate(pay.customer.user)
+    daraja.query[pay.checkout_request_id] = "4999"
+    _age(pay, 200)
+    s = client.get(f"/api/v1/payments/payments/{pay.pk}/status/").json()
+    assert s["status"] == "timeout" and "no money was taken" in s["result"]
+    pay.refresh_from_db()
+    assert pay.result_code == NO_ANSWER
+    daraja.query[pay.checkout_request_id] = "0"  # Safaricom finally reports it as paid
+    reconcile_pending_payments()
+    pay.refresh_from_db()
+    assert pay.status == "completed" and pay.fulfilled_at
+
+
+def test_late_confirmation_message_completes_a_payment_we_stopped_waiting_on(daraja):
+    from apps.payments.services import give_up_waiting
+
+    r = renew()
+    pay = Payment.objects.get(pk=r.json()["id"])
+    give_up_waiting(pay)
+    assert callback(daraja, pay).status_code == 200
+    pay.refresh_from_db()
+    assert pay.status == "completed" and pay.mpesa_receipt == "SBX1A2B3C4"
+
+
+def test_late_failure_reason_is_kept_after_we_stop_waiting(daraja):
+    from apps.payments.services import give_up_waiting, verify_pending
+
+    r = renew()
+    pay = Payment.objects.get(pk=r.json()["id"])
+    give_up_waiting(pay)
+    daraja.query[pay.checkout_request_id] = "1"
     pay.refresh_from_db()
     assert verify_pending(pay) == "timeout"
+    pay.refresh_from_db()
+    assert "Not enough money" in pay.result_description
+
+
+def test_customer_can_stop_waiting_and_send_a_fresh_prompt(daraja):
+    r = renew()
+    pay = Payment.objects.get(pk=r.json()["id"])
+    client = APIClient()
+    client.force_authenticate(pay.customer.user)
+    assert client.post(f"/api/v1/payments/payments/{pay.pk}/stop-waiting/").status_code == 400  # too soon
+    daraja.query[pay.checkout_request_id] = "4999"
+    _age(pay, 30)
+    assert client.post(f"/api/v1/payments/payments/{pay.pk}/stop-waiting/").json()["status"] == "timeout"
+    r2 = renew()
+    assert r2.status_code in (200, 201) and r2.json()["id"] != pay.pk and not r2.json().get("reused")
+    other = APIClient()
+    other.force_authenticate(Payment.objects.exclude(customer=pay.customer).exclude(customer=None).first().customer.user)
+    assert other.post(f"/api/v1/payments/payments/{r2.json()['id']}/stop-waiting/").status_code in (403, 404)
+
+
+def test_query_errors_dont_keep_the_customer_waiting_forever(daraja, monkeypatch):
+    from apps.core.exceptions import IntegrationError
+    from apps.payments import services
+    from apps.payments.mpesa import DarajaClient
+
+    r = renew()
+    pay = Payment.objects.get(pk=r.json()["id"])
+
+    def broken(self, checkout):
+        raise IntegrationError("M-Pesa is not responding properly right now", kind="mpesa")
+
+    monkeypatch.setattr(DarajaClient, "stk_query", broken)
+    _age(pay, 200)
+    pay.refresh_from_db()
+    assert services.verify_pending(pay) == "timeout"
 
 
 @pytest.mark.parametrize("code,status,words", [(2001, "failed", "Wrong M-Pesa PIN"), (1, "failed", "Not enough money"),

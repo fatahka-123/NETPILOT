@@ -26,16 +26,21 @@ export class ApiError extends Error {
   }
 }
 
-/* Sign-in storage, one session per browser tab.
+/* Sign-in storage, one session per browser tab, matched to the portal the tab is showing.
  *
- * Every signed-in account keeps its tokens in localStorage under SESSIONS, keyed by user id (read from the token).
- * Each tab remembers which account *it* uses (sessionStorage), so signing in as someone else in another tab never
- * switches this tab to a different person or portal. A new tab starts with the most recently used account. */
+ * Every signed-in account keeps its tokens in localStorage under SESSIONS, keyed by user id (read from the token),
+ * together with its role and permissions ("who") so we know which portals it belongs to.
+ * Each tab remembers which account *it* uses (sessionStorage). When a tab opens a portal its account doesn't belong
+ * to (e.g. the customer portal in a tab that was the admin's), it switches to a saved account that does belong there,
+ * or asks for a sign-in — it never shows one portal as another account, and never signs the other tabs out. */
 const SESSIONS = "netpilot.sessions";
 const LAST = "netpilot.lastUser";
 const ACTIVE = "netpilot.activeUser";
+const DETACHED = "netpilot.detached";
 type Tokens = { access: string; refresh: string };
-type Store = Record<string, Tokens>;
+export type Who = { role: string; permissions: string[] };
+type Entry = Tokens & { who?: Who; at?: number };
+type Store = Record<string, Entry>;
 
 export function tokenUserId(t: Tokens | null | undefined): string | null {
   try {
@@ -53,7 +58,11 @@ function writeStore(s: Store) {
   try { localStorage.setItem(SESSIONS, JSON.stringify(s)); } catch { /* storage blocked */ }
 }
 function activeId(): string | null {
-  try { return sessionStorage.getItem(ACTIVE) || localStorage.getItem(LAST); } catch { return null; }
+  try {
+    const mine = sessionStorage.getItem(ACTIVE);
+    if (mine) return mine;
+    return sessionStorage.getItem(DETACHED) ? null : localStorage.getItem(LAST);
+  } catch { return null; }
 }
 (function migrate() { // sessions saved by earlier versions under one shared key
   if (typeof window === "undefined") return;
@@ -80,7 +89,8 @@ export const tokens = {
   get(): Tokens | null {
     if (typeof window === "undefined") return null;
     const id = activeId();
-    return id ? readStore()[id] ?? null : null;
+    const e = id ? readStore()[id] : null;
+    return e ? { access: e.access, refresh: e.refresh } : null;
   },
   /** Save tokens for this tab's account (sign-in, or a refresh). null signs this tab's account out. */
   set(t: Tokens | null) {
@@ -88,9 +98,12 @@ export const tokens = {
     const store = readStore();
     if (t) {
       const id = tokenUserId(t) ?? activeId() ?? "unknown";
-      store[id] = t;
+      store[id] = { ...store[id], access: t.access, refresh: t.refresh, at: Date.now() };
       writeStore(store);
-      try { sessionStorage.setItem(ACTIVE, id); localStorage.setItem(LAST, id); sessionStorage.setItem("netpilot.signedIn", "1"); } catch { /* private mode */ }
+      try {
+        sessionStorage.setItem(ACTIVE, id); sessionStorage.removeItem(DETACHED);
+        localStorage.setItem(LAST, id); sessionStorage.setItem("netpilot.signedIn", "1");
+      } catch { /* private mode */ }
     } else {
       const id = activeId();
       if (id) { delete store[id]; writeStore(store); }
@@ -99,6 +112,32 @@ export const tokens = {
         if (localStorage.getItem(LAST) === id) localStorage.removeItem(LAST);
       } catch { /* private mode */ }
     }
+  },
+  /** Remember which role/permissions this tab's account has, so other tabs can pick the right account per portal. */
+  remember(who: Who) {
+    const id = activeId(); if (!id) return;
+    const store = readStore(); if (!store[id]) return;
+    store[id] = { ...store[id], who: { role: who.role, permissions: who.permissions } };
+    writeStore(store);
+  },
+  /** The most recently used saved account (other than this tab's) that passes `fits`. */
+  find(fits: (who: Who) => boolean): string | null {
+    const me = activeId();
+    const list = Object.entries(readStore()).filter(([id, e]) => id !== me && e.who && fits(e.who))
+      .sort((a, b) => (b[1].at ?? 0) - (a[1].at ?? 0));
+    return list[0]?.[0] ?? null;
+  },
+  /** Switch this tab to another saved account. */
+  use(id: string) {
+    try {
+      sessionStorage.setItem(ACTIVE, id); sessionStorage.removeItem(DETACHED); sessionStorage.setItem("netpilot.signedIn", "1");
+    } catch { /* private mode */ }
+  },
+  /** Stop using any account in this tab (others stay signed in), e.g. to sign in here as someone else. */
+  detach() {
+    try {
+      sessionStorage.removeItem(ACTIVE); sessionStorage.setItem(DETACHED, "1"); sessionStorage.removeItem("netpilot.signedIn");
+    } catch { /* private mode */ }
   },
 };
 

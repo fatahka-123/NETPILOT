@@ -102,7 +102,7 @@ function NotificationBell() {
 }
 
 export default function AppShell({ nav, children, portal, allow }: { nav: NavGroup[]; children: React.ReactNode; portal: string; allow?: (can: (c: string) => boolean, role: string) => boolean }) {
-  const { user, loading, logout, can } = useAuth();
+  const { user, loading, logout, switchAccount, can } = useAuth();
   const router = useRouter();
   const path = usePathname();
   const [open, setOpen] = useState(false);
@@ -119,7 +119,7 @@ export default function AppShell({ nav, children, portal, allow }: { nav: NavGro
         <h1 className="text-2xl font-bold">This is the {portal}</h1>
         <p className="mt-2 text-slate-500">You're signed in here as <b>{user.full_name || user.email}</b> ({user.role_label}), which doesn't have access to it.</p>
         <div className="mt-6 flex flex-wrap justify-center gap-2">
-          <Button onClick={async () => { await logout(); router.replace(`/login?next=${encodeURIComponent(path)}`); }}>Sign in with a different account</Button>
+          <Button onClick={() => { switchAccount(); router.replace(`/login?next=${encodeURIComponent(path)}`); }}>Sign in with a different account</Button>
           <Button variant="outline" href={homeFor(user)}>Go to my portal</Button>
         </div>
       </div>

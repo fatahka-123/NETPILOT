@@ -10,13 +10,17 @@ def reconcile_pending_payments():
     Safaricom never answered for. Uses each payment's own environment and the configured timeout."""
     from .models import Payment
     from .mpesa_config import resolve
-    from .services import verify_pending
+    from .services import NO_ANSWER, verify_pending
 
     now = timezone.now()
     wait = timedelta(minutes=resolve("live")["timeout_minutes"])
     results = {}
     for pay in Payment.objects.filter(status="processing", checkout_request_id__isnull=False,
                                       created_at__lte=now - wait, created_at__gte=now - timedelta(days=2)):
+        results[pay.reference] = verify_pending(pay)
+    # Prompts we stopped waiting on: if Safaricom now says they were paid, they complete (money is never lost).
+    for pay in Payment.objects.filter(status="timeout", result_code=NO_ANSWER, checkout_request_id__isnull=False,
+                                      created_at__gte=now - timedelta(minutes=30)):
         results[pay.reference] = verify_pending(pay)
     # A request Safaricom never acknowledged and no confirmation matched within 30 minutes: no prompt was paid.
     Payment.objects.filter(status="processing", fulfilment_error="unconfirmed_request",

@@ -1,6 +1,8 @@
 "use client";
+import { usePathname } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { api, post, tokens } from "./api";
+import { ApiError, api, post, tokens } from "./api";
+import { canOpen, portalFor } from "./portals";
 
 export type User = {
   id: number; email: string; phone: string; first_name: string; last_name: string; full_name: string;
@@ -12,6 +14,8 @@ type Ctx = {
   login: (email: string, password: string, mfa_code?: string) => Promise<User>;
   register: (data: any) => Promise<User>;
   logout: () => Promise<void>;
+  /** Leave this tab's account signed in elsewhere, but stop using it here (to sign in here as someone else). */
+  switchAccount: () => void;
   reload: () => Promise<void>;
   can: (code: string) => boolean;
 };
@@ -28,13 +32,44 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const reload = useCallback(async () => {
-    if (!tokens.get()) { setUser(null); setLoading(false); return; }
-    try { setUser(await api<User>("/accounts/me/")); } catch { tokens.set(null); setUser(null); }
-    setLoading(false);
+  const path = usePathname();
+
+  /** Make sure this tab uses an account that belongs to the portal at `where`: switch to a saved one that does,
+   *  or (if none) stop using an account here so the portal asks for a sign-in. Returns true if it changed accounts. */
+  const fitTo = useCallback((where: string, current: User | null): boolean => {
+    if (!portalFor(where)) return false;            // public pages, sign-in page, etc.
+    if (current && canOpen(where, current)) return false;
+    const other = tokens.find((who) => canOpen(where, who as User));
+    if (other) { tokens.use(other); return true; }
+    if (current || tokens.get()) { tokens.detach(); return true; }
+    return false;
   }, []);
 
+  const reload = useCallback(async () => {
+    const where = typeof window !== "undefined" ? window.location.pathname : "/";
+    for (let attempt = 0; attempt < 5; attempt++) {
+      if (!tokens.get()) { setUser(null); setLoading(false); return; }
+      let me: User;
+      try { me = await api<User>("/accounts/me/"); } catch (e) {
+        // Only a refused sign-in ends the session; if the server is just waking up, wait and try again.
+        if (e instanceof ApiError && (e.status === 401 || e.status === 403)) tokens.set(null);
+        else await new Promise((r) => setTimeout(r, 3000));
+        continue;
+      }
+      tokens.remember(me);
+      if (fitTo(where, me)) continue;               // this tab now uses another account (or none): load that
+      setUser(me); setLoading(false); return;
+    }
+    setUser(null); setLoading(false);
+  }, [fitTo]);
+
   useEffect(() => { reload(); }, [reload]);
+  // Moving to another portal inside this tab: use the account that belongs there.
+  useEffect(() => {
+    if (loading || !user || !portalFor(path) || canOpen(path, user)) return;
+    setLoading(true);
+    reload();
+  }, [path]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const expired = () => { // AppShell then redirects to the login page, which explains why
       try { sessionStorage.setItem("netpilot.expired", "1"); } catch { /* storage blocked */ }
@@ -57,6 +92,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const login = async (email: string, password: string, mfa_code?: string) => {
     const r = await post("/accounts/login/", { email, password, mfa_code });
     tokens.set({ access: r.access, refresh: r.refresh });
+    tokens.remember(r.user);
     setUser(r.user);
     return r.user;
   };
@@ -72,9 +108,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     tokens.set(null);
     setUser(null);
   };
+  const switchAccount = () => { tokens.detach(); setUser(null); };
   const can = (code: string) => !!user && matches(user.permissions, code);
 
-  return <AuthContext.Provider value={{ user, loading, login, register, logout, reload, can }}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={{ user, loading, login, register, logout, switchAccount, reload, can }}>{children}</AuthContext.Provider>;
 }
 
 export const useAuth = () => useContext(AuthContext);

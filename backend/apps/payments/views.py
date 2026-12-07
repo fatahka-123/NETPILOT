@@ -2,6 +2,7 @@ import logging
 from decimal import Decimal
 
 from django.conf import settings
+from django.utils import timezone
 from django.shortcuts import get_object_or_404
 from rest_framework import decorators, permissions, response, throttling, views
 from rest_framework.exceptions import PermissionDenied, ValidationError
@@ -54,7 +55,7 @@ class PaymentViewSet(NetPilotViewSet):
     serializer_class = PaymentSerializer
     module = "payments"
     owner_field = "customer__user"
-    owner_actions = {"list", "retrieve", "pay", "status", "simulate"}
+    owner_actions = {"list", "retrieve", "pay", "status", "simulate", "stop_waiting"}
     http_method_names = ["get", "post", "head", "options"]
     audit_category = "payment"
     filterset_fields = {"status": ["exact", "in"], "method": ["exact"], "purpose": ["exact"], "customer": ["exact"],
@@ -124,6 +125,22 @@ class PaymentViewSet(NetPilotViewSet):
                                   "provisioning_status": p.provisioning_status,
                                   "unconfirmed_request": p.fulfilment_error == "unconfirmed_request",
                                   "receipt_id": r.id if r else None, "receipt_number": r.number if r else None})
+
+    @decorators.action(detail=True, methods=["post"], url_path="stop-waiting")
+    def stop_waiting(self, request, pk=None):
+        """The customer got no prompt (or closed it): stop waiting so they can send a fresh one.
+        If Safaricom later says this one was paid after all, it still completes."""
+        p = self.get_object()
+        if p.status in ("processing", "pending"):
+            if (timezone.now() - p.created_at).total_seconds() < 20:
+                return response.Response({"detail": "Give the prompt a few more seconds to arrive."}, status=400)
+            services.check_pending_now(p, min_age=0, every=1)  # one last look first
+            p.refresh_from_db()
+            if p.status in ("processing", "pending"):
+                services.give_up_waiting(p, "Stopped waiting for this prompt so a new one can be sent. No money was taken.",
+                                         notify=False)
+                p.refresh_from_db()
+        return response.Response({"id": p.id, "status": p.status, "result": p.result_description})
 
     @decorators.action(detail=True, methods=["post"])
     def simulate(self, request, pk=None):

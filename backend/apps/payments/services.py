@@ -354,6 +354,35 @@ FAILURE_REASONS = {
 }
 FINAL_FAILURE_CODES = set(FAILURE_REASONS)
 
+# A prompt lives about a minute on the phone. If M-Pesa still hasn't given a final answer well after that, stop
+# making the customer wait: tell them nothing was taken and let them try again. The payment stays watched for
+# 30 more minutes, so if Safaricom later says it was paid after all, it still completes (nobody loses money).
+NO_ANSWER = "NOANSWER"
+NO_ANSWER_AFTER = 150  # seconds
+NO_ANSWER_TEXT = ("M-Pesa didn't confirm this payment. If no prompt appeared on your phone, or you didn't enter your PIN, "
+                  "no money was taken — please try again.")
+
+
+def give_up_waiting(pay, reason=NO_ANSWER_TEXT, notify=True):
+    """End the wait on a prompt M-Pesa never answered (no money moved as far as we know; late answers still count)."""
+    with transaction.atomic():
+        locked = Payment.objects.select_for_update().get(pk=pay.pk)
+        if locked.status not in ("processing", "pending"):
+            pay.refresh_from_db()
+            return pay.status
+        locked.status, locked.result_code, locked.result_description = "timeout", NO_ANSWER, reason[:255]
+        locked.save()
+    pay.refresh_from_db()
+    logger.info("STK push %s: no answer from M-Pesa, customer told to try again", pay.reference)
+    broadcast(f"user-{pay.customer.user_id}" if pay.customer else "payments", {"type": "payment", "id": pay.id, "status": pay.status})
+    if notify:
+        _notify_failure(pay)
+    return pay.status
+
+
+def _waiting_on_no_answer(pay):
+    return pay.status == "timeout" and pay.result_code == NO_ANSWER
+
 
 def failure_reason(code, desc=""):
     return FAILURE_REASONS.get(str(code), desc or "M-Pesa didn't complete the payment.")[:255]
@@ -589,7 +618,10 @@ def check_pending_now(pay, *, min_age=10, every=10):
     if (pay.status not in ("processing", "pending") or not pay.checkout_request_id or pay.is_demo
             or pay.environment == "demo" or (timezone.now() - pay.created_at).total_seconds() < min_age):
         return pay.status
+    age = (timezone.now() - pay.created_at).total_seconds()
     if cache.get("mpesa-query-backoff") or not cache.add(f"pay-check:{pay.pk}", 1, every):
+        if age > NO_ANSWER_AFTER + 60:  # couldn't even ask Safaricom for a while: don't leave the customer hanging
+            return give_up_waiting(pay)
         return pay.status
     # Stay under Safaricom's limit on status checks (the sandbox allows very few): share a small budget per minute
     # across all waiting payments; Safaricom's own message still reports the result the moment it arrives.
@@ -601,7 +633,7 @@ def check_pending_now(pay, *, min_age=10, every=10):
     except ValueError:
         used = 1
     if used > budget:
-        return pay.status
+        return give_up_waiting(pay) if age > NO_ANSWER_AFTER + 60 else pay.status
     return verify_pending(pay, early=True)
 
 
@@ -610,8 +642,11 @@ def verify_pending(pay, early=False):
 
     If Safaricom's confirmation never reached us but Safaricom's record says it was paid, the payment completes
     ("missing callback"); the receipt number is added when it arrives or from the M-Pesa statement."""
-    if pay.is_demo or pay.environment == "demo" or not pay.checkout_request_id or pay.status not in ("processing", "pending"):
+    late = _waiting_on_no_answer(pay)  # we stopped waiting, but Safaricom may still say it was paid
+    if pay.is_demo or pay.environment == "demo" or not pay.checkout_request_id or \
+            (pay.status not in ("processing", "pending") and not late):
         return pay.status
+    age = (timezone.now() - pay.created_at).total_seconds()
     try:
         q = DarajaClient.for_payment(pay).stk_query(pay.checkout_request_id)
     except IntegrationError as exc:
@@ -620,14 +655,25 @@ def verify_pending(pay, early=False):
             from django.core.cache import cache
 
             cache.set("mpesa-query-backoff", 1, 60)  # Safaricom's rate limit: pause direct checks for a minute
+        logger.info("STK query %s: %s", pay.reference, exc)
+        if late:
+            return pay.status
+        if age > NO_ANSWER_AFTER:
+            return give_up_waiting(pay, notify=not early)
         pay.result_description = str(exc)[:255]
         pay.save(update_fields=["result_description", "updated_at"])
         return pay.status
     code = str(q.get("ResultCode", ""))
+    logger.info("STK query %s: code %s (%s)", pay.reference, code or "-", str(q.get("ResultDesc", ""))[:80])
+    if late and code != "0":
+        if code in FINAL_FAILURE_CODES:  # now we know why: keep the plain reason for the customer and support
+            pay.result_description = failure_reason(code, str(q.get("ResultDesc", "")))
+            pay.save(update_fields=["result_description", "updated_at"])
+        return pay.status
     if code == "0":
         with transaction.atomic():
             locked = Payment.objects.select_for_update().get(pk=pay.pk)
-            if locked.status in ("processing", "pending"):
+            if locked.status in ("processing", "pending") or _waiting_on_no_answer(locked):
                 locked.status, locked.verified_at = "completed", timezone.now()
                 locked.verification_method = "stk_query" if locked.mpesa_receipt else "stk_query_missing_callback"
                 locked.result_description = str(q.get("ResultDesc", ""))[:255]
@@ -637,12 +683,10 @@ def verify_pending(pay, early=False):
                 transaction.on_commit(lambda: fulfil_payment(locked.pk))
             pay.refresh_from_db()
     elif code == "4999":
-        # "The transaction is still under processing": not an answer yet. Keep waiting (the confirmation or a later
-        # check settles it); after 30 minutes with no final answer the prompt can no longer be paid.
-        if timezone.now() - pay.created_at > timedelta(minutes=30):
-            pay.status, pay.result_description = "timeout", "No final answer from M-Pesa after 30 minutes"
-            pay.save()
-            _notify_failure(pay)
+        # "The transaction is still under processing": not an answer yet. Once the prompt has had well over its
+        # minute on the phone, stop the customer waiting (a later "paid" still completes it).
+        if age > NO_ANSWER_AFTER:
+            return give_up_waiting(pay, notify=not early)
         return pay.status
     elif code:
         if early and code not in FINAL_FAILURE_CODES:

@@ -56,16 +56,36 @@ export default function PaymentFlow({ amount, start, onDone, label = "Pay with M
     return !["pending", "processing"].includes(s.status);
   }, 3000, !!pending || !!activating);
 
-  const begin = async (e: React.FormEvent) => {
-    e.preventDefault();
+  // How long this prompt has been waiting, to offer help when it doesn't show up on the phone.
+  const [sentAt, setSentAt] = useState(0);
+  const [, tick] = useState(0);
+  useEffect(() => { if (!pending) return; const t = setInterval(() => tick((n) => n + 1), 1000); return () => clearInterval(t); }, [pending]);
+  const waited = sentAt ? Math.round((Date.now() - sentAt) / 1000) : 0;
+  const [paybill, setPaybill] = useState<any>(null);
+  useEffect(() => {
+    if (pending && waited >= 30 && user && paybill === null) get("/payments/paybill/").then(setPaybill).catch(() => setPaybill(false));
+  }, [pending, waited >= 30, user]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Safaricom's test system only sends prompts to its own test number, never to real phones.
+  const testOnly = pay?.environment === "sandbox" && !/^(0|254|\+254)?708374149$/.test(phone.replace(/\s/g, ""));
+
+  const send = async () => {
     if (!validKePhone(phone)) { setErr("Enter a valid Safaricom number, e.g. 0712345678."); return; }
     setBusy(true); setErr("");
     try {
       const p = await start(phone);
-      setPay(p);
-      if (p.status === "failed") setErr(p.result_description || "Could not start the payment.");
+      setPay(p); setSentAt(Date.now()); setPolls(0);
+      if (p.status === "failed") setErr(p.result_description || p.result || "Could not start the payment.");
     } catch (x: any) { setErr(x.message); }
     setBusy(false);
+  };
+  const begin = async (e: React.FormEvent) => { e.preventDefault(); await send(); };
+  /** No prompt arrived (or it was closed): stop waiting on this one and send a fresh prompt. */
+  const resend = async () => {
+    try {
+      const s = await post(`/payments/payments/${pay.id}/stop-waiting/`, {});
+      if (s.status === "completed") { setPay((p: any) => ({ ...p, ...s })); return; }
+    } catch (x: any) { setErr(x.message); return; }
+    await send();
   };
 
   const Details = () => pay && (
@@ -105,7 +125,7 @@ export default function PaymentFlow({ amount, start, onDone, label = "Pay with M
           <Field label="M-Pesa phone number"><Input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="0712 345 678" autoComplete="tel" /></Field>
           <Button type="submit" loading={busy} className="w-full"><Smartphone className="h-4 w-4" />{label}</Button>
           {pay && ["failed", "cancelled", "timeout"].includes(pay.status) && <p className="flex items-center gap-1 text-sm text-red-600"><XCircle className="h-4 w-4" />{
-            pay.result || (pay.status === "cancelled" ? "You cancelled the M-Pesa prompt." : pay.status === "timeout" ? "The M-Pesa prompt timed out before a PIN was entered." : "Payment failed.")} No money was taken. You can try again.</p>}
+            pay.result || (pay.status === "cancelled" ? "You cancelled the M-Pesa prompt." : pay.status === "timeout" ? "The M-Pesa prompt timed out before a PIN was entered." : "Payment failed.")}{/no money was taken/i.test(pay.result || "") ? "" : " No money was taken. You can try again."}</p>}
         </form>
       ) : (
         <div className="rounded-2xl border border-electric-200 bg-electric-50 p-5 text-center dark:border-electric-500/30 dark:bg-electric-500/10">
@@ -121,6 +141,27 @@ export default function PaymentFlow({ amount, start, onDone, label = "Pay with M
             <li>○ Confirming the payment with Safaricom</li>
           </ol>
           <Details />
+          {testOnly && (
+            <Alert tone="warning" className="mt-3 text-left text-sm">
+              <b>Test mode:</b> M-Pesa is connected to Safaricom's test system, which does not send prompts to real phones.
+              Real customers will get the prompt once the live M-Pesa paybill is connected.
+            </Alert>
+          )}
+          {!pay.is_demo && waited >= 30 && (
+            <div className="mt-4 rounded-xl border border-slate-200 p-3 text-left text-sm dark:border-white/10" data-testid="no-prompt-help">
+              <p className="font-semibold">No prompt on your phone?</p>
+              <ul className="mt-1 list-disc space-y-0.5 pl-5 text-slate-600 dark:text-slate-300">
+                <li>Make sure the phone is on, unlocked and has network.</li>
+                <li>Close any other M-Pesa menu or prompt that's open, then send a new one.</li>
+                <li>Check the number above is the M-Pesa line.</li>
+              </ul>
+              <Button size="sm" variant="outline" className="mt-2" onClick={resend}><Smartphone className="h-4 w-4" />Send a new prompt</Button>
+              {paybill && paybill.mode === "live" && paybill.business_number && (
+                <p className="mt-3 text-slate-600 dark:text-slate-300">Or pay directly: M-Pesa → Lipa na M-Pesa → {paybill.payment_type === "Till" ? "Buy Goods, Till" : "Pay Bill, business number"} <b>{paybill.business_number}</b>{paybill.payment_type !== "Till" && <>, account <b>{paybill.account_number}</b></>}, amount <b>{kes(pay.amount || amount)}</b>. It's added to your account automatically.</p>
+              )}
+              <p className="mt-2 text-xs text-slate-500">If you already paid, don't pay again — we'll still record it.</p>
+            </div>
+          )}
           {pay.is_demo && (
             <div className="mt-4 rounded-xl border border-dashed border-violet-300 p-3 text-left text-sm dark:border-violet-500/40">
               <p className="font-semibold text-violet-700 dark:text-violet-300">Demo mode</p>
