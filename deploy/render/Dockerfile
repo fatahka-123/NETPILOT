@@ -34,13 +34,10 @@ ARG SEED_DEMO
 ARG NETPILOT_FIELD_ENCRYPTION_KEY
 # Bake a migrated (and, for demos, seeded) SQLite database into the image so a free instance waking from sleep
 # starts in seconds instead of re-running ~200 migrations. Ignored when DATABASE_URL points at PostgreSQL.
-RUN DJANGO_SECRET_KEY=build-only-collectstatic-key-not-used-at-runtime-000000 python manage.py collectstatic --noinput \
-    && NETPILOT_FIELD_ENCRYPTION_KEY="$NETPILOT_FIELD_ENCRYPTION_KEY" DJANGO_SECRET_KEY=build-only-key-0000000000000000000000000000000000000 DATABASE_URL=sqlite:////app/backend/db.sqlite3 python manage.py migrate --noinput \
-    && if [ -n "$NETPILOT_FIELD_ENCRYPTION_KEY" ]; then \
-         NETPILOT_FIELD_ENCRYPTION_KEY="$NETPILOT_FIELD_ENCRYPTION_KEY" DJANGO_SECRET_KEY=build-only-key-0000000000000000000000000000000000000 DATABASE_URL=sqlite:////app/backend/db.sqlite3 python manage.py seed_demo --minimal; \
-         if [ "$SEED_DEMO" = "true" ] && [ -n "$NETPILOT_DEMO_PASSWORD" ]; then NETPILOT_FIELD_ENCRYPTION_KEY="$NETPILOT_FIELD_ENCRYPTION_KEY" DJANGO_SECRET_KEY=build-only-key-0000000000000000000000000000000000000 DATABASE_URL=sqlite:////app/backend/db.sqlite3 python manage.py seed_demo > /dev/null; fi; \
-       fi \
-    && useradd --create-home netpilot && mkdir -p /app/backend/media && chown -R netpilot /app && chmod +x /app/start.sh
+# The steps live in a script so the build log shows only the script name: values of build args written inline in a
+# RUN line are printed in Render's build log (the encryption key and demo password included).
+COPY deploy/render/build_db.sh /tmp/build_db.sh
+RUN sh /tmp/build_db.sh && rm /tmp/build_db.sh
 USER netpilot
 EXPOSE 10000
 CMD ["/app/start.sh"]

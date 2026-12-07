@@ -34,9 +34,15 @@ class Command(BaseCommand):
         if opts["minimal"]:
             self.stdout.write(self.style.SUCCESS("Roles and configuration seeded."))
             return
-        pw = os.environ.get("NETPILOT_DEMO_PASSWORD") or "Np-" + secrets.token_urlsafe(10)
+        env_pw = os.environ.get("NETPILOT_DEMO_PASSWORD")
+        pw = env_pw or "Np-" + secrets.token_urlsafe(10)
         self.seed_demo(pw)
-        self.stdout.write(self.style.SUCCESS(f"Demo data seeded. Demo accounts use password: {pw}"))
+        if env_pw:
+            # Never echo a configured password: deploy logs are readable by everyone with dashboard access.
+            self.stdout.write(self.style.SUCCESS("Demo data seeded. Demo accounts use the NETPILOT_DEMO_PASSWORD value."))
+        else:
+            # Generated on the spot (local development); printing it is the only way to learn it.
+            self.stdout.write(self.style.SUCCESS(f"Demo data seeded. Demo accounts use password: {pw}"))
         self.stdout.write("Logins: owner@demo.netpilot.co.ke, noc@…, finance@…, support@…, tech@…, sales@…, "
                           "customer@…, business@…, vendor@…, instructor@…, partner@… (all @demo.netpilot.co.ke)")
 
