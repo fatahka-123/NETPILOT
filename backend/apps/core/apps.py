@@ -29,3 +29,6 @@ class CoreConfig(AppConfig):
 
     def ready(self):
         _null_tolerant_fields()
+        from .logfilters import install
+
+        install()  # never write Safaricom's secret confirmation code into the logs

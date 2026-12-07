@@ -28,7 +28,8 @@ def derived_callback_token(cfg=None):
     import hashlib
     import hmac
 
-    scope = f"netpilot-mpesa-callback:{getattr(cfg, 'tenant_id', None) or 'platform'}"
+    # ":2": rotated on 7 Dec 2026 after the web server log showed the old code (logs now hide it).
+    scope = f"netpilot-mpesa-callback:2:{getattr(cfg, 'tenant_id', None) or 'platform'}"
     return hmac.new(settings.SECRET_KEY.encode(), scope.encode(), hashlib.sha256).hexdigest()
 
 

@@ -112,3 +112,15 @@ def test_owner_is_told_when_safaricom_confirmations_stop_arriving(seeded):
     PaymentCallback.objects.create(kind="stk", payload={}, token_valid=True)
     watch()
     assert not SecurityAlert.objects.filter(code="ops.mpesa_confirmations_missing", acknowledged_at__isnull=True).exists()
+
+
+def test_secret_confirmation_code_never_reaches_the_log():
+    import logging
+
+    from apps.core.logfilters import RedactSecretPaths
+
+    rec = logging.LogRecord("uvicorn.access", logging.INFO, "", 0, '%s - "%s %s HTTP/%s" %d',
+                            ("::1:0", "POST", "/api/v1/payments/pay/notify/stk/0e41fa9035abc/", "1.1", 200), None)
+    RedactSecretPaths().filter(rec)
+    line = rec.getMessage()
+    assert "0e41fa9035abc" not in line and "/notify/stk/•••" in line
