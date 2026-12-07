@@ -248,7 +248,8 @@ def process_stk_callback(payload, *, source_ip=None, token_valid=False, ip_allow
             cb.save()
             return True, "duplicate"
         pay.result_code = result_code
-        pay.result_description = str(body.get("ResultDesc", ""))[:255]
+        pay.result_description = (str(body.get("ResultDesc", "")) if result_code == "0"
+                                  else failure_reason(result_code, str(body.get("ResultDesc", ""))))[:255]
         if result_code != "0":
             pay.status = {"1032": "cancelled", "1037": "timeout"}.get(result_code, "failed")
             pay.save()
@@ -336,6 +337,26 @@ def _whatsapp_update(pay):
             logger.exception("WhatsApp payment update failed for %s", pid)
 
     transaction.on_commit(run)
+
+
+# Safaricom's result codes for a prompt that wasn't paid, in words a customer understands.
+FAILURE_REASONS = {
+    "1": "Not enough money in the M-Pesa account (or above the daily limit).",
+    "2001": "Wrong M-Pesa PIN entered.",
+    "1032": "The M-Pesa prompt was cancelled.",
+    "1037": "The phone didn't answer the M-Pesa prompt (switched off, out of reach or not answered in time).",
+    "1019": "The M-Pesa prompt expired before it was completed.",
+    "1001": "Another M-Pesa payment was already in progress on this phone. Wait a moment and try again.",
+    "1025": "M-Pesa couldn't send the prompt. Please try again.",
+    "9999": "M-Pesa couldn't send the prompt. Please try again.",
+    "17": "M-Pesa is busy. Please try again in a minute.",
+    "26": "M-Pesa is busy. Please try again in a minute.",
+}
+FINAL_FAILURE_CODES = set(FAILURE_REASONS)
+
+
+def failure_reason(code, desc=""):
+    return FAILURE_REASONS.get(str(code), desc or "M-Pesa didn't complete the payment.")[:255]
 
 
 def _notify_failure(pay):
@@ -558,7 +579,7 @@ def simulate_demo_callback(pay, success=True):
     return process_stk_callback(payload, token_valid=True, kind="demo")
 
 
-def check_pending_now(pay, *, min_age=25, every=20):
+def check_pending_now(pay, *, min_age=10, every=10):
     """Ask Safaricom about a payment the customer is waiting on, without waiting for the 2-minute job.
 
     Called while the customer's payment screen is open, so a lost or slow confirmation from Safaricom doesn't leave
@@ -613,12 +634,13 @@ def verify_pending(pay, early=False):
             _notify_failure(pay)
         return pay.status
     elif code:
-        if early and code not in ("1032", "1037", "2001", "1"):
+        if early and code not in FINAL_FAILURE_CODES:
             # Safaricom's sandbox sometimes reports "failed" for prompts that were paid: while the customer is still
             # within the payment window, only a clear answer (cancelled, no response, wrong PIN, no funds) ends it.
             return pay.status
         pay.status = {"1032": "cancelled", "1037": "timeout", "2001": "failed"}.get(code, "failed")
-        pay.result_description = str(q.get("ResultDesc", ""))[:255]
+        pay.result_code = code
+        pay.result_description = failure_reason(code, str(q.get("ResultDesc", "")))
         pay.save()
         _notify_failure(pay)
     return pay.status

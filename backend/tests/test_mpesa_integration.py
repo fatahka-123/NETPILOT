@@ -608,3 +608,40 @@ def test_still_processing_answer_never_fails_a_payment_early(daraja):
     _age(pay, 31 * 60)
     pay.refresh_from_db()
     assert verify_pending(pay) == "timeout"
+
+
+@pytest.mark.parametrize("code,status,words", [(2001, "failed", "Wrong M-Pesa PIN"), (1, "failed", "Not enough money"),
+                                               (1032, "cancelled", "cancelled")])
+def test_wrong_pin_or_no_balance_is_reported_at_once_in_plain_words(daraja, code, status, words):
+    r = renew()
+    pay = Payment.objects.get(pk=r.json()["id"])
+    client = APIClient()
+    client.force_authenticate(pay.customer.user)
+    assert callback(daraja, pay, code=code).status_code == 200
+    s = client.get(f"/api/v1/payments/payments/{pay.pk}/status/").json()
+    assert s["status"] == status and words in s["result"]
+
+
+def test_wrong_pin_is_found_within_seconds_even_without_safaricoms_message(daraja):
+    r = renew()
+    pay = Payment.objects.get(pk=r.json()["id"])
+    _age(pay, 12)
+    daraja.query[pay.checkout_request_id] = "2001"
+    client = APIClient()
+    client.force_authenticate(pay.customer.user)
+    s = client.get(f"/api/v1/payments/payments/{pay.pk}/status/").json()
+    assert s["status"] == "failed" and "Wrong M-Pesa PIN" in s["result"]
+
+
+def test_wifi_guest_sees_the_reason_straight_away(daraja):
+    from apps.hotspot.models import HotspotLocation
+
+    loc = HotspotLocation.objects.get(slug="kitengela-mall")
+    pkg = loc.packages.order_by("price").first()
+    c = APIClient()
+    r = c.post("/api/v1/hotspot/portal/purchase/", {"location": loc.slug, "package": pkg.id, "phone": "0711222666",
+                                                    "guest_token": guest_token("0711222666")}, format="json")
+    pay = Payment.objects.get(pk=r.json()["payment_id"])
+    callback(daraja, pay, code=1)
+    s = c.get(f"/api/v1/hotspot/portal/purchase/{r.json()['purchase_id']}/?token={r.json()['token']}").json()
+    assert s["payment_status"] == "failed" and "Not enough money" in s["reason"]

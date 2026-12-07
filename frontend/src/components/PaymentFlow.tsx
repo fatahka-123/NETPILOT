@@ -105,7 +105,7 @@ export default function PaymentFlow({ amount, start, onDone, label = "Pay with M
           <Field label="M-Pesa phone number"><Input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="0712 345 678" autoComplete="tel" /></Field>
           <Button type="submit" loading={busy} className="w-full"><Smartphone className="h-4 w-4" />{label}</Button>
           {pay && ["failed", "cancelled", "timeout"].includes(pay.status) && <p className="flex items-center gap-1 text-sm text-red-600"><XCircle className="h-4 w-4" />{
-            pay.status === "cancelled" ? "You cancelled the M-Pesa prompt." : pay.status === "timeout" ? "The M-Pesa prompt timed out before a PIN was entered." : `Payment failed${pay.result ? `: ${pay.result}` : ""}.`} No money was taken. You can try again.</p>}
+            pay.result || (pay.status === "cancelled" ? "You cancelled the M-Pesa prompt." : pay.status === "timeout" ? "The M-Pesa prompt timed out before a PIN was entered." : "Payment failed.")} No money was taken. You can try again.</p>}
         </form>
       ) : (
         <div className="rounded-2xl border border-electric-200 bg-electric-50 p-5 text-center dark:border-electric-500/30 dark:bg-electric-500/10">

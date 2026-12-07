@@ -293,6 +293,8 @@ class PortalPurchaseStatusView(views.APIView):
                 p.refresh_from_db()
             pay.refresh_from_db()
         data = {"status": p.status, "payment_status": pay.status if pay else None, "demo": bool(pay and pay.is_demo)}
+        if pay and pay.status in ("failed", "cancelled", "timeout"):
+            data["reason"] = pay.result_description  # e.g. "Wrong M-Pesa PIN entered." — shown to the guest at once
         if p.status == "paid" and p.voucher:
             data["voucher"] = {"code": p.voucher.code, "password": p.voucher.password}
         return response.Response(data)
