@@ -6,6 +6,7 @@ import { Alert, Badge, Button, Card, DemoBadge, Field, Loading, PageHeader, Sele
 import { api, post } from "@/lib/api";
 import { dt } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
+import OoklaSpeedtest from "@/components/OoklaSpeedtest";
 
 async function measure(onProgress: (s: string) => void) {
   const base = "/api/v1/quality/speedtest";
@@ -70,7 +71,7 @@ export default function InternetPage() {
             </>
           )}
         </Card>
-        <Card title="Speed test" className="lg:col-span-2" subtitle="Measures your device → NetPilot path, including your Wi-Fi.">
+        <Card title="Quick speed test" className="lg:col-span-2" subtitle="A quick check of your device → NetPilot path, including your Wi-Fi. For the full test, use Speedtest by Ookla below.">
           <div className="flex flex-wrap items-end gap-3">
             <Field label="How are you connected?"><Select value={conn} onChange={(e) => setConn(e.target.value)} options={[{ value: "wifi", label: "Wi-Fi" }, { value: "ethernet", label: "Ethernet cable" }, { value: "unknown", label: "Not sure" }]} /></Field>
             <Button onClick={run} loading={!!progress}><Play className="h-4 w-4" />{progress || "Start test"}</Button>
@@ -88,6 +89,8 @@ export default function InternetPage() {
           {(health.data?.recommendations ?? []).length > 0 && <div className="mt-4 space-y-2">{health.data.recommendations.map((r: any) => <Alert key={r.type} tone="info">{r.message}</Alert>)}</div>}
         </Card>
       </div>
+
+      <div className="mt-6" id="ookla"><OoklaSpeedtest mode="customer" onSaved={() => { health.reload(); history.reload(); }} /></div>
 
       <Card className="mt-6" title={<span className="flex items-center gap-2"><Activity className="h-5 w-5 text-electric-500" />Automatic troubleshooting</span>}
         action={sub && <Button loading={diagBusy} onClick={async () => { setDiagBusy(true); try { setDiag(await post(`/subscriptions/subscriptions/${sub.id}/diagnose/`)); } catch (e: any) { toast(e.message, "error"); } setDiagBusy(false); }}>Run diagnostics</Button>}>

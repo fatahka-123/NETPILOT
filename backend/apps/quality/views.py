@@ -1,6 +1,7 @@
 import os
 
 from django.http import HttpResponse, StreamingHttpResponse
+from rest_framework.exceptions import ValidationError
 from rest_framework import decorators, permissions, response, views, throttling
 
 from apps.core.api import NetPilotViewSet
@@ -40,11 +41,22 @@ class SpeedTestViewSet(NetPilotViewSet):
     owner_create = True
     owner_actions = {"list", "retrieve", "create", "report"}
     http_method_names = ["get", "post"]
-    filterset_fields = ["subscription", "connection_type"]
+    filterset_fields = ["subscription", "connection_type", "source"]
+
+    def get_queryset(self):
+        return super().get_queryset().select_related("subscription__customer__user", "user")
 
     def perform_create(self, serializer):
         user = self.request.user
         customer = getattr(user, "customer", None)
+        acct = str(self.request.data.get("account_number") or "").strip()
+        if acct and (user.has_code("fieldops.view") or user.has_code("quality.view")):
+            # A technician or support agent testing at a customer's home: file it under that customer's plan.
+            from apps.customers.models import Customer
+
+            customer = Customer.objects.filter(account_number__iexact=acct).first()
+            if customer is None:
+                raise ValidationError({"account_number": "No customer with this account number."})
         sub = customer.subscriptions.filter(status__in=["active", "grace"]).select_related("package__internet").first() if customer else None
         pkg = getattr(sub.package, "internet", None) if sub else None
         t = serializer.save(user=user, subscription=sub, client_ip=client_ip(self.request),
@@ -157,3 +169,22 @@ class PingView(views.APIView):
         r = HttpResponse(b"pong", content_type="text/plain")
         r["Cache-Control"] = "no-store"
         return r
+
+
+def ookla_url():
+    """The ISP's own Speedtest by Ookla page (Speedtest Custom), set in Admin → Settings. Only https addresses."""
+    from apps.core.models import SystemSetting
+
+    s = SystemSetting.objects.filter(key="speedtest.ookla_url").first()
+    url = str(s.value).strip() if s and isinstance(s.value, str) else ""
+    return url if url.startswith("https://") and " " not in url and len(url) < 300 else ""
+
+
+class SpeedTestConfigView(views.APIView):
+    """Public: where the Speedtest by Ookla page is, so every portal (and the Wi-Fi page) can show it."""
+
+    permission_classes = [permissions.AllowAny]
+    authentication_classes = []
+
+    def get(self, request):
+        return response.Response({"ookla_url": ookla_url(), "fallback_url": "https://www.speedtest.net/"})

@@ -10,6 +10,7 @@ router.register("diagnostics", views.DiagnosticReportViewSet)
 urlpatterns = [
     path("health-score/", views.HealthScoreView.as_view()),
     path("history/", views.PerformanceHistoryView.as_view()),
+    path("speedtest/config/", views.SpeedTestConfigView.as_view()),
     path("speedtest/download/", views.SpeedTestDownloadView.as_view()),
     path("speedtest/upload/", views.SpeedTestUploadView.as_view()),
     path("speedtest/ping/", views.PingView.as_view()),

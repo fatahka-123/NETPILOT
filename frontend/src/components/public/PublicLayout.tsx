@@ -53,7 +53,7 @@ export default function PublicLayout({ children }: { children: React.ReactNode }
             <p className="mt-3 max-w-sm text-sm text-navy-200">Intelligent Connectivity. Smarter Living. Starlink-powered internet with M-Pesa payments, smart home, security, cloud and learning.</p>
           </div>
           {[
-            ["Internet", [["Home internet", "/residential"], ["Business internet", "/business-internet"], ["Packages", "/packages"], ["Coverage", "/coverage"], ["Public Wi-Fi", "/coverage#hotspots"]]],
+            ["Internet", [["Home internet", "/residential"], ["Business internet", "/business-internet"], ["Packages", "/packages"], ["Coverage", "/coverage"], ["Public Wi-Fi", "/coverage#hotspots"], ["Speed test", "/speedtest"]]],
             ["Ecosystem", [["Smart home & security", "/smart-home"], ["Academy", "/learn"], ["Marketplace", "/market"], ["Community", "/community"], ["Careers", "/careers"], ["Entertainment", "/play"]]],
             ["Company", [["About", "/about"], ["Partners & resellers", "/partners"], ["Help centre", "/help"], ["Network status", "/status"], ["Blog & announcements", "/blog"], ["Contact", "/contact"], ["FAQ", "/faq"], ["Privacy", "/privacy"]]],
           ].map(([h, links]: any) => (

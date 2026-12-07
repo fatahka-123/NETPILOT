@@ -10,6 +10,28 @@ HealthScoreSnapshotSerializer = model_serializer(HealthScoreSnapshot)
 
 
 class SpeedTestSerializer(serializers.ModelSerializer):
+    customer_name = serializers.SerializerMethodField()
+    account_number = serializers.SerializerMethodField()
+    percent_of_plan = serializers.SerializerMethodField()
+    tested_by = serializers.SerializerMethodField()
+
+    def _customer(self, obj):
+        return obj.subscription.customer if obj.subscription_id else getattr(obj.user, "customer", None)
+
+    def get_customer_name(self, obj):
+        c = self._customer(obj)
+        return c.display_name if c else None
+
+    def get_account_number(self, obj):
+        c = self._customer(obj)
+        return c.account_number if c else None
+
+    def get_percent_of_plan(self, obj):
+        return round(obj.download_mbps / obj.package_download_mbps * 100) if obj.package_download_mbps else None
+
+    def get_tested_by(self, obj):
+        return (obj.user.get_full_name() or obj.user.email) if obj.user_id else None
+
     class Meta:
         model = SpeedTest
         fields = "__all__"

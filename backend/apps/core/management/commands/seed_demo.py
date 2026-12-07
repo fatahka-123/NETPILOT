@@ -58,6 +58,8 @@ class Command(BaseCommand):
             ("subscriptions.reminder_hours", "subscriptions", [72, 24, 2], "Renewal reminder schedule (hours before expiry)"),
             ("subscriptions.outage_credit", "subscriptions", {"min_hours": 4, "credit_ratio": 1.0}, "Service protection policy"),
             ("network.upstream_capacity_mbps", "network", 350, "Total upstream capacity for capacity planning"),
+            ("speedtest.ookla_url", "network", "", "Your Speedtest by Ookla page (Speedtest Custom), e.g. https://netpilot.speedtestcustom.com — "
+             "shown inside the portals. Blank = a button that opens speedtest.net"),
             ("security.session_timeout_minutes", "security", 30, "Idle session timeout for staff portals"),
             ("backup.schedule", "backup", {"database": "daily 02:00", "media": "daily 03:00", "retention_days": 30}, "Backup policy"),
         ]:
