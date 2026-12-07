@@ -593,7 +593,7 @@ def check_pending_now(pay, *, min_age=10, every=10):
         return pay.status
     # Stay under Safaricom's limit on status checks (the sandbox allows very few): share a small budget per minute
     # across all waiting payments; Safaricom's own message still reports the result the moment it arrives.
-    budget = 12 if pay.environment == "sandbox" else 120
+    budget = 6 if pay.environment == "sandbox" else 120
     key = f"mpesa-query-budget:{timezone.now():%Y%m%d%H%M}"
     cache.add(key, 0, 70)
     try:

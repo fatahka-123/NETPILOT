@@ -46,6 +46,7 @@ if [ -z "$REDIS_URL" ]; then
 fi
 uvicorn config.asgi:application --host 127.0.0.1 --port 8000 --workers 1 --proxy-headers --forwarded-allow-ips '*' &
 (cd "$APP/web" && PORT=3000 HOSTNAME=127.0.0.1 node server.js) &
-# Sandbox: once the site is up, check that Safaricom's payment confirmations actually reach it (logged + alert).
-(sleep 90 && python manage.py mpesa_selftest) &
+# Optional (MPESA_SELFTEST=1): once the site is up, check that Safaricom's confirmations reach it. Off by default so
+# frequent restarts don't use up Safaricom's sandbox request limit.
+if [ "$MPESA_SELFTEST" = "1" ]; then (sleep 90 && python manage.py mpesa_selftest) & fi
 wait "$CADDY_PID"
