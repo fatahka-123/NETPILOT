@@ -54,6 +54,13 @@ def _set_enabled_sql(username, enabled):
         conn.commit()
 
 
+def logins():
+    """Every login in the RADIUS database → whether it's allowed in (no Reject). Used to spot logins added by hand."""
+    with _connect() as conn, conn.cursor() as cur:
+        cur.execute("SELECT username, bool_or(attribute='Auth-Type' AND value='Reject') FROM radcheck GROUP BY username")
+        return {name: not rejected for name, rejected in cur.fetchall()}
+
+
 def _delete_sql(username):
     with _connect() as conn, conn.cursor() as cur:
         for table in ("radcheck", "radreply", "radusergroup"):

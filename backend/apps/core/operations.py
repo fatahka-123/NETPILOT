@@ -99,6 +99,86 @@ def audit_router_sessions():
     return {"kicked": kicked, "unknown": unknown, "at": now.isoformat()}
 
 
+# ------------------------------------------------------------------------------------------------ paid-access guard
+PAID_EVENTS = ("activated", "extended")
+FREE_BUT_ALLOWED = ("auto_renewed_from_credit", "outage_credit")
+
+
+def _paid_for(sub):
+    """Is there a record of how this running plan was paid for (or who authorised it)?"""
+    from apps.subscriptions.models import SubscriptionEvent
+
+    events = SubscriptionEvent.objects.filter(subscription=sub)
+    if events.filter(event__in=FREE_BUT_ALLOWED).exists():
+        return True
+    for e in events.filter(event__in=PAID_EVENTS).only("detail", "actor_id"):
+        if e.actor_id or (e.detail or {}).get("payment"):
+            return True
+    return sub.payments.filter(status="completed").exists()
+
+
+def audit_paid_access():
+    """No internet without payment, checked from NetPilot's own records and from the RADIUS database:
+
+    1. A running home plan with no payment, credit or authorised staff activation behind it is stopped and flagged.
+    2. RADIUS logins NetPilot never created (typed in by hand) are blocked and flagged.
+    3. RADIUS logins NetPilot has switched off, but which were switched back on outside NetPilot, are blocked again.
+    4. Wi-Fi codes that are used up, expired or revoked but still allowed in RADIUS are blocked."""
+    from django.conf import settings
+
+    from apps.hotspot.models import Voucher
+    from apps.network import radius
+    from apps.network.models import PPPoEAccount
+    from apps.subscriptions.models import Subscription
+    from apps.subscriptions.services import suspend_subscription
+
+    out = {"unpaid_stopped": 0, "unknown_blocked": 0, "reenabled_blocked": 0, "dead_codes_blocked": 0}
+    for sub in (Subscription.objects.filter(status__in=("active", "grace"), is_demo=False, package__category="internet")
+                .exclude(customer__user__is_demo=True).select_related("customer", "package")[:2000]):
+        if _paid_for(sub):
+            continue
+        suspend_subscription(sub, reason="No payment found for this plan (stopped automatically)")
+        audit("subscription.unpaid_access_stopped", category="payment", target=sub)
+        _alert(f"money.unpaid_access.{sub.pk}", "critical", "Internet running without payment was stopped",
+               f"{sub.customer} had a running {sub.package.name} plan with no payment, credit or authorised staff "
+               "activation behind it. It was suspended. If it should run, renew it with a payment or use "
+               "'Activate without payment' (needs a reason, and is recorded).", target=sub)
+        out["unpaid_stopped"] += 1
+
+    from .integrations import integration_mode
+
+    if not settings.RADIUS.get("DATABASE_URL") or integration_mode("freeradius") not in ("live", "sandbox"):
+        return out
+    try:
+        allowed = radius.logins()
+    except Exception as exc:  # noqa: BLE001 — RADIUS down is reported by watch(); try again next run
+        logger.info("paid-access RADIUS check skipped: %s", exc)
+        return out
+    names = list(allowed)
+    accts = {a.username: a for a in PPPoEAccount.objects.filter(username__in=names).select_related("subscription")}
+    codes = {v.code: v for v in Voucher.objects.filter(code__in=names).only("code", "status")}
+    for name, on in allowed.items():
+        if not on:
+            continue
+        acct, code = accts.get(name), codes.get(name)
+        if acct is None and code is None:
+            radius.set_enabled(name, False)
+            out["unknown_blocked"] += 1
+            _alert("ops.unknown_radius_login", "critical", "Unknown login found in RADIUS",
+                   f"Login '{name}' was in the RADIUS database but NetPilot never created it. It was blocked. "
+                   "If it's legitimate, create the customer in NetPilot instead.", target=name)
+        elif acct is not None and acct.subscription.status not in ("active", "grace"):
+            radius.set_enabled(name, False)
+            out["reenabled_blocked"] += 1
+            _alert("ops.radius_reenabled", "critical", "A blocked login was switched back on outside NetPilot",
+                   f"{acct.subscription.customer}'s login '{name}' was allowed in RADIUS although the plan is "
+                   f"{acct.subscription.status}. It was blocked again.", target=acct.subscription)
+        elif code is not None and code.status in ("expired", "revoked"):
+            radius.set_enabled(name, False)
+            out["dead_codes_blocked"] += 1
+    return out
+
+
 # ------------------------------------------------------------------------------------------------ watch
 def watch():
     """Raise alerts for anything stuck. Each problem is one grouped alert, not a flood."""
