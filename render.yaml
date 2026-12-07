@@ -1,6 +1,6 @@
 # Render Blueprint: Dashboard → New → Blueprint → pick this repository.
-# Free plan: the service sleeps after ~15 min idle (first request then takes ~1 min). Background schedules
-# (Celery beat) and Redis are not included on this plan — see docs/DEPLOYMENT.md.
+# Starter plan ($7/month): the service stays on (no idle sleep). Background schedules
+# (Celery beat) and Redis are not included in this blueprint — see docs/DEPLOYMENT.md.
 #
 # DATABASE: this demo uses SQLite inside the container because Render allows only one free PostgreSQL per workspace.
 # Data RESETS on every restart/redeploy/sleep (demo accounts are re-created automatically). For persistent data, add a
@@ -10,7 +10,7 @@ services:
   - type: web
     name: netpilot
     runtime: docker
-    plan: free
+    plan: starter
     dockerfilePath: ./deploy/render/Dockerfile
     dockerContext: .
     healthCheckPath: /
