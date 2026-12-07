@@ -130,6 +130,12 @@ class DarajaClient:
                 data = resp.json()
             except ValueError:
                 data = {"raw": resp.text[:500]}
+            if not isinstance(data, dict) or "raw" in data:
+                # A web page instead of an answer: Safaricom's gateway is blocking, busy or under maintenance.
+                # Nothing was accepted, so the customer can safely try again.
+                rec["response"] = {"status": resp.status_code, "non_json": True}
+                raise IntegrationError("M-Pesa is not responding properly right now (Safaricom returned a web page "
+                                       "instead of an answer). Please try again in a minute.", kind="mpesa")
             rec["response"] = {k: data.get(k) for k in ("ResponseCode", "ResponseDescription", "errorCode", "errorMessage",
                                                         "ResultCode", "ResultDesc") if k in data}
             if resp.status_code >= 400 or data.get("errorCode"):

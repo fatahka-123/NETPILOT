@@ -645,3 +645,26 @@ def test_wifi_guest_sees_the_reason_straight_away(daraja):
     callback(daraja, pay, code=1)
     s = c.get(f"/api/v1/hotspot/portal/purchase/{r.json()['purchase_id']}/?token={r.json()['token']}").json()
     assert s["payment_status"] == "failed" and "Not enough money" in s["reason"]
+
+
+def test_safaricom_web_page_instead_of_answer_fails_cleanly(daraja, monkeypatch):
+    """Safaricom's gateway sometimes answers with an HTML page (blocked or maintenance): say so in plain words."""
+    class _Html:
+        status_code, text = 200, "<!DOCTYPE html><html><body>Request unsuccessful. Incapsula incident</body></html>"
+
+        def json(self):
+            raise ValueError("not json")
+
+    real_post = daraja.post
+
+    def post(url, json=None, **kw):
+        if url.endswith("/processrequest"):
+            return _Html()
+        return real_post(url, json=json, **kw)
+
+    monkeypatch.setattr(requests, "post", post)
+    r = renew()
+    body = r.json()
+    pay = Payment.objects.filter(customer__user__email="john@demo.netpilot.co.ke").latest("created_at")
+    assert pay.status == "failed" and "web page" in pay.result_description and "<" not in pay.result_description
+    assert "DOCTYPE" not in str(body)

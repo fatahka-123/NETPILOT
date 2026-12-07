@@ -14,7 +14,7 @@ export class ApiError extends Error {
   }
   static message(data: any): string {
     if (!data) return "";
-    if (typeof data === "string") return data.slice(0, 200);
+    if (typeof data === "string") return /^\s*</.test(data) ? SERVER_BUSY : data.slice(0, 200);
     if (data.detail) return String(data.detail);
     const first = Object.entries(data)[0];
     if (first) {
@@ -137,7 +137,7 @@ export async function api<T = any>(path: string, opts: RequestInit & { json?: an
   let body = opts.body;
   if (opts.json !== undefined) { headers["Content-Type"] = "application/json"; body = JSON.stringify(opts.json); }
   const url = path.startsWith("http") ? path : `${API_BASE}${path.startsWith("/api") ? path : `/api/v1${path}`}`;
-  const res = await fetch(url, { ...opts, headers, body });
+  const res = await fetchWithRetry(url, { ...opts, headers, body });
   if (res.status === 401 && retry && t?.refresh) {
     if (await refresh()) return api<T>(path, opts, false);
   }
@@ -149,9 +149,40 @@ export async function api<T = any>(path: string, opts: RequestInit & { json?: an
     return res as any;
   }
   const text = await res.text();
+  if (looksLikePage(res, text)) throw new ApiError(res.status || 503, SERVER_BUSY);
   const data = text ? (() => { try { return JSON.parse(text); } catch { return text; } })() : null;
-  if (!res.ok) throw new ApiError(res.status, data);
+  if (!res.ok) throw new ApiError(res.status, res.status >= 500 && typeof data === "string" ? SERVER_BUSY : data);
   return data as T;
+}
+
+const SERVER_BUSY = "NetPilot's server is starting up or busy. Please wait a few seconds and try again.";
+
+/** An HTML page where data was expected: the server (or the hosting proxy) answered instead of NetPilot. */
+function looksLikePage(res: Response, text: string) {
+  return /text\/html/.test(res.headers.get("content-type") || "") || /^\s*<(!doctype|html)/i.test(text);
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** While the server restarts or wakes up, the proxy answers 502/503/504 with an HTML page (or the connection
+ * drops). Reading data is retried quietly for up to ~30 s. Changes (POST etc.) are retried only when the request
+ * certainly never reached NetPilot (no connection, or 502/503 from the proxy), so nothing is ever done twice. */
+async function fetchWithRetry(url: string, init: RequestInit): Promise<Response> {
+  const safe = !init.method || ["GET", "HEAD"].includes(init.method.toUpperCase());
+  const waits = [1000, 2000, 4000, 8000, 15000];
+  for (let i = 0; ; i++) {
+    let res: Response | null = null;
+    try {
+      res = await fetch(url, init);
+    } catch (e) {
+      if (i >= waits.length) throw new ApiError(0, "Can't reach NetPilot right now. Check your connection and try again.");
+      await sleep(waits[i]);
+      continue;
+    }
+    const retryable = safe ? [502, 503, 504].includes(res.status) : [502, 503].includes(res.status);
+    if (!retryable || i >= waits.length) return res;
+    await sleep(waits[i]);
+  }
 }
 
 export const get = <T = any>(p: string) => api<T>(p);
