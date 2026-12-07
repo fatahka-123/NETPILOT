@@ -594,3 +594,17 @@ def test_direct_checks_back_off_when_safaricom_rate_limits(daraja, monkeypatch):
     cache.delete(f"pay-check:{pay.pk}")
     assert services.check_pending_now(pay) == "processing"
     assert len(calls) == 1  # paused after Safaricom's "too many requests"
+
+
+def test_still_processing_answer_never_fails_a_payment_early(daraja):
+    from apps.payments.services import verify_pending
+
+    r = renew()
+    pay = Payment.objects.get(pk=r.json()["id"])
+    daraja.query[pay.checkout_request_id] = "4999"
+    _age(pay, 300)
+    pay.refresh_from_db()
+    assert verify_pending(pay) == "processing"  # the background check after the timeout doesn't fail it either
+    _age(pay, 31 * 60)
+    pay.refresh_from_db()
+    assert verify_pending(pay) == "timeout"

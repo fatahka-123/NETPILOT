@@ -604,6 +604,14 @@ def verify_pending(pay, early=False):
                       metadata={"method": locked.verification_method})
                 transaction.on_commit(lambda: fulfil_payment(locked.pk))
             pay.refresh_from_db()
+    elif code == "4999":
+        # "The transaction is still under processing": not an answer yet. Keep waiting (the confirmation or a later
+        # check settles it); after 30 minutes with no final answer the prompt can no longer be paid.
+        if timezone.now() - pay.created_at > timedelta(minutes=30):
+            pay.status, pay.result_description = "timeout", "No final answer from M-Pesa after 30 minutes"
+            pay.save()
+            _notify_failure(pay)
+        return pay.status
     elif code:
         if early and code not in ("1032", "1037", "2001", "1"):
             # Safaricom's sandbox sometimes reports "failed" for prompts that were paid: while the customer is still
