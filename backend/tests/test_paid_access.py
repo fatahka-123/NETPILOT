@@ -97,3 +97,57 @@ def test_logins_added_by_hand_or_switched_back_on_outside_netpilot_are_blocked(s
     assert state["freeloader"] is False and state[acct.username] is False and state[v.code] is False
     assert state[good.username] is True
     assert SecurityAlert.objects.filter(code="ops.unknown_radius_login").exists()
+
+
+# ---- Test money (demo / Safaricom sandbox) can never switch real internet on ------------------------------------
+
+def _paid_hotspot_purchase(environment):
+    from decimal import Decimal
+
+    from apps.hotspot.models import HotspotLocation, HotspotPurchase
+    from apps.payments.models import Payment
+
+    loc = HotspotLocation.objects.filter(packages__isnull=False).first()
+    product = loc.packages.first()
+    purchase = HotspotPurchase.objects.create(location=loc, product=product, phone="254712345678", amount=product.price,
+                                              access_token="t" * 32)
+    pay = Payment.objects.create(purpose="hotspot", amount=Decimal(product.price), method="mpesa_stk", status="completed",
+                                 environment=environment, is_demo=environment == "demo", phone="254712345678",
+                                 hotspot_purchase=purchase, mpesa_receipt=f"TEST{environment.upper()}1")
+    return purchase, pay
+
+
+@pytest.mark.parametrize("environment", ["sandbox", "demo"])
+def test_test_money_gives_no_internet_once_real_routers_are_connected(seeded, monkeypatch, environment):
+    from apps.payments.services import fulfil_payment
+
+    monkeypatch.setattr("apps.core.live.real_network", lambda: True)  # routers/RADIUS connected, "Go live" not yet on
+    purchase, pay = _paid_hotspot_purchase(environment)
+    fulfil_payment(pay.pk)
+    pay.refresh_from_db()
+    purchase.refresh_from_db()
+    assert pay.status == "review" and not pay.fulfilled_at
+    assert purchase.voucher_id is None  # no Wi-Fi code was issued
+
+
+def test_test_money_still_works_in_a_pure_demo_setup(seeded, monkeypatch):
+    from apps.payments.services import fulfil_payment
+
+    monkeypatch.setattr("apps.core.live.real_network", lambda: False)
+    purchase, pay = _paid_hotspot_purchase("sandbox")
+    fulfil_payment(pay.pk)
+    purchase.refresh_from_db()
+    assert purchase.voucher_id is not None
+
+
+def test_payments_cannot_be_simulated_while_real_routers_are_connected(seeded, monkeypatch):
+    from rest_framework.exceptions import PermissionDenied
+
+    from apps.payments.services import simulate_demo_callback
+
+    monkeypatch.setattr("apps.core.live.real_network", lambda: True)
+    _, pay = _paid_hotspot_purchase("demo")
+    pay.status = "processing"
+    pay.save()
+    with pytest.raises(PermissionDenied):
+        simulate_demo_callback(pay)

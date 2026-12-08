@@ -4,6 +4,7 @@ from datetime import timedelta
 
 from django.shortcuts import get_object_or_404
 from django.db.models import Q
+from django.db import transaction
 from django.utils import timezone
 from rest_framework import decorators, permissions, response, throttling, views
 from rest_framework.exceptions import PermissionDenied, ValidationError
@@ -334,9 +335,14 @@ class PortalFreeAccessView(views.APIView):
     throttle_classes = [PortalThrottle]
 
     def post(self, request):
+        with transaction.atomic():
+            return self._grant(request)
+
+    def _grant(self, request):
         loc = get_object_or_404(HotspotLocation, slug=request.data.get("location"))
-        guest = HotspotGuest.objects.filter(token=str(request.data.get("guest_token") or "") or None,
-                                            verified_at__gte=timezone.now() - timedelta(hours=24)).first()
+        # Locked: two taps (or two scripted requests) at the same moment can't both get the day's free time.
+        guest = HotspotGuest.objects.select_for_update().filter(token=str(request.data.get("guest_token") or "") or None,
+                                                                verified_at__gte=timezone.now() - timedelta(hours=24)).first()
         if not loc.free_minutes:
             raise ValidationError("Free access is not offered here.")
         if not guest:

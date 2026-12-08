@@ -59,9 +59,9 @@ def initiate_payment(*, customer=None, purpose, amount=None, product=None, subsc
     except DjangoValidationError:
         raise ValidationError({"phone": "Enter a valid Safaricom number, e.g. 0712345678."})
     phone = normalize_ke_phone(phone)
-    from apps.core.live import live_mode
+    from apps.core.live import real_money_required
 
-    if live_mode():
+    if real_money_required():
         from .mpesa_config import active_environment
 
         env = active_environment()
@@ -260,6 +260,15 @@ def process_stk_callback(payload, *, source_ip=None, token_valid=False, ip_allow
             return True, pay.status
         items = _items(body.get("CallbackMetadata"))
         receipt = str(items.get("MpesaReceiptNumber", ""))
+        if receipt and Payment.objects.filter(mpesa_receipt=receipt).exclude(pk=pay.pk).exists():
+            # One M-Pesa receipt can only ever pay for one thing. A confirmation reusing a receipt already recorded on
+            # another payment is a replay or a forgery: nothing is activated, and staff are told.
+            cb.is_duplicate, cb.processed = True, True
+            cb.processing_error = f"M-Pesa receipt {receipt} is already recorded on another payment"
+            cb.save()
+            _alert_review(pay, f"a confirmation reused M-Pesa receipt {receipt}, already recorded on another payment")
+            audit("payment.receipt_reused", category="payment", target=pay, metadata={"receipt": receipt})
+            return True, "duplicate_receipt"
         paid_amount = Decimal(str(items.get("Amount", "0")))
         pay.payer_phone = str(items.get("PhoneNumber", ""))[:15]
         pay.paid_at = _mpesa_time(items.get("TransactionDate"))
@@ -406,9 +415,9 @@ def fulfil_payment(payment_id):
     pay = Payment.objects.select_for_update(of=("self",)).select_related("customer__user", "subscription", "product").get(pk=payment_id)
     if pay.status != "completed" or pay.fulfilled_at:
         return pay
-    from apps.core.live import live_mode
+    from apps.core.live import real_money_required
 
-    if live_mode() and (pay.is_demo or pay.environment in ("demo", "sandbox")) and pay.method == "mpesa_stk":
+    if real_money_required() and (pay.is_demo or pay.environment in ("demo", "sandbox")) and pay.method in ("mpesa_stk", "mpesa_c2b"):
         # Not real money: hold it for a person to check instead of giving service.
         pay.status = "review"
         pay.result_description = "Held: not a live M-Pesa payment."
@@ -567,6 +576,12 @@ def process_c2b(payload, *, source_ip=None, token_valid=False, ip_allowed=True, 
                           reference=new_reference("CB"), phone=normalize_ke_phone(str(payload.get("MSISDN", ""))[:15]),
                           subscription=home_subscription(customer) if customer else None)
         pay.mpesa_receipt = receipt
+        if not pay.environment:
+            # Record which M-Pesa (demo / sandbox / live) the money came through, so test money can never give
+            # real internet (fulfil_payment refuses demo/sandbox money while real routers are connected).
+            from .mpesa_config import active_environment
+
+            pay.environment = active_environment() if active_environment() in ("demo", "sandbox", "live") else ""
         pay.payer_name = " ".join(filter(None, [payload.get("FirstName"), payload.get("LastName")]))[:120]
         pay.status = "completed" if pay.customer else "unmatched"
         pay.verified_at = timezone.now()
@@ -583,11 +598,11 @@ def process_c2b(payload, *, source_ip=None, token_valid=False, ip_allowed=True, 
 
 def simulate_demo_callback(pay, success=True):
     """DEMO MODE ONLY — builds a Safaricom-shaped callback with a DEMO receipt and processes it."""
-    from apps.core.live import live_mode
+    from apps.core.live import real_money_required
 
-    if live_mode():
-        audit("payment.demo_blocked", category="payment", target=pay, metadata={"mode": "live system"})
-        raise PermissionDenied("This system is live: payments can't be simulated.")
+    if real_money_required():
+        audit("payment.demo_blocked", category="payment", target=pay, metadata={"mode": "live system or real routers"})
+        raise PermissionDenied("Real internet is connected: payments can't be simulated.")
     if not pay.is_demo:
         raise ValidationError("Simulation is only available for demo-mode payments.")
     from .mpesa_config import active_environment

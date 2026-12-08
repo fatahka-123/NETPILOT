@@ -151,3 +151,25 @@ def test_c2b_paybill_matches_account(seeded, settings):
     assert r.json()["ResultCode"] == "0"
     sub.refresh_from_db()
     assert sub.expires_at > before
+
+
+def test_confirmation_reusing_a_receipt_from_another_payment_is_refused_without_crashing(seeded):
+    """Found in an end-to-end fraud run: a confirmation carrying a receipt number already used on another payment
+    crashed (server error, Safaricom retries forever). It must be refused calmly and activate nothing."""
+    from decimal import Decimal
+
+    from apps.payments.models import Payment
+    from apps.payments.services import process_stk_callback
+
+    Payment.objects.create(purpose="topup", amount=Decimal(20), status="completed", mpesa_receipt="RCPT0001", phone="254700000001",
+                           reference="TESTREUSE1")
+    pay = Payment.objects.create(purpose="topup", amount=Decimal(20), status="processing", phone="254700000002",
+                                 checkout_request_id="ws_CO_reuse", merchant_request_id="m-reuse", is_demo=True,
+                                 reference="TESTREUSE2")
+    payload = {"Body": {"stkCallback": {"MerchantRequestID": "m-reuse", "CheckoutRequestID": "ws_CO_reuse", "ResultCode": 0,
+               "ResultDesc": "ok", "CallbackMetadata": {"Item": [{"Name": "Amount", "Value": 1.0},
+               {"Name": "MpesaReceiptNumber", "Value": "RCPT0001"}, {"Name": "PhoneNumber", "Value": 254700000002}]}}}}
+    ok, result = process_stk_callback(payload, token_valid=True)
+    pay.refresh_from_db()
+    assert ok and result == "duplicate_receipt"
+    assert pay.status == "processing" and not pay.fulfilled_at and pay.mpesa_receipt in (None, "")

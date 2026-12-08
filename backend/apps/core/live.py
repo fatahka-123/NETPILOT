@@ -22,6 +22,20 @@ def live_mode():
     return bool(SystemSetting.get("system.live_mode", False))
 
 
+def real_network():
+    """True when NetPilot can switch real internet on: routers (MikroTik) or the RADIUS server are connected for real."""
+    from .integrations import integration_mode
+
+    return integration_mode("mikrotik") == "live" or integration_mode("freeradius") in ("live", "sandbox")
+
+
+def real_money_required():
+    """Only real (live M-Pesa) money may give internet: when the system is live, AND whenever real routers or RADIUS
+    are connected — even before "Go live" is switched on — so a Safaricom sandbox or demo payment (no real money)
+    can never switch real internet on."""
+    return live_mode() or real_network()
+
+
 def scheduler_alive(beat=None, max_age_seconds=600):
     """True when the background scheduler reported in recently (it writes a heartbeat every minute)."""
     from datetime import datetime

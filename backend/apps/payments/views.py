@@ -574,10 +574,10 @@ class PaybillSimulateView(views.APIView):
     throttle_classes = [throttling.UserRateThrottle]
 
     def post(self, request):
-        from apps.core.live import live_mode
+        from apps.core.live import real_money_required
 
-        if live_mode():
-            raise PermissionDenied("This system is live: Paybill payments can't be simulated.")
+        if real_money_required():
+            raise PermissionDenied("Real internet is connected: Paybill payments can't be simulated.")
         from .mpesa_settings import business_number
 
         import secrets
