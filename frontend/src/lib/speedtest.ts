@@ -36,7 +36,7 @@ export function cloudflareTarget(): Target {
     ping: () => `${CLOUDFLARE}/__down?bytes=0&r=${rnd()}`,
     download: (bytes) => `${CLOUDFLARE}/__down?bytes=${bytes}&r=${rnd()}`,
     upload: () => `${CLOUDFLARE}/__up?r=${rnd()}`,
-    streamsDown: 4, streamsUp: 3,
+    streamsDown: 8, streamsUp: 4,
   };
 }
 
@@ -93,7 +93,13 @@ async function onePing(full: string, signal: AbortSignal): Promise<number> {
   await checkStatus(r);
   const entries = performance.getEntriesByName(new URL(full, location.href).href) as PerformanceResourceTiming[];
   const e = entries[entries.length - 1];
-  if (e && e.requestStart > 0 && e.responseStart > e.requestStart) return e.responseStart - e.requestStart;
+  if (e && e.requestStart > 0 && e.responseStart > e.requestStart) {
+    // Leave out the time the server spent preparing the reply (it says so in Server-Timing), as Cloudflare's own
+    // test does: only the time on the network counts as ping.
+    const server = (e.serverTiming ?? []).reduce((a, t) => a + (Number.isFinite(t.duration) ? t.duration : 0), 0);
+    const net = e.responseStart - e.requestStart - server;
+    return net > 0 ? net : e.responseStart - e.requestStart;
+  }
   return elapsed;
 }
 
@@ -118,14 +124,25 @@ class SpeedSampler {
     const dt = (last.t - first.t) / 1000;
     return dt > 0 ? ((last.b - first.b) * 8) / dt / 1e6 : 0;
   }
+  /**
+   * Final speed, the way Ookla's web test works it out: the speed of each moment (every ~0.2 s) after the warm-up,
+   * leaving out the slowest 30% (brief dips, e.g. Wi-Fi hiccups) and the fastest 10% (bursts), averaging the rest.
+   */
   final(): number {
     const s = this.samples;
     if (s.length < 2) return 0;
-    const last = s[s.length - 1];
-    // From the warm-up point (or the start, for very short runs) to the end.
-    const from = s.find((x) => x.t >= WARMUP_SECONDS * 1000 && x.t < last.t) ?? s[0];
-    const dt = (last.t - from.t) / 1000;
-    return dt > 0 ? ((last.b - from.b) * 8) / dt / 1e6 : 0;
+    const speeds: number[] = [];
+    for (let i = 1; i < s.length; i++) {
+      const dt = (s[i].t - s[i - 1].t) / 1000;
+      if (s[i - 1].t >= WARMUP_SECONDS * 1000 && dt > 0) speeds.push(((s[i].b - s[i - 1].b) * 8) / dt / 1e6);
+    }
+    if (speeds.length < 5) { // very short run: plain average from start to end
+      const dt = (s[s.length - 1].t - s[0].t) / 1000;
+      return dt > 0 ? ((s[s.length - 1].b - s[0].b) * 8) / dt / 1e6 : 0;
+    }
+    speeds.sort((a, b) => a - b);
+    const kept = speeds.slice(Math.floor(speeds.length * 0.3), Math.ceil(speeds.length * 0.9));
+    return kept.reduce((a, b) => a + b, 0) / kept.length;
   }
 }
 
@@ -231,7 +248,8 @@ export async function runSpeedTest(target: Target, onProgress: (p: Progress) => 
     emit("ping", 0, (i + 1) / PING_COUNT);
   }
   const sorted = [...pings].sort((a, b) => a - b);
-  partial.latency_ms = round(sorted[Math.floor(sorted.length / 2)], 0);
+  // Idle ping: the typical low value (25th percentile), so a few Wi-Fi hiccups don't inflate it.
+  partial.latency_ms = round(sorted[Math.floor(sorted.length / 4)], 0);
   partial.jitter_ms = round(pings.slice(1).reduce((a, p, i) => a + Math.abs(p - pings[i]), 0) / (pings.length - 1), 1);
   emit("ping", 0, 1);
 
