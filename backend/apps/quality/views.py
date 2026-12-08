@@ -175,8 +175,12 @@ def ookla_url():
     """The ISP's own Speedtest by Ookla page (Speedtest Custom), set in Admin → Settings. Only https addresses."""
     from apps.core.models import SystemSetting
 
+    import os
+
     s = SystemSetting.objects.filter(key="speedtest.ookla_url").first()
     url = str(s.value).strip() if s and isinstance(s.value, str) else ""
+    # Fallback that survives restarts on hosting without a permanent database: the SPEEDTEST_OOKLA_URL environment variable.
+    url = url or os.environ.get("SPEEDTEST_OOKLA_URL", "").strip()
     return url if url.startswith("https://") and " " not in url and len(url) < 300 else ""
 
 

@@ -20,6 +20,13 @@ def test_ookla_page_address_comes_from_settings_and_only_https(seeded):
     assert c.get("/api/v1/quality/speedtest/config/").json()["ookla_url"] == ""
 
 
+def test_ookla_page_address_can_come_from_the_environment(seeded, monkeypatch):
+    monkeypatch.setenv("SPEEDTEST_OOKLA_URL", "https://netpilot.speedtestcustom.com")
+    assert APIClient().get("/api/v1/quality/speedtest/config/").json()["ookla_url"] == "https://netpilot.speedtestcustom.com"
+    monkeypatch.setenv("SPEEDTEST_OOKLA_URL", "http://insecure.example.com")
+    assert APIClient().get("/api/v1/quality/speedtest/config/").json()["ookla_url"] == ""
+
+
 def test_customer_saves_ookla_result_and_sees_it_against_the_plan(seeded):
     c = login("customer@demo.netpilot.co.ke")
     r = c.post("/api/v1/quality/speed-tests/", {"download_mbps": 9.5, "upload_mbps": 3.1, "latency_ms": 38, "source": "ookla",
