@@ -1,0 +1,6 @@
+# Caddy gets and renews the HTTPS certificate automatically for your speed test address.
+{$SPEEDTEST_DOMAIN} {
+	reverse_proxy speedtest:8080 {
+		flush_interval -1
+	}
+}

@@ -7,28 +7,7 @@ import { api, post } from "@/lib/api";
 import { dt } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 import OoklaSpeedtest from "@/components/OoklaSpeedtest";
-
-async function measure(onProgress: (s: string) => void) {
-  const base = "/api/v1/quality/speedtest";
-  onProgress("Measuring latency…");
-  const pings: number[] = [];
-  for (let i = 0; i < 8; i++) { const t = performance.now(); await fetch(`${base}/ping/?t=${Math.random()}`, { cache: "no-store" }); pings.push(performance.now() - t); }
-  pings.sort((a, b) => a - b);
-  const latency = pings.slice(0, 6).reduce((a, b) => a + b, 0) / 6;
-  const jitter = pings.slice(1).reduce((a, p, i) => a + Math.abs(p - pings[i]), 0) / (pings.length - 1);
-  onProgress("Testing download…");
-  let t = performance.now();
-  const dl = await fetch(`${base}/download/?size=20&t=${Math.random()}`, { cache: "no-store" });
-  const bytes = (await dl.arrayBuffer()).byteLength;
-  const down = (bytes * 8) / ((performance.now() - t) / 1000) / 1e6;
-  onProgress("Testing upload…");
-  const payload = new Uint8Array(8 * 1024 * 1024);
-  crypto.getRandomValues(payload.subarray(0, 65536));
-  t = performance.now();
-  await fetch(`${base}/upload/`, { method: "POST", body: payload });
-  const up = (payload.byteLength * 8) / ((performance.now() - t) / 1000) / 1e6;
-  return { latency_ms: +latency.toFixed(1), jitter_ms: +jitter.toFixed(1), download_mbps: +down.toFixed(2), upload_mbps: +up.toFixed(2) };
-}
+import NetPilotSpeedtest from "@/components/NetPilotSpeedtest";
 
 export default function InternetPage() {
   const toast = useToast();
@@ -36,24 +15,9 @@ export default function InternetPage() {
   const health = useApi<any>("/quality/health-score/");
   const history = useApi<any>("/quality/history/");
   const status = useApi<any>("/network/incidents/status_page/");
-  const [progress, setProgress] = useState("");
-  const [conn, setConn] = useState("wifi");
-  const [result, setResult] = useState<any>(null);
   const [diag, setDiag] = useState<any>(null);
   const [diagBusy, setDiagBusy] = useState(false);
   const sub = (subs.data?.results ?? []).find((s: any) => ["active", "grace", "suspended", "expired"].includes(s.status));
-
-  const run = async () => {
-    setResult(null);
-    try {
-      const m = await measure(setProgress);
-      setProgress("Saving…");
-      const saved = await post("/quality/speed-tests/", { ...m, connection_type: conn });
-      setResult(saved);
-      health.reload(); history.reload();
-    } catch (e: any) { toast(e.message, "error"); }
-    setProgress("");
-  };
 
   return (
     <div>
@@ -71,26 +35,14 @@ export default function InternetPage() {
             </>
           )}
         </Card>
-        <Card title="Quick speed test" className="lg:col-span-2" subtitle="A quick check of your device → NetPilot path, including your Wi-Fi. For the full test, use Speedtest by Ookla below.">
-          <div className="flex flex-wrap items-end gap-3">
-            <Field label="How are you connected?"><Select value={conn} onChange={(e) => setConn(e.target.value)} options={[{ value: "wifi", label: "Wi-Fi" }, { value: "ethernet", label: "Ethernet cable" }, { value: "unknown", label: "Not sure" }]} /></Field>
-            <Button onClick={run} loading={!!progress}><Play className="h-4 w-4" />{progress || "Start test"}</Button>
-          </div>
-          {result && (
-            <div className="mt-5">
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                {[["Download", `${result.download_mbps} Mbps`], ["Upload", `${result.upload_mbps} Mbps`], ["Latency", `${result.latency_ms} ms`], ["Jitter", `${result.jitter_ms} ms`]].map(([l, v]) => (
-                  <div key={l} className="rounded-xl bg-slate-50 p-3 text-center dark:bg-white/5"><p className="text-xs text-slate-500">{l}</p><p className="text-xl font-bold">{v}</p></div>))}
-              </div>
-              <Alert tone="info" className="mt-4"><b>{result.result_interpretation?.verdict}</b>{result.result_interpretation?.tips?.map((t: string) => <span key={t} className="mt-1 block">{t}</span>)}
-                <span className="mt-2 block text-xs opacity-80">{result.result_interpretation?.disclaimer}</span></Alert>
-            </div>
-          )}
-          {(health.data?.recommendations ?? []).length > 0 && <div className="mt-4 space-y-2">{health.data.recommendations.map((r: any) => <Alert key={r.type} tone="info">{r.message}</Alert>)}</div>}
-        </Card>
+        <div className="space-y-4 lg:col-span-2">
+          <NetPilotSpeedtest mode="customer" onSaved={() => { health.reload(); history.reload(); }} />
+          {(health.data?.recommendations ?? []).length > 0 && <div className="space-y-2">{health.data.recommendations.map((r: any) => <Alert key={r.type} tone="info">{r.message}</Alert>)}</div>}
+        </div>
       </div>
 
-      <div className="mt-6" id="ookla"><OoklaSpeedtest mode="customer" onSaved={() => { health.reload(); history.reload(); }} /></div>
+      <p className="mt-6 text-sm text-slate-500">Want a second opinion? Compare with Speedtest by Ookla:</p>
+      <div className="mt-2" id="ookla"><OoklaSpeedtest mode="customer" onSaved={() => { health.reload(); history.reload(); }} /></div>
 
       <Card className="mt-6" title={<span className="flex items-center gap-2"><Activity className="h-5 w-5 text-electric-500" />Automatic troubleshooting</span>}
         action={sub && <Button loading={diagBusy} onClick={async () => { setDiagBusy(true); try { setDiag(await post(`/subscriptions/subscriptions/${sub.id}/diagnose/`)); } catch (e: any) { toast(e.message, "error"); } setDiagBusy(false); }}>Run diagnostics</Button>}>

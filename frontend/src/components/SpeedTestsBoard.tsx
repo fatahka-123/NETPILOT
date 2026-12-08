@@ -1,7 +1,7 @@
 "use client";
-/** Staff view: everyone's speed tests against their plan, slowest first when filtered, plus Speedtest by Ookla to run one. */
+/** Staff view: everyone's speed tests against their plan, slowest first when filtered, plus the NetPilot Speed Test to run one. */
 import { useState } from "react";
-import OoklaSpeedtest from "./OoklaSpeedtest";
+import NetPilotSpeedtest from "./NetPilotSpeedtest";
 import { Badge, Card, Loading, PageHeader, Select, Table } from "./ui";
 import { dt } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
@@ -17,9 +17,9 @@ export default function SpeedTestsBoard({ title = "Speed tests" }: { title?: str
   return (
     <div className="space-y-6">
       <PageHeader title={title} subtitle="Speeds customers, technicians and staff measured, compared with the plan each customer pays for." />
-      <OoklaSpeedtest mode="staff" compact onSaved={() => tests.reload()} />
+      <NetPilotSpeedtest mode="staff" onSaved={() => tests.reload()} />
       <Card title="Results" action={<div className="flex gap-2">
-        <Select aria-label="Which test" value={source} onChange={(e) => setSource(e.target.value)} options={[{ value: "", label: "All tests" }, { value: "ookla", label: "Speedtest by Ookla" }, { value: "netpilot", label: "NetPilot quick test" }]} />
+        <Select aria-label="Which test" value={source} onChange={(e) => setSource(e.target.value)} options={[{ value: "", label: "All tests" }, { value: "ookla", label: "Speedtest by Ookla" }, { value: "netpilot", label: "NetPilot Speed Test" }]} />
         <Select aria-label="Show" value={only} onChange={(e) => setOnly(e.target.value)} options={[{ value: "all", label: "All results" }, { value: "slow", label: "Below half the plan" }, { value: "ok", label: "Getting the plan speed" }]} />
       </div>}>
         {tests.loading ? <Loading /> : <Table rows={rows} empty="No speed tests yet." columns={[
@@ -29,7 +29,7 @@ export default function SpeedTestsBoard({ title = "Speed tests" }: { title?: str
           { key: "latency_ms", label: "Ping", render: (r: any) => `${Math.round(r.latency_ms)} ms` },
           { key: "percent_of_plan", label: "Of plan", render: (r: any) => <Badge tone={tone(r.percent_of_plan) as any}>{r.percent_of_plan == null ? "no plan" : `${r.percent_of_plan}% of ${r.package_download_mbps} Mbps`}</Badge> },
           { key: "connection_type", label: "Via", render: (r: any) => r.connection_type === "ethernet" ? "Cable" : r.connection_type === "wifi" ? "Wi-Fi" : "—" },
-          { key: "source", label: "Test", render: (r: any) => r.source === "ookla" ? "Ookla" : "Quick test" },
+          { key: "source", label: "Test", render: (r: any) => r.source === "ookla" ? "Ookla" : "NetPilot" },
           { key: "tested_by", label: "By", render: (r: any) => <span className="text-xs">{r.tested_by}{r.note ? ` — ${r.note}` : ""}</span> },
         ]} />}
       </Card>

@@ -1,4 +1,5 @@
 "use client";
+import NetPilotSpeedtest from "@/components/NetPilotSpeedtest";
 import OoklaSpeedtest from "@/components/OoklaSpeedtest";
 import { Card, Loading, PageHeader, Table } from "@/components/ui";
 import { dt } from "@/lib/format";
@@ -8,8 +9,9 @@ export default function Page() {
   const mine = useApi<any>("/quality/speed-tests/?page_size=50");
   return (
     <div className="space-y-6">
-      <PageHeader title="Speed test" subtitle="Prove the speed at every installation and fault visit: run Speedtest by Ookla at the customer's home and save it on their record." />
-      <OoklaSpeedtest mode="staff" onSaved={() => mine.reload()} />
+      <PageHeader title="Speed test" subtitle="Prove the speed at every installation and fault visit: run the NetPilot Speed Test at the customer's home and it's saved on their record." />
+      <NetPilotSpeedtest mode="staff" onSaved={() => mine.reload()} />
+      <OoklaSpeedtest mode="staff" compact onSaved={() => mine.reload()} />
       <Card title="My recent tests">
         {mine.loading ? <Loading /> : <Table rows={mine.data?.results ?? []} empty="No tests yet." columns={[
           { key: "created_at", label: "When", render: (r: any) => dt(r.created_at) },

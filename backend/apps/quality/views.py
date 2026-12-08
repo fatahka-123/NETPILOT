@@ -2,7 +2,7 @@ import os
 
 from django.http import HttpResponse, StreamingHttpResponse
 from rest_framework.exceptions import ValidationError
-from rest_framework import decorators, permissions, response, views, throttling
+from rest_framework import decorators, permissions, response, views
 
 from apps.core.api import NetPilotViewSet
 from apps.core.middleware import client_ip
@@ -112,43 +112,75 @@ class PerformanceHistoryView(views.APIView):
         return response.Response(services.performance_history(sub, to_int(request.query_params.get("days"), 30)))
 
 
-class SpeedTestThrottle(throttling.SimpleRateThrottle):
-    """Each test moves up to 100 MB: cap it per person/device so nobody can run up the hosting bandwidth bill."""
+# ---- NetPilot Speed Test server side -----------------------------------------------------------------------------
+# The browser runs several download and upload streams at once for about 10 seconds each (like Ookla), so it makes many
+# requests per test. Instead of counting requests, each person/device gets a data allowance per hour, so nobody can run
+# up the hosting bandwidth bill. One test at 50 Mbps uses roughly 150 MB; the default allows about 20 tests an hour.
+SPEEDTEST_CHUNK = os.urandom(256 * 1024)  # incompressible, so no proxy can shrink it and inflate the result
 
-    rate = "40/hour"
 
-    def get_cache_key(self, request, view):
-        ident = request.user.pk if request.user and request.user.is_authenticated else self.get_ident(request)
-        return f"speedtest:{ident}"
+def _speedtest_budget_bytes():
+    return max(50, to_int(os.environ.get("SPEEDTEST_HOURLY_MB"), 3000)) * 1024 * 1024
+
+
+def _spend_speedtest_bytes(request, nbytes):
+    """Count nbytes against this person/device's hourly allowance. False when it's used up."""
+    import time
+
+    from django.core.cache import cache
+
+    who = f"u{request.user.pk}" if getattr(request, "user", None) and request.user.is_authenticated else f"ip{client_ip(request)}"
+    key = f"speedtest-bytes:{who}:{int(time.time() // 3600)}"
+    cache.add(key, 0, 3700)
+    try:
+        used = cache.incr(key, nbytes)
+    except ValueError:  # expired between add and incr
+        cache.set(key, nbytes, 3700)
+        used = nbytes
+    return used <= _speedtest_budget_bytes()
+
+
+def _too_much():
+    r = response.Response({"detail": "Speed test limit reached for this hour. Please try again later."}, status=429)
+    r["Retry-After"] = "600"
+    return r
 
 
 class SpeedTestDownloadView(views.APIView):
-    """Streams incompressible bytes for browser speed tests. size in MB (max 100)."""
+    """Streams incompressible bytes for the browser speed test. size in MB (1–100, default 10)."""
 
     permission_classes = [permissions.AllowAny]
-    throttle_classes = [SpeedTestThrottle]
+    throttle_classes = []
 
     def get(self, request):
         size = max(1, min(to_int(request.query_params.get("size"), 10), 100)) * 1024 * 1024
-        chunk = os.urandom(256 * 1024)
+        if not _spend_speedtest_bytes(request, size):
+            return _too_much()
+        chunk = SPEEDTEST_CHUNK
 
-        def gen():
+        async def gen():  # async, so the ASGI server streams it instead of building it in memory first
             sent = 0
             while sent < size:
                 n = min(len(chunk), size - sent)
-                yield chunk[:n]
+                yield chunk if n == len(chunk) else chunk[:n]
                 sent += n
         resp = StreamingHttpResponse(gen(), content_type="application/octet-stream")
-        resp["Cache-Control"] = "no-store"
+        resp["Cache-Control"] = "no-store, no-transform"
         resp["Content-Length"] = str(size)
+        resp["Content-Encoding"] = "identity"
         return resp
 
 
 class SpeedTestUploadView(views.APIView):
+    """Receives and discards upload test data (max 100 MB per request)."""
+
     permission_classes = [permissions.AllowAny]
-    throttle_classes = [SpeedTestThrottle]
+    throttle_classes = []
 
     def post(self, request):
+        declared = to_int(request.META.get("CONTENT_LENGTH"), 0)
+        if not _spend_speedtest_bytes(request, max(0, min(declared, 100 * 1024 * 1024))):
+            return _too_much()
         n = 0
         while True:
             chunk = request.read(1024 * 1024)
@@ -157,7 +189,9 @@ class SpeedTestUploadView(views.APIView):
             n += len(chunk)
             if n > 100 * 1024 * 1024:
                 break
-        return response.Response({"received_bytes": n})
+        r = response.Response({"received_bytes": n})
+        r["Cache-Control"] = "no-store"
+        return r
 
 
 class PingView(views.APIView):
@@ -171,16 +205,34 @@ class PingView(views.APIView):
         return r
 
 
-def ookla_url():
-    """The ISP's own Speedtest by Ookla page (Speedtest Custom), set in Admin → Settings. Only https addresses."""
+def _setting(key, env):
     from apps.core.models import SystemSetting
 
-    import os
+    s = SystemSetting.objects.filter(key=key).first()
+    val = str(s.value).strip() if s and isinstance(s.value, str) else ""
+    return val or os.environ.get(env, "").strip()
 
-    s = SystemSetting.objects.filter(key="speedtest.ookla_url").first()
-    url = str(s.value).strip() if s and isinstance(s.value, str) else ""
+
+def speedtest_server():
+    """Where the NetPilot Speed Test measures to.
+
+    Default: this NetPilot server. For results like Ookla's, run the small speed test server from
+    deploy/speedtest-server close to your customers (e.g. in Nairobi or at the Starlink site) and set its https address
+    in Admin → Settings ("speedtest.server_url") or the SPEEDTEST_SERVER_URL environment variable.
+    """
+    url = _setting("speedtest.server_url", "SPEEDTEST_SERVER_URL")
+    if not (url.startswith("https://") and " " not in url and len(url) < 300):
+        url = ""
+    if url and not url.endswith("/"):
+        url += "/"
+    name = _setting("speedtest.server_name", "SPEEDTEST_SERVER_NAME")[:60] or ("NetPilot local server" if url else "NetPilot")
+    return url, name
+
+
+def ookla_url():
+    """The ISP's own Speedtest by Ookla page (Speedtest Custom), set in Admin → Settings. Only https addresses."""
     # Fallback that survives restarts on hosting without a permanent database: the SPEEDTEST_OOKLA_URL environment variable.
-    url = url or os.environ.get("SPEEDTEST_OOKLA_URL", "").strip()
+    url = _setting("speedtest.ookla_url", "SPEEDTEST_OOKLA_URL")
     return url if url.startswith("https://") and " " not in url and len(url) < 300 else ""
 
 
@@ -191,4 +243,6 @@ class SpeedTestConfigView(views.APIView):
     authentication_classes = []
 
     def get(self, request):
-        return response.Response({"ookla_url": ookla_url(), "fallback_url": "https://www.speedtest.net/"})
+        server_url, server_name = speedtest_server()
+        return response.Response({"ookla_url": ookla_url(), "fallback_url": "https://www.speedtest.net/",
+                                  "server_url": server_url, "server_name": server_name})

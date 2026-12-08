@@ -63,3 +63,53 @@ def test_customers_only_see_their_own_tests_and_network_staff_see_all(seeded):
     assert rows and all(r["user"] == rows[0]["user"] for r in rows)
     noc = login("noc@demo.netpilot.co.ke").get("/api/v1/quality/speed-tests/").json()
     assert (noc.get("count") or len(noc.get("results", noc))) >= SpeedTest.objects.count() >= 2
+
+
+# ---- NetPilot Speed Test (own test, like Ookla) -------------------------------------------------------------------
+
+def test_speed_test_server_streams_data_and_counts_uploads(seeded):
+    c = APIClient()
+    r = c.get("/api/v1/quality/speedtest/download/?size=2")
+    assert r.status_code == 200 and r["Content-Length"] == str(2 * 1024 * 1024)
+    assert "no-store" in r["Cache-Control"]
+    assert len(b"".join(r)) == 2 * 1024 * 1024
+    body = b"x" * 300_000
+    r = c.generic("POST", "/api/v1/quality/speedtest/upload/", body, content_type="application/octet-stream")
+    assert r.status_code == 200 and r.json()["received_bytes"] == 300_000
+    assert c.get("/api/v1/quality/speedtest/ping/").content == b"pong"
+
+
+def test_many_parallel_streams_are_fine_but_the_hourly_data_allowance_stops_abuse(seeded, monkeypatch):
+    from django.core.cache import cache
+
+    cache.clear()
+    monkeypatch.setenv("SPEEDTEST_HOURLY_MB", "50")
+    c = APIClient()
+    # A real test opens many short requests: these must not be refused by a request count limit.
+    for _ in range(20):
+        r = c.get("/api/v1/quality/speedtest/download/?size=1")
+        assert r.status_code == 200
+        b"".join(r)
+    # …but data beyond the hourly allowance is refused.
+    assert c.get("/api/v1/quality/speedtest/download/?size=40").status_code == 429
+    cache.clear()
+
+
+def test_speed_test_server_address_is_configurable_and_https_only(seeded, monkeypatch):
+    c = APIClient()
+    cfg = c.get("/api/v1/quality/speedtest/config/").json()
+    assert cfg["server_url"] == "" and cfg["server_name"] == "NetPilot"
+    monkeypatch.setenv("SPEEDTEST_SERVER_URL", "https://speed.netpilot.co.ke")
+    monkeypatch.setenv("SPEEDTEST_SERVER_NAME", "Nairobi")
+    cfg = c.get("/api/v1/quality/speedtest/config/").json()
+    assert cfg["server_url"] == "https://speed.netpilot.co.ke/" and cfg["server_name"] == "Nairobi"
+    monkeypatch.setenv("SPEEDTEST_SERVER_URL", "http://speed.netpilot.co.ke")
+    assert c.get("/api/v1/quality/speedtest/config/").json()["server_url"] == ""
+
+
+def test_saving_a_netpilot_speed_test_with_jitter(seeded):
+    c = login("customer@demo.netpilot.co.ke")
+    r = c.post("/api/v1/quality/speed-tests/", {"download_mbps": 42.3, "upload_mbps": 11.2, "latency_ms": 31, "jitter_ms": 4.2,
+                                                "source": "netpilot", "connection_type": "ethernet"}, format="json")
+    assert r.status_code == 201, r.content
+    assert r.json()["source"] == "netpilot" and r.json()["jitter_ms"] == 4.2

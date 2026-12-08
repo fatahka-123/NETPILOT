@@ -91,7 +91,7 @@ export default function OoklaSpeedtest({ mode, onSaved, compact = false }: { mod
       ) : (
         <div className="rounded-xl border border-dashed border-slate-300 p-5 text-center dark:border-white/15">
           <a href={cfg.fallback_url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 rounded-xl bg-electric-500 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-electric-600"><ExternalLink className="h-4 w-4" />Open Speedtest by Ookla</a>
-          <p className="mt-2 text-sm text-slate-500">Opens speedtest.net in a new tab. Press <b>GO</b>, then come back and save your result below.</p>
+          <p className="mt-2 text-sm text-slate-500">Opens speedtest.net in a new tab. Press <b>GO</b>{mode === "public" ? "." : ", then come back and save your result below."}</p>
           {can("settings.manage") && <p className="mt-2 text-xs text-slate-500">To show Speedtest right here, create your free Speedtest Custom page at ookla.com and paste its address in Admin → Settings → System settings → <span className="font-mono">speedtest.ookla_url</span>.</p>}
         </div>
       )}

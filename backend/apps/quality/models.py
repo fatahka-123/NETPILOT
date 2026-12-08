@@ -29,7 +29,7 @@ class SpeedTest(TimeStampedModel):
     user_agent = models.CharField(max_length=255, blank=True)
     package_download_mbps = models.FloatField(null=True, blank=True)
     result_interpretation = models.JSONField(default=dict, blank=True)
-    SOURCE_CHOICES = [("netpilot", "NetPilot quick test"), ("ookla", "Speedtest by Ookla")]
+    SOURCE_CHOICES = [("netpilot", "NetPilot Speed Test"), ("ookla", "Speedtest by Ookla")]
     source = models.CharField(max_length=10, choices=SOURCE_CHOICES, default="netpilot")
     ookla_result_id = models.CharField(max_length=40, blank=True, help_text="Speedtest result ID, if known")
     note = models.CharField(max_length=255, blank=True, help_text="e.g. 'At installation, next to the router'")

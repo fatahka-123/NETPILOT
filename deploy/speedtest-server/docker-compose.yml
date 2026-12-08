@@ -1,0 +1,23 @@
+# NetPilot speed test server with automatic HTTPS.
+# 1. Point a DNS name (e.g. speed.netpilot.co.ke) at this machine's public address; open ports 80 and 443.
+# 2. Copy .env.example to .env and fill it in.
+# 3. docker compose up -d
+services:
+  speedtest:
+    build: .
+    restart: unless-stopped
+    environment:
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
+      SPEEDTEST_HOURLY_MB: ${SPEEDTEST_HOURLY_MB:-3000}
+  caddy:
+    image: caddy:2.8
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      SPEEDTEST_DOMAIN: ${SPEEDTEST_DOMAIN:?Set SPEEDTEST_DOMAIN in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on: [speedtest]
+volumes:
+  caddy_data:

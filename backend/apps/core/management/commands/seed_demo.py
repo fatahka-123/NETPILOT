@@ -66,6 +66,9 @@ class Command(BaseCommand):
             ("network.upstream_capacity_mbps", "network", 350, "Total upstream capacity for capacity planning"),
             ("speedtest.ookla_url", "network", "", "Your Speedtest by Ookla page (Speedtest Custom), e.g. https://netpilot.speedtestcustom.com — "
              "shown inside the portals. Blank = a button that opens speedtest.net"),
+            ("speedtest.server_url", "network", "", "NetPilot Speed Test server close to customers (see deploy/speedtest-server), "
+             "e.g. https://speed.netpilot.co.ke. Blank = test against this NetPilot site"),
+            ("speedtest.server_name", "network", "", "Name customers see for that speed test server, e.g. Nairobi"),
             ("security.session_timeout_minutes", "security", 30, "Idle session timeout for staff portals"),
             ("backup.schedule", "backup", {"database": "daily 02:00", "media": "daily 03:00", "retention_days": 30}, "Backup policy"),
         ]:
