@@ -69,6 +69,8 @@ class Command(BaseCommand):
             ("speedtest.server_url", "network", "", "NetPilot Speed Test server close to customers (see deploy/speedtest-server), "
              "e.g. https://speed.netpilot.co.ke. Blank = test against this NetPilot site"),
             ("speedtest.server_name", "network", "", "Name customers see for that speed test server, e.g. Nairobi"),
+            ("speedtest.provider", "network", "cloudflare", "Where the NetPilot Speed Test measures to when no speed test server is set: "
+             "cloudflare (nearest Cloudflare server, e.g. Nairobi — real local speeds) or netpilot (this website)"),
             ("security.session_timeout_minutes", "security", 30, "Idle session timeout for staff portals"),
             ("backup.schedule", "backup", {"database": "daily 02:00", "media": "daily 03:00", "retention_days": 30}, "Backup policy"),
         ]:

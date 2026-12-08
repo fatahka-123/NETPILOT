@@ -6,7 +6,7 @@
 import { ArrowDown, ArrowUp, Gauge as GaugeIcon, RotateCcw, Server, Square } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { get, post } from "@/lib/api";
-import { runSpeedTest, SpeedTestError, type Phase, type SpeedResult } from "@/lib/speedtest";
+import { cloudflareCity, cloudflareTarget, netpilotTarget, runSpeedTest, SpeedTestError, type Phase, type SpeedResult } from "@/lib/speedtest";
 import { Alert, Button, Card, Field, Input, Select, useToast } from "./ui";
 
 type Mode = "customer" | "staff" | "public";
@@ -92,7 +92,8 @@ function Stat({ label, value, unit, active, icon }: { label: string; value?: num
 
 export default function NetPilotSpeedtest({ mode, onSaved, compact = false }: { mode: Mode; onSaved?: (r: any) => void; compact?: boolean }) {
   const toast = useToast();
-  const [cfg, setCfg] = useState<{ server_url: string; server_name: string } | null>(null);
+  const [cfg, setCfg] = useState<{ provider: string; server_url: string; server_name: string } | null>(null);
+  const [serverLabel, setServerLabel] = useState("");
   const [phase, setPhase] = useState<Phase>("idle");
   const [running, setRunning] = useState(false);
   const [mbps, setMbps] = useState(0);
@@ -105,11 +106,19 @@ export default function NetPilotSpeedtest({ mode, onSaved, compact = false }: { 
   const ctrl = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    get("/quality/speedtest/config/").then(setCfg).catch(() => setCfg({ server_url: "", server_name: "NetPilot" }));
+    get("/quality/speedtest/config/").then(setCfg).catch(() => setCfg({ provider: "cloudflare", server_url: "", server_name: "NetPilot" }));
     return () => ctrl.current?.abort();
   }, []);
 
-  const base = cfg?.server_url || "/api/v1/quality/speedtest/";
+  useEffect(() => {
+    if (!cfg) return;
+    if (cfg.provider === "cloudflare") {
+      setServerLabel("Nearest Cloudflare server");
+      cloudflareCity().then((city) => { if (city) setServerLabel(`Cloudflare · ${city}`); });
+    } else setServerLabel(cfg.server_name || "NetPilot");
+  }, [cfg]);
+
+  const OWN_SITE = "/api/v1/quality/speedtest/";
 
   const start = async () => {
     ctrl.current?.abort();
@@ -117,7 +126,20 @@ export default function NetPilotSpeedtest({ mode, onSaved, compact = false }: { 
     ctrl.current = c;
     setRunning(true); setSaved(null); setError(""); setRes({}); setMbps(0);
     try {
-      const r = await runSpeedTest(base, (p) => { setPhase(p.phase); setMbps(p.mbps); setRes(p.partial); }, c.signal);
+      const onP = (p: any) => { setPhase(p.phase); setMbps(p.mbps); setRes(p.partial); };
+      let r: SpeedResult;
+      if (cfg?.provider === "cloudflare") {
+        try {
+          r = await runSpeedTest(cloudflareTarget(), onP, c.signal);
+        } catch (e: any) {
+          if (e?.name === "AbortError") throw e;
+          // Cloudflare blocked or unreachable on this network: test against NetPilot instead.
+          setServerLabel("NetPilot"); setRes({}); setMbps(0);
+          r = await runSpeedTest(netpilotTarget(OWN_SITE), onP, c.signal);
+        }
+      } else {
+        r = await runSpeedTest(netpilotTarget(cfg?.provider === "server" && cfg.server_url ? cfg.server_url : OWN_SITE), onP, c.signal);
+      }
       setRes(r); setPhase("done"); setRunning(false);
       if (mode !== "public") {
         try {
@@ -147,7 +169,7 @@ export default function NetPilotSpeedtest({ mode, onSaved, compact = false }: { 
         <div>
           <SpeedGauge mbps={mbps} phase={phase} running={running} onGo={start} />
           <p className="mt-2 flex items-center justify-center gap-1.5 text-xs text-slate-500">
-            <Server className="h-3.5 w-3.5" />Server: {cfg?.server_name ?? "…"}
+            <Server className="h-3.5 w-3.5" />Server: {serverLabel || "…"}
           </p>
           {running && <div className="mt-3 text-center"><Button size="sm" variant="outline" onClick={stop}><Square className="h-3.5 w-3.5" />Stop</Button></div>}
         </div>

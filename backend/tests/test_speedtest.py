@@ -98,11 +98,13 @@ def test_many_parallel_streams_are_fine_but_the_hourly_data_allowance_stops_abus
 def test_speed_test_server_address_is_configurable_and_https_only(seeded, monkeypatch):
     c = APIClient()
     cfg = c.get("/api/v1/quality/speedtest/config/").json()
-    assert cfg["server_url"] == "" and cfg["server_name"] == "NetPilot"
+    assert cfg["server_url"] == "" and cfg["server_name"] == "NetPilot" and cfg["provider"] == "cloudflare"
+    SystemSetting.objects.update_or_create(key="speedtest.provider", defaults={"value": "netpilot", "category": "network"})
+    assert c.get("/api/v1/quality/speedtest/config/").json()["provider"] == "netpilot"
     monkeypatch.setenv("SPEEDTEST_SERVER_URL", "https://speed.netpilot.co.ke")
     monkeypatch.setenv("SPEEDTEST_SERVER_NAME", "Nairobi")
     cfg = c.get("/api/v1/quality/speedtest/config/").json()
-    assert cfg["server_url"] == "https://speed.netpilot.co.ke/" and cfg["server_name"] == "Nairobi"
+    assert cfg["server_url"] == "https://speed.netpilot.co.ke/" and cfg["server_name"] == "Nairobi" and cfg["provider"] == "server"
     monkeypatch.setenv("SPEEDTEST_SERVER_URL", "http://speed.netpilot.co.ke")
     assert c.get("/api/v1/quality/speedtest/config/").json()["server_url"] == ""
 

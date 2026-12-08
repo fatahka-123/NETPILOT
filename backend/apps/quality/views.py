@@ -244,5 +244,10 @@ class SpeedTestConfigView(views.APIView):
 
     def get(self, request):
         server_url, server_name = speedtest_server()
-        return response.Response({"ookla_url": ookla_url(), "fallback_url": "https://www.speedtest.net/",
+        # Where the NetPilot Speed Test measures to: your own speed test server if one is set, otherwise Cloudflare's
+        # nearest server (real local speeds, e.g. Nairobi), or this site if "speedtest.provider" is set to "netpilot".
+        provider = "server" if server_url else (_setting("speedtest.provider", "SPEEDTEST_PROVIDER").lower() or "cloudflare")
+        if provider not in ("server", "cloudflare", "netpilot"):
+            provider = "cloudflare"
+        return response.Response({"ookla_url": ookla_url(), "fallback_url": "https://www.speedtest.net/", "provider": provider,
                                   "server_url": server_url, "server_name": server_name})

@@ -4,9 +4,53 @@
  *  2. Download: 6 parallel streams for 10 s. The first 2 s (connections speeding up) are left out of the result.
  *  3. Upload: 4 parallel streams for 10 s, counted from the browser's upload progress, same 2 s warm-up.
  *
- * The server is either this NetPilot site (default) or a dedicated speed test server close to customers
- * (deploy/speedtest-server), set in Admin → Settings → speedtest.server_url.
+ * Where it measures to (a "target"):
+ *  - Cloudflare's nearest server (default; Cloudflare has servers in Nairobi and Mombasa, so Kenyan customers see
+ *    their real speed, and the test data doesn't count against NetPilot's hosting bandwidth),
+ *  - a NetPilot speed test server close to customers (deploy/speedtest-server, Admin → Settings → speedtest.server_url),
+ *  - or this NetPilot site itself (fallback).
  */
+
+export type Target = {
+  ping: () => string;
+  download: (bytes: number) => string;
+  upload: () => string;
+  streamsDown: number;
+  streamsUp: number;
+};
+
+export function netpilotTarget(base: string): Target {
+  if (!base.endsWith("/")) base += "/";
+  return {
+    ping: () => `${base}ping/?r=${rnd()}`,
+    download: (bytes) => `${base}download/?size=${Math.max(1, Math.round(bytes / 1048576))}&r=${rnd()}`,
+    upload: () => `${base}upload/?r=${rnd()}`,
+    streamsDown: 6, streamsUp: 4,
+  };
+}
+
+/** Cloudflare's public speed test service (the one behind speed.cloudflare.com). */
+export const CLOUDFLARE = "https://speed.cloudflare.com";
+export function cloudflareTarget(): Target {
+  return {
+    ping: () => `${CLOUDFLARE}/__down?bytes=0&r=${rnd()}`,
+    download: (bytes) => `${CLOUDFLARE}/__down?bytes=${bytes}&r=${rnd()}`,
+    upload: () => `${CLOUDFLARE}/__up?r=${rnd()}`,
+    streamsDown: 4, streamsUp: 3,
+  };
+}
+
+/** City of the Cloudflare server the visitor is using, when Cloudflare says (best effort). */
+export async function cloudflareCity(): Promise<string> {
+  try {
+    const c = new AbortController();
+    const t = setTimeout(() => c.abort(), 3000);
+    const r = await fetch(`${CLOUDFLARE}/meta`, { credentials: "omit", cache: "no-store", signal: c.signal });
+    clearTimeout(t);
+    const m = await r.json();
+    return String(m?.colo?.city || m?.city || "").slice(0, 40);
+  } catch { return ""; }
+}
 
 export type Phase = "idle" | "ping" | "download" | "upload" | "done";
 export type SpeedResult = { latency_ms: number; jitter_ms: number; download_mbps: number; upload_mbps: number };
@@ -20,11 +64,9 @@ export type Progress = {
 };
 
 const PING_COUNT = 20;
-const STREAMS_DOWN = 6;
-const STREAMS_UP = 4;
 const PHASE_SECONDS = 10;
 const WARMUP_SECONDS = 2;
-const DOWNLOAD_CHUNK_MB = 25;
+const DOWNLOAD_CHUNK_BYTES = 25 * 1024 * 1024;
 const UPLOAD_CHUNK_BYTES = 4 * 1024 * 1024;
 
 export class SpeedTestError extends Error {}
@@ -43,8 +85,7 @@ async function checkStatus(r: Response) {
 }
 
 /** Time one small request. Uses the browser's own network timing when it's available (more exact than a stopwatch). */
-async function onePing(url: string, signal: AbortSignal): Promise<number> {
-  const full = `${url}?r=${rnd()}`;
+async function onePing(full: string, signal: AbortSignal): Promise<number> {
   const t0 = performance.now();
   const r = await fetch(full, { cache: "no-store", credentials: "omit", signal });
   await r.arrayBuffer();
@@ -117,10 +158,10 @@ async function runPhase(
   return result;
 }
 
-function downloadStream(base: string, meter: Meter, stop: AbortSignal) {
+function downloadStream(target: Target, meter: Meter, stop: AbortSignal) {
   return (async () => {
     while (!stop.aborted) {
-      const r = await fetch(`${base}download/?size=${DOWNLOAD_CHUNK_MB}&r=${rnd()}`, { cache: "no-store", credentials: "omit", signal: stop });
+      const r = await fetch(target.download(DOWNLOAD_CHUNK_BYTES), { cache: "no-store", credentials: "omit", signal: stop });
       await checkStatus(r);
       const reader = r.body?.getReader();
       if (!reader) { meter.bytes += (await r.arrayBuffer()).byteLength; continue; }
@@ -135,7 +176,7 @@ function downloadStream(base: string, meter: Meter, stop: AbortSignal) {
   })();
 }
 
-function uploadStream(base: string, payload: Blob, meter: Meter, stop: AbortSignal) {
+function uploadStream(target: Target, payload: Blob, meter: Meter, stop: AbortSignal) {
   return (async () => {
     while (!stop.aborted) {
       await new Promise<void>((resolve, reject) => {
@@ -153,8 +194,9 @@ function uploadStream(base: string, payload: Blob, meter: Meter, stop: AbortSign
         };
         xhr.onerror = () => { stop.removeEventListener("abort", onStop); reject(new SpeedTestError("The upload test lost its connection.")); };
         xhr.onabort = () => resolve();
-        xhr.open("POST", `${base}upload/?r=${rnd()}`);
-        xhr.setRequestHeader("Content-Type", "application/octet-stream");
+        xhr.open("POST", target.upload());
+        // text/plain keeps it a "simple" request: no extra permission round trip to another server first.
+        xhr.setRequestHeader("Content-Type", "text/plain");
         xhr.send(payload);
       });
     }
@@ -162,13 +204,15 @@ function uploadStream(base: string, payload: Blob, meter: Meter, stop: AbortSign
 }
 
 function randomPayload(bytes: number): Blob {
+  // Random letters: can't be compressed on the way, and is valid text for text/plain.
+  const letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
   const buf = new Uint8Array(bytes);
   for (let i = 0; i < bytes; i += 65536) crypto.getRandomValues(buf.subarray(i, Math.min(i + 65536, bytes)));
-  return new Blob([buf], { type: "application/octet-stream" });
+  for (let i = 0; i < bytes; i++) buf[i] = letters.charCodeAt(buf[i] % 62);
+  return new Blob([buf], { type: "text/plain" });
 }
 
-export async function runSpeedTest(base: string, onProgress: (p: Progress) => void, signal: AbortSignal): Promise<SpeedResult> {
-  if (!base.endsWith("/")) base += "/";
+export async function runSpeedTest(target: Target, onProgress: (p: Progress) => void, signal: AbortSignal): Promise<SpeedResult> {
   const partial: Partial<SpeedResult> = {};
   const emit = (phase: Phase, mbps: number, fraction: number) => onProgress({ phase, mbps, fraction, partial: { ...partial } });
   performance.clearResourceTimings?.();
@@ -176,14 +220,14 @@ export async function runSpeedTest(base: string, onProgress: (p: Progress) => vo
   // 1. Ping and jitter
   emit("ping", 0, 0);
   try {
-    await onePing(`${base}ping/`, signal); // opens the connection; not counted
+    await onePing(target.ping(), signal); // opens the connection; not counted
   } catch (e: any) {
     if (e?.name === "AbortError" || e instanceof SpeedTestError) throw e;
     throw new SpeedTestError("Couldn't reach the speed test server. Check that you're connected to the internet.");
   }
   const pings: number[] = [];
   for (let i = 0; i < PING_COUNT; i++) {
-    pings.push(await onePing(`${base}ping/`, signal));
+    pings.push(await onePing(target.ping(), signal));
     emit("ping", 0, (i + 1) / PING_COUNT);
   }
   const sorted = [...pings].sort((a, b) => a - b);
@@ -194,7 +238,7 @@ export async function runSpeedTest(base: string, onProgress: (p: Progress) => vo
   // 2. Download
   const down: Meter = { bytes: 0 };
   partial.download_mbps = round(await runPhase(down,
-    (stop) => Array.from({ length: STREAMS_DOWN }, (_, i) => sleep(i * 100).then(() => downloadStream(base, down, stop))),
+    (stop) => Array.from({ length: target.streamsDown }, (_, i) => sleep(i * 100).then(() => downloadStream(target, down, stop))),
     (mbps, f) => emit("download", mbps, f), signal));
   emit("download", partial.download_mbps, 1);
 
@@ -202,7 +246,7 @@ export async function runSpeedTest(base: string, onProgress: (p: Progress) => vo
   const payload = randomPayload(UPLOAD_CHUNK_BYTES);
   const up: Meter = { bytes: 0 };
   partial.upload_mbps = round(await runPhase(up,
-    (stop) => Array.from({ length: STREAMS_UP }, (_, i) => sleep(i * 100).then(() => uploadStream(base, payload, up, stop))),
+    (stop) => Array.from({ length: target.streamsUp }, (_, i) => sleep(i * 100).then(() => uploadStream(target, payload, up, stop))),
     (mbps, f) => emit("upload", mbps, f), signal));
   emit("done", 0, 1);
 
