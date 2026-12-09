@@ -46,10 +46,10 @@ const NAV = [
     { href: "/admin/communications", label: "Communications", icon: Inbox, code: "permissions.manage" },
     { href: "/admin/go-live", label: "Go live & health", icon: Rocket, code: "permissions.manage" },
     { href: "/admin/speedtests", label: "Speed test", icon: Gauge, code: "quality.view" },
-    { href: "/noc/health", label: "Network health (live)", icon: HeartPulse, code: "network.view" },
+    { href: "/admin/network-health", label: "Network health (live)", icon: HeartPulse, code: "network.view" },
     { href: "/admin/customer-routers", label: "Customer routers", icon: RouterIcon, code: "network.view" },
     { href: "/admin/audit", label: "Audit trail", icon: ShieldCheck, code: "audit.view" },
-    { href: "/noc", label: "Network Operations", icon: FileText, code: "network.view" },
+    { href: "/admin/network", label: "Network overview", icon: FileText, code: "network.view" },
   ] },
 ];
 

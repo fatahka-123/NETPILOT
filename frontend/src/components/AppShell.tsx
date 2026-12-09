@@ -1,16 +1,22 @@
 "use client";
-import { canOpen } from "@/lib/portals";
+import { canOpen, portalFor } from "@/lib/portals";
 import clsx from "clsx";
-import { Bell, LogOut, Menu, RefreshCw, Search, X } from "lucide-react";
+import { Bell, ExternalLink, LogOut, Menu, RefreshCw, Search, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { useAutoRefresh } from "@/lib/hooks";
-import { homeFor, useAuth } from "@/lib/auth";
+import { STAFF_ROLES, homeFor, useAuth } from "@/lib/auth";
 import { Button, Loading } from "./ui";
 import { Logo } from "./Logo";
 import ThemeSwitcher from "./ThemeSwitcher";
+
+/** Which area (with its own side panel) a link belongs to: a portal, or the AI Intelligence Centre. */
+function areaOf(href: string) {
+  const bare = href.split("?")[0];
+  return portalFor(bare)?.prefix ?? (bare === "/ai" || bare.startsWith("/ai/") ? "/ai" : null);
+}
 
 export type NavItem = { href: string; label: string; icon: any; code?: string };
 export type NavGroup = { title?: string; items: NavItem[] };
@@ -109,8 +115,18 @@ export default function AppShell({ nav, children, portal, allow }: { nav: NavGro
 
   useEffect(() => { if (!loading && !user) router.replace(`/login?next=${encodeURIComponent(path)}`); }, [loading, user, router, path]);
   useEffect(() => { setOpen(false); }, [path]);
+  // Keep the page you're on visible in the side panel (it's taller than most screens).
+  const navRef = useRef<HTMLDivElement>(null);
+  const [moreBelow, setMoreBelow] = useState(false);
+  const measure = () => { const el = navRef.current; if (el) setMoreBelow(el.scrollTop + el.clientHeight < el.scrollHeight - 8); };
+  useEffect(() => {
+    const el = navRef.current;
+    el?.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView({ block: "center" });
+    measure();
+  }, [path, !!user]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (loading || !user) return <Loading label="Checking your session…" />;
+  // Re-checking the sign-in in the background never takes the side panel away; only a first load waits here.
+  if (!user) return <Loading label="Checking your session…" />;
   if ((allow && !allow(can, user.role)) || !canOpen(path, user)) {
     // This tab's account doesn't belong in this portal. Never show another portal's pages or slip into a
     // different portal: offer this account's own portal, or signing in here with the right account.
@@ -138,21 +154,29 @@ export default function AppShell({ nav, children, portal, allow }: { nav: NavGro
     <nav aria-label={`${portal} navigation`} className="flex h-full flex-col">
       <div className="flex h-16 items-center gap-2 px-5"><Link href="/" aria-label="NetPilot home"><Logo /></Link></div>
       <p className="px-5 pb-2 text-xs font-semibold uppercase tracking-wider text-navy-200/70">{portal}</p>
-      <div className="flex-1 space-y-5 overflow-y-auto px-3 pb-6">
+      <div className="relative min-h-0 flex-1">
+      <div ref={navRef} onScroll={measure} className="np-sidebar-scroll h-full space-y-5 overflow-y-auto px-3 pb-6">
         {visible.map((g, gi) => (
           <div key={gi}>
             {g.title && <p className="mb-1 px-3 text-[11px] font-semibold uppercase tracking-wider text-navy-300/60">{g.title}</p>}
             {g.items.map((i) => {
               const active = path === i.href || (i.href.split("/").length > 2 && path.startsWith(i.href + "/"));
+              // A link into a different portal opens in a new tab, so this portal (and its side panel) stays put.
+              const elsewhere = STAFF_ROLES.includes(user.role) && !!areaOf(i.href) && areaOf(i.href) !== areaOf(path);
               return (
                 <Link key={i.href} href={i.href} aria-current={active ? "page" : undefined}
+                  target={elsewhere ? "_blank" : undefined} rel={elsewhere ? "noopener" : undefined}
+                  title={elsewhere ? `Opens the ${portalFor(i.href)?.name ?? "AI Intelligence Centre"} in a new tab` : undefined}
                   className={clsx("flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition", active ? "bg-electric-500 text-white shadow" : "text-navy-100 hover:bg-white/10 hover:text-white")}>
-                  <i.icon className="h-4 w-4 shrink-0" />{i.label}
+                  <i.icon className="h-4 w-4 shrink-0" /><span className="flex-1">{i.label}</span>
+                  {elsewhere && <ExternalLink aria-label="opens in a new tab" className="h-3.5 w-3.5 shrink-0 opacity-60" />}
                 </Link>
               );
             })}
           </div>
         ))}
+      </div>
+      {moreBelow && <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-navy-800 to-transparent dark:from-navy-900" />}
       </div>
     </nav>
   );
