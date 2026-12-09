@@ -13,7 +13,7 @@ services:
     plan: starter
     dockerfilePath: ./deploy/render/Dockerfile
     dockerContext: .
-    healthCheckPath: /
+    healthCheckPath: /health/
     autoDeploy: true
     envVars:
       - key: NETPILOT_ENV

@@ -193,6 +193,7 @@ def enforce_cutoffs(limit=200):
             n += 1
     for sub in (Subscription.objects.filter(status__in=("active", "grace"), pppoe__is_enabled=False,
                                             package__category="internet")
+                .exclude(customer_routers__admin_enabled=False)  # an admin switched their router off on purpose
                 .select_related("package", "pppoe__router")[:limit]):
         if _network(sub, "restore") is not None:
             log(sub, "network_reconnected_by_check")

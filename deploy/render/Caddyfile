@@ -8,6 +8,13 @@
 	encode gzip
 	@metrics path /metrics /metrics/*
 	respond @metrics 404
+	# Render's health check: answer from the light /health/ check (database + web front end), not by rendering
+	# the whole home page every few seconds.
+	@healthcheck header Render-Health-Check 1
+	handle @healthcheck {
+		rewrite * /health/?web=1
+		reverse_proxy 127.0.0.1:8000
+	}
 	@backend path /api/* /ws/* /media/* /static/* /django-admin /django-admin/* /health/
 	handle @backend {
 		reverse_proxy 127.0.0.1:8000 {

@@ -18,13 +18,26 @@ from .uploads import validate_upload
 
 
 def health(request):
+    """Liveness for the hosting platform: the database answers, and (when asked with ?web=1, as the platform's
+    health check is) the web front end accepts connections too. Anything down → 503, so a broken instance is never
+    put in front of customers."""
+    import socket
+
     try:
         with connection.cursor() as c:
             c.execute("SELECT 1")
         db = "ok"
     except Exception:
         db = "error"
-    return JsonResponse({"status": "ok" if db == "ok" else "degraded", "database": db})
+    out = {"database": db}
+    if request.GET.get("web") == "1":
+        try:
+            with socket.create_connection(("127.0.0.1", 3000), timeout=2):
+                out["web"] = "ok"
+        except OSError:
+            out["web"] = "error"
+    ok = all(v == "ok" for v in out.values())
+    return JsonResponse({"status": "ok" if ok else "degraded", **out}, status=200 if ok else 503)
 
 
 class CompanyProfileViewSet(NetPilotViewSet):

@@ -67,7 +67,19 @@ def radius_live(settings):
     return settings.RADIUS["DATABASE_URL"]
 
 
+def _live_mpesa(daraja):
+    """With RADIUS connected only real (live M-Pesa) money may give internet, so pay through live mode (simulated)."""
+    from apps.payments.mpesa_config import get_config
+
+    r = daraja.fin.put("/api/v1/payments/mpesa-settings/", {"mode": "live", "environments": {"live": {
+        "shortcode": "4123456", "consumer_key": "live-key", "consumer_secret": "live-secret", "passkey": "live-pass"}}},
+        format="json")
+    assert r.status_code == 200, r.content
+    daraja.token = get_config().secrets["callback_token"]
+
+
 def test_paid_wifi_code_gets_online_and_cannot_be_shared_moved_or_reused(daraja, radius_live):  # noqa: F811
+    _live_mpesa(daraja)
     loc = HotspotLocation.objects.select_related("router").get(slug="kitengela-mall")
     loc.router.provisioning_method = "radius"
     loc.router.identity = "venue-kitengela"
@@ -122,6 +134,7 @@ def test_home_pppoe_follows_payment_and_expiry(daraja, radius_live):  # noqa: F8
 
     from .test_mpesa_integration import john, renew
 
+    _live_mpesa(daraja)
     _, sub = john()
     router = sub.router or getattr(getattr(sub, "pppoe", None), "router", None)
     if not router or not hasattr(sub, "pppoe"):

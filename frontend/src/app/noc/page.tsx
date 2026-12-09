@@ -3,7 +3,7 @@ import { Activity, AlertTriangle, Radio, Router, Satellite, Users, Wifi } from "
 import Link from "next/link";
 import { useState } from "react";
 import { Lines } from "@/components/Charts";
-import { Badge, Card, DemoBadge, Loading, PageHeader, Stat, Table } from "@/components/ui";
+import { Badge, Card, DemoBadge, Loading, PageHeader, Stat, Table, useToast } from "@/components/ui";
 import { post } from "@/lib/api";
 import { dt, mbps } from "@/lib/format";
 import { useApi, useLiveSocket } from "@/lib/hooks";
@@ -14,6 +14,19 @@ export default function NOC() {
   const alerts = useApi<any>("/network/alerts/?open=true");
   const sl = useApi<any>(ov.data?.upstream?.[0] ? `/network/starlink/${ov.data.upstream[0].id}/history/?hours=24` : null, [ov.data?.upstream?.[0]?.id]);
   const [live, setLive] = useState<any[]>([]);
+  const toast = useToast();
+  const [polling, setPolling] = useState(false);
+  const pollAll = async () => {
+    const list = routers.data?.results ?? [];
+    setPolling(true);
+    const failed: string[] = [];
+    for (const r of list) { try { await post(`/network/routers/${r.id}/poll/`); } catch { failed.push(r.name); } }
+    setPolling(false);
+    ov.reload(); routers.reload();
+    if (!list.length) toast("No routers to poll yet.", "info");
+    else if (failed.length) toast(`${list.length - failed.length} of ${list.length} routers answered. Couldn't reach: ${failed.join(", ")}`, "error");
+    else toast(`All ${list.length} routers answered.`, "success");
+  };
   useLiveSocket("/ws/noc/", (m) => { setLive((x) => [m, ...x].slice(0, 20)); if (m.type === "alert") alerts.reload(); });
   // Refreshed by the portal-wide 15-second auto-refresh (and live socket events).
   if (ov.loading) return <Loading />;
@@ -21,7 +34,7 @@ export default function NOC() {
   const latency = (sl.data?.series?.latency_ms ?? []).map((p: any) => ({ t: new Date(p.t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }), latency: +p.v.toFixed(1) }));
   return (
     <div>
-      <PageHeader title="Network overview" subtitle="Auto-refreshes every 30 s; live events stream over WebSocket." actions={<><DemoBadge show={o.simulated} label="Includes simulated metrics" /><button className="link text-sm" onClick={async () => { for (const r of routers.data?.results ?? []) await post(`/network/routers/${r.id}/poll/`).catch(() => {}); ov.reload(); routers.reload(); }}>Poll all routers now</button></>} />
+      <PageHeader title="Network overview" subtitle="Auto-refreshes every 30 s; live events stream over WebSocket." actions={<><DemoBadge show={o.simulated} label="Includes simulated metrics" /><button className="link text-sm disabled:opacity-50" disabled={polling} onClick={pollAll}>{polling ? "Polling routers…" : "Poll all routers now"}</button></>} />
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Stat icon={Router} label="Routers online" value={`${o.routers_online}/${o.routers_total}`} hint={`${o.routers_offline} offline`} tone={o.routers_offline ? "red" : "green"} />
         <Stat icon={Users} label="Connected subscribers" value={o.connected_subscribers} hint={`${o.active_pppoe_sessions} PPPoE · ${o.active_hotspot_sessions} hotspot`} />

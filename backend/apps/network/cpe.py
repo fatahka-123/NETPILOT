@@ -472,6 +472,15 @@ def watch():
         r.offline_alerted_at = timezone.now()
         r.save(update_fields=["offline_alerted_at", "updated_at"])
         names.append(f"{r.customer} ({r.serial_number})")
+    still_down = (CustomerRouter.objects.filter(state="active", admin_enabled=True, offline_alerted_at__isnull=False,
+                                                subscription__status__in=("active", "grace"))
+                  .filter(last_seen_at__lt=timezone.now() - timedelta(seconds=CustomerRouter.ONLINE_WITHIN)).exists())
+    if not names and not still_down:
+        # All of them are back: close the alert so open alerts always mean "still wrong".
+        from apps.core.models import SecurityAlert
+
+        SecurityAlert.objects.filter(code="ops.customer_routers_offline", acknowledged_at__isnull=True).update(
+            acknowledged_at=timezone.now())
     if names:
         out["offline_flagged"] = len(names)
         from apps.core.operations import _alert as raise_alert

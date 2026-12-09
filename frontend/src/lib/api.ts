@@ -169,8 +169,24 @@ async function refresh(): Promise<boolean> {
   return refreshing;
 }
 
+/** Seconds until this sign-in pass (access token) expires; null if unknown. */
+function secondsLeft(access?: string): number | null {
+  try {
+    const part = access?.split(".")[1];
+    if (!part) return null;
+    const exp = JSON.parse(atob(part.replace(/-/g, "+").replace(/_/g, "/"))).exp;
+    return typeof exp === "number" ? exp - Date.now() / 1000 : null;
+  } catch { return null; }
+}
+
 export async function api<T = any>(path: string, opts: RequestInit & { json?: any; raw?: boolean } = {}, retry = true): Promise<T> {
   const headers: Record<string, string> = { Accept: "application/json", ...(opts.headers as any) };
+  // Renew the sign-in pass just before it runs out, instead of sending a request that gets refused first.
+  const before = tokens.get();
+  if (before?.access && before.refresh && !path.startsWith("/accounts/refresh")) {
+    const left = secondsLeft(before.access);
+    if (left !== null && left < 45) await refresh();
+  }
   const t = tokens.get();
   if (t?.access) headers.Authorization = `Bearer ${t.access}`;
   let body = opts.body;

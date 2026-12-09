@@ -246,8 +246,9 @@ def watch():
         found.append(("ops.cutoff_stuck", "critical", f"{cut_stuck} unpaid customer(s) still able to connect",
                       "Their plan ended 15+ minutes ago but the router hasn't blocked them yet (router unreachable?). "
                       "NetPilot keeps retrying every 2 minutes."))
-    reconnect_stuck = Subscription.objects.filter(status__in=("active", "grace"), pppoe__is_enabled=False,
-                                                  updated_at__lt=now - timedelta(minutes=15)).count()
+    reconnect_stuck = (Subscription.objects.filter(status__in=("active", "grace"), pppoe__is_enabled=False,
+                                                   updated_at__lt=now - timedelta(minutes=15))
+                       .exclude(customer_routers__admin_enabled=False).count())  # switched off on purpose
     if reconnect_stuck:
         found.append(("ops.reconnect_stuck", "critical", f"{reconnect_stuck} paying customer(s) still disconnected",
                       "They have a running plan but the router hasn't switched them back on. NetPilot keeps retrying."))

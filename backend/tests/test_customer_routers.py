@@ -207,6 +207,11 @@ def test_paying_customers_router_going_quiet_is_flagged_once(seeded):
     assert SecurityAlert.objects.filter(code="ops.customer_routers_offline").exists()
     assert cpe.watch()["offline_flagged"] == 0
     assert owner.get("/api/v1/network/customer-routers/?status=offline").json()["count"] == 1
+    # It comes back: the alert closes by itself
+    assert SecurityAlert.objects.filter(code="ops.customer_routers_offline", acknowledged_at__isnull=True).exists()
+    CustomerRouter.objects.filter(pk=router.pk).update(last_seen_at=timezone.now(), offline_alerted_at=None)
+    cpe.watch()
+    assert not SecurityAlert.objects.filter(code="ops.customer_routers_offline", acknowledged_at__isnull=True).exists()
 
 
 def test_scripts_never_carry_injected_text(seeded):
@@ -216,3 +221,21 @@ def test_scripts_never_carry_injected_text(seeded):
     assert r.status_code == 201
     assert r.json()["router"]["serial_number"] == "AB12systemreset-configuration"
     assert "reset-configuration\"" not in r.json()["bootstrap"].split("serial=")[1].split("&")[0]
+
+
+def test_switched_off_router_is_not_reported_or_reconnected_as_a_stuck_paying_customer(seeded):
+    from apps.core.operations import watch
+    from apps.subscriptions.models import SubscriptionEvent
+    from apps.subscriptions.services import enforce_cutoffs
+
+    owner = login("owner@demo.netpilot.co.ke")
+    router, _ = _ready(owner)
+    Subscription.objects.filter(pk=router.subscription_id).update(status="active")
+    owner.post(f"/api/v1/network/customer-routers/{router.pk}/switch/", {"on": False, "reason": "Unpaid equipment"}, format="json")
+    Subscription.objects.filter(pk=router.subscription_id).update(updated_at=timezone.now() - timedelta(hours=1))
+    enforce_cutoffs()
+    acct = PPPoEAccount.objects.get(subscription_id=router.subscription_id)
+    assert not acct.is_enabled
+    assert not SubscriptionEvent.objects.filter(subscription_id=router.subscription_id, event="network_reconnected_by_check").exists()
+    watch()
+    assert not SecurityAlert.objects.filter(code="ops.reconnect_stuck", acknowledged_at__isnull=True).exists()
