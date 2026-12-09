@@ -1,4 +1,5 @@
 "use client";
+import { confirmAction } from "@/components/Dialogs";
 import { Activity, CheckCircle2, FlaskConical, KeyRound, Link2, PlugZap, Power, RefreshCw, Send, Smartphone } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import clsx from "clsx";
@@ -178,8 +179,8 @@ export default function MpesaSettings() {
       {editable ? (
         <div className="flex flex-wrap gap-2">
           <Button type="submit" loading={busy === "save"}>Save settings</Button>
-          <Button type="button" variant="outline" loading={busy === "rotate-callback-token"} onClick={() => confirm("Create a new secret confirmation address? Re-register Paybill confirmations afterwards.") && action("rotate-callback-token")}><RefreshCw className="h-4 w-4" />Rotate confirmation address</Button>
-          {data.mode !== "disabled" && <Button type="button" variant="ghost" loading={busy === "disable"} onClick={() => confirm("Switch off M-Pesa payments for every customer?") && action("disable")}><Power className="h-4 w-4" />Switch off M-Pesa</Button>}
+          <Button type="button" variant="outline" loading={busy === "rotate-callback-token"} onClick={async () => { if (await confirmAction("Create a new secret confirmation address? Re-register Paybill confirmations afterwards.")) action("rotate-callback-token"); }}><RefreshCw className="h-4 w-4" />Rotate confirmation address</Button>
+          {data.mode !== "disabled" && <Button type="button" variant="ghost" loading={busy === "disable"} onClick={async () => { if (await confirmAction("Switch off M-Pesa payments for every customer?", { danger: true, okLabel: "Switch off" })) action("disable"); }}><Power className="h-4 w-4" />Switch off M-Pesa</Button>}
         </div>
       ) : <Alert tone="info">You can view these settings. Only finance managers and the owner can change them.</Alert>}
     </form>

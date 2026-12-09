@@ -1,4 +1,5 @@
 "use client";
+import { ask } from "@/components/Dialogs";
 import { useParams } from "next/navigation";
 import { useState } from "react";
 import { AreaSeries } from "@/components/Charts";
@@ -26,7 +27,7 @@ export default function CustomerDetail() {
     <div>
       <PageHeader back="/admin/customers" title={<span className="flex items-center gap-3">{c.name}<Badge>{c.status}</Badge><DemoBadge show={c.is_demo} /></span>} subtitle={`${c.account_number} · ${c.phone} · ${c.email}`}
         actions={can("customers.manage") && <>
-          {c.status !== "suspended" ? <Button variant="danger" onClick={() => { const r = prompt("Reason for suspension"); if (r) act("suspend", { reason: r }); }}>Suspend</Button> : <Button onClick={() => act("activate")}>Reactivate</Button>}
+          {c.status !== "suspended" ? <Button variant="danger" onClick={async () => { const r = await ask("Reason for suspension", { okLabel: "Suspend" }); if (r) act("suspend", { reason: r }); }}>Suspend</Button> : <Button onClick={() => act("activate")}>Reactivate</Button>}
           <Button variant="outline" onClick={() => setModal("edit")}>Edit</Button></>} />
       <Tabs value={tab} onChange={setTab} tabs={[{ value: "overview", label: "Overview" }, { value: "subs", label: "Subscriptions" }, { value: "payments", label: "Payments" }, { value: "support", label: "Support" }, { value: "equipment", label: "Equipment & locations" }, { value: "comms", label: "Communications" }, { value: "kyc", label: "Identity" }]} />
       {tab === "overview" && <div className="grid gap-6 lg:grid-cols-3">
@@ -41,7 +42,7 @@ export default function CustomerDetail() {
         { key: "x", label: "", render: (s: any) => can("subscriptions.manage") && <div className="flex gap-1">
           {s.status === "active" && <Button size="sm" variant="outline" onClick={async () => { await post(`/subscriptions/subscriptions/${s.id}/suspend/`, { reason: "Admin action" }); reload(); }}>Suspend</Button>}
           {s.status === "suspended" && <Button size="sm" variant="outline" onClick={async () => { try { await post(`/subscriptions/subscriptions/${s.id}/restore/`); reload(); } catch (e: any) { toast(e.message, "error"); } }}>Restore</Button>}
-          {can("finance.adjust") && <Button size="sm" variant="ghost" onClick={async () => { const reason = prompt("Reason for activating without payment (audited)"); if (reason) { try { await post(`/subscriptions/subscriptions/${s.id}/manual_activate/`, { reason }); reload(); } catch (e: any) { toast(e.message, "error"); } } }}>Manual activate</Button>}</div> }]} /></Card>}
+          {can("finance.adjust") && <Button size="sm" variant="ghost" onClick={async () => { const reason = await ask("Reason for activating without payment (recorded)", { okLabel: "Activate" }); if (reason) { try { await post(`/subscriptions/subscriptions/${s.id}/manual_activate/`, { reason }); reload(); } catch (e: any) { toast(e.message, "error"); } } }}>Manual activate</Button>}</div> }]} /></Card>}
       {tab === "payments" && <Card><Table rows={d.payments} columns={[{ key: "created_at", label: "Date", render: (p: any) => dt(p.created_at) }, { key: "reference", label: "Ref" }, { key: "mpesa_receipt", label: "Receipt" }, { key: "amount", label: "Amount", render: (p: any) => kes(p.amount) }, { key: "status", label: "Status", render: (p: any) => <Badge>{p.status}</Badge> }]} /></Card>}
       {tab === "support" && <Card><Table rows={d.tickets} columns={[{ key: "number", label: "Ticket" }, { key: "subject", label: "Subject" }, { key: "status", label: "Status", render: (t: any) => <Badge>{t.status}</Badge> }, { key: "created_at", label: "Opened", render: (t: any) => dt(t.created_at) }]} /></Card>}
       {tab === "equipment" && <div className="grid gap-6 lg:grid-cols-2">
@@ -56,7 +57,7 @@ export default function CustomerDetail() {
       {tab === "kyc" && <Card title="Identity documents" subtitle="Only the last 4 characters of document numbers are stored.">
         <Table rows={docs.data?.results ?? []} columns={[{ key: "document_type", label: "Document" }, { key: "document_number_last4", label: "Last 4" }, { key: "status", label: "Status", render: (x: any) => <Badge>{x.status}</Badge> },
           { key: "file", label: "File", render: (x: any) => <a href={x.file} className="link" target="_blank">View</a> },
-          { key: "x", label: "", render: (x: any) => can("customers.verify") && x.status === "pending" && <div className="flex gap-1"><Button size="sm" onClick={async () => { await post(`/customers/documents/${x.id}/review/`, { status: "verified" }); docs.reload(); reload(); }}>Verify</Button><Button size="sm" variant="outline" onClick={async () => { await post(`/customers/documents/${x.id}/review/`, { status: "rejected", notes: prompt("Reason") || "" }); docs.reload(); }}>Reject</Button></div> }]} />
+          { key: "x", label: "", render: (x: any) => can("customers.verify") && x.status === "pending" && <div className="flex gap-1"><Button size="sm" onClick={async () => { await post(`/customers/documents/${x.id}/review/`, { status: "verified" }); docs.reload(); reload(); }}>Verify</Button><Button size="sm" variant="outline" onClick={async () => { const notes = await ask("Why is this document rejected?", { okLabel: "Reject" }); if (notes === null) return; await post(`/customers/documents/${x.id}/review/`, { status: "rejected", notes }); docs.reload(); }}>Reject</Button></div> }]} />
       </Card>}
       <Modal open={modal === "edit"} onClose={() => setModal("")} title="Edit customer" wide>
         <ResourceForm initial={c} fields={[{ name: "customer_type", type: "select", options: ["residential", "business", "institutional", "hotspot"] }, { name: "status", type: "select", options: ["lead", "pending_installation", "active", "suspended", "expired", "closed"] }, { name: "business_name" }, { name: "kra_pin" },

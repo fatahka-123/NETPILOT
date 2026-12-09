@@ -1,4 +1,5 @@
 "use client";
+import { confirmAction } from "@/components/Dialogs";
 /**
  * Generic, fully-wired CRUD screen used across portals: search, filters, pagination,
  * create/edit forms with validation errors from the API, row actions and CSV/PDF export.
@@ -205,7 +206,7 @@ export default function ResourcePage<T extends { id?: any; is_demo?: boolean }>(
 
   const runAction = async (a: RowAction<T>, row: T, extra?: any) => {
     if (a.onClick) return a.onClick(row);
-    if (a.confirm && !confirm(a.confirm)) return;
+    if (a.confirm && !(await confirmAction(a.confirm))) return;
     try {
       const ep = a.endpoint!(row);
       const body = { ...(a.body ? a.body(row) : {}), ...(extra || {}) };
@@ -226,7 +227,7 @@ export default function ResourcePage<T extends { id?: any; is_demo?: boolean }>(
           ))}
           {p.canEdit && <Button size="sm" variant="ghost" aria-label="Edit" onClick={() => setEditing(row)}><Pencil className="h-4 w-4" /></Button>}
           {p.canDelete && <Button size="sm" variant="ghost" aria-label="Delete" onClick={async () => {
-            if (!confirm("Delete this record?")) return;
+            if (!(await confirmAction("Delete this record? This can't be undone.", { danger: true, okLabel: "Delete" }))) return;
             try { await del(`${p.endpoint.split("?")[0]}${(row as any)[lookup]}/`); toast("Deleted"); load(); } catch (e: any) { toast(e.message, "error"); }
           }}><Trash2 className="h-4 w-4 text-red-500" /></Button>}
         </div>
@@ -255,7 +256,13 @@ export default function ResourcePage<T extends { id?: any; is_demo?: boolean }>(
         </div>
         {error ? <ErrorState error={error} retry={load} /> : loading && !data ? <Loading /> : (
           <>
-            <Table columns={columns} rows={rows} onRowClick={p.onRowClick} />
+            <Table columns={columns} rows={rows} onRowClick={p.onRowClick}
+              detailActions={(row, close) => (p.actions?.length || p.canEdit) ? <>
+                {p.actions?.filter((a) => !a.show || a.show(row)).map((a) => (
+                  <Button key={a.label} size="sm" variant="outline" onClick={async () => { if (a.prompt) { close(); setPrompting({ action: a, row }); } else { await runAction(a, row); } }}>{a.label}</Button>
+                ))}
+                {p.canEdit && p.fields && <Button size="sm" onClick={() => { close(); setEditing(row); }}><Pencil className="h-4 w-4" />Edit</Button>}
+              </> : null} />
             <Pagination page={page} count={data?.count ?? rows.length} onPage={setPage} />
           </>
         )}

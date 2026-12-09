@@ -1,4 +1,5 @@
 "use client";
+import { ask } from "@/components/Dialogs";
 import { BadgeCheck, CalendarDays, Flag, MapPin, MessageCircle, Pin, Star } from "lucide-react";
 import { useState } from "react";
 import ResourcePage from "@/components/ResourcePage";
@@ -18,7 +19,7 @@ function useZone() {
 
 function FlagBtn({ type, id }: { type: string; id: number }) {
   const toast = useToast();
-  return <button aria-label="Report" className="text-slate-400 hover:text-red-500" onClick={async () => { const r = prompt("Why are you reporting this? (spam, fraud, abuse, inappropriate, privacy, other — add details)"); if (!r) return; const key = ["spam", "fraud", "abuse", "inappropriate", "privacy"].find((k) => r.toLowerCase().includes(k)) || "other"; await post("/community/flags/", { content_type: type, object_id: id, reason: key, details: r }); toast("Reported to moderators"); }}><Flag className="h-4 w-4" /></button>;
+  return <button aria-label="Report" className="text-slate-400 hover:text-red-500" onClick={async () => { const r = await ask("Why are you reporting this? (spam, fraud, abuse, inappropriate, privacy, other — add details)", { multiline: true }); if (!r) return; const key = ["spam", "fraud", "abuse", "inappropriate", "privacy"].find((k) => r.toLowerCase().includes(k)) || "other"; await post("/community/flags/", { content_type: type, object_id: id, reason: key, details: r }); toast("Reported to moderators"); }}><Flag className="h-4 w-4" /></button>;
 }
 
 function Feed() {
@@ -68,7 +69,7 @@ function Classifieds() {
         <Card key={l.id}><div className="flex justify-between"><Badge tone={l.is_promoted ? "amber" : "blue"}>{l.is_promoted ? "Promoted" : l.kind}</Badge><FlagBtn type="listing" id={l.id} /></div>
           {l.images?.[0] && <img src={l.images[0]} alt="" className="mt-2 h-36 w-full rounded-xl object-cover" />}
           <p className="mt-2 font-semibold">{l.title}</p>{l.price && <p className="font-bold">{kes(l.price)}</p>}<p className="line-clamp-3 text-sm text-slate-500">{l.description}</p><p className="mt-1 text-xs text-slate-500">{l.author_display} · {dt(l.created_at)}</p>
-          <Button size="sm" variant="outline" className="mt-3" onClick={async () => { const m = prompt("Message to the seller"); if (!m) return; await post(`/community/listings/${l.id}/contact/`, { message: m }); toast("Message sent — the seller will reply by email"); }}>Contact</Button>
+          <Button size="sm" variant="outline" className="mt-3" onClick={async () => { const m = await ask("Message to the seller", { multiline: true, okLabel: "Send" }); if (!m) return; await post(`/community/listings/${l.id}/contact/`, { message: m }); toast("Message sent — the seller will reply by email"); }}>Contact</Button>
         </Card>))}</div>}
       <Modal open={creating} onClose={() => setCreating(false)} title="Post a listing">
         <form className="space-y-3" onSubmit={async (e) => { e.preventDefault(); try { await post("/community/listings/", f); setCreating(false); reload(); toast("Listing submitted"); } catch (x: any) { toast(x.message, "error"); } }}>
@@ -134,7 +135,7 @@ function Directory() {
           <p className="line-clamp-3 text-sm">{b.description}</p><p className="mt-2 flex items-center gap-1 text-xs text-slate-500"><MapPin className="h-3 w-3" />{b.address}</p>
           {b.review_count > 0 && <p className="flex items-center gap-1 text-xs"><Star className="h-3 w-3 fill-amber-400 text-amber-400" />{(+b.rating).toFixed(1)} ({b.review_count})</p>}
           {b.phone && <a className="link mt-2 block text-sm" href={`tel:${b.phone}`}>{b.phone}</a>}
-          <Button size="sm" variant="ghost" className="mt-2" onClick={async () => { const r = prompt("Rating 1–5"); const body = r && prompt("Your review"); if (!r || !body) return; try { await post("/community/business-reviews/", { business: b.id, rating: +r, body }); toast("Review submitted"); } catch (x: any) { toast(x.message, "error"); } }}>Review</Button>
+          <Button size="sm" variant="ghost" className="mt-2" onClick={async () => { const r = await ask("Rating 1–5"); const body = r && await ask("Your review", { multiline: true }); if (!r || !body) return; try { await post("/community/business-reviews/", { business: b.id, rating: +r, body }); toast("Review submitted"); } catch (x: any) { toast(x.message, "error"); } }}>Review</Button>
         </Card>))}</div>
       <ResourcePage title="List your business" endpoint="/community/businesses/?mine=1" createEndpoint="/community/businesses/" canCreate canEdit columns={[{ key: "name", label: "My businesses" }, { key: "is_verified", label: "Verified", render: (b: any) => b.is_verified ? "Yes" : "Pending" }]}
         fields={[{ name: "name", required: true }, { name: "category", required: true }, { name: "description", type: "textarea" }, { name: "phone" }, { name: "address" }, { name: "zone", type: "select", optionsFrom: { endpoint: "/coverage/zones/", label: "name" } }]} />

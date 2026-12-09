@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { ToastProvider } from "@/components/ui";
+import { DialogHost } from "@/components/Dialogs";
 import { AuthProvider } from "@/lib/auth";
 import { appearanceScript } from "@/lib/theme-script";
 import "./globals.css";
@@ -21,7 +22,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <head><script dangerouslySetInnerHTML={{ __html: appearanceScript }} /></head>
       <body>
         <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-lg focus:bg-white focus:px-4 focus:py-2">Skip to content</a>
-        <AuthProvider><ToastProvider>{children}</ToastProvider></AuthProvider>
+        <AuthProvider><ToastProvider>{children}<DialogHost /></ToastProvider></AuthProvider>
       </body>
     </html>
   );

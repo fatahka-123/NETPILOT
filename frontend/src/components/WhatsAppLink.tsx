@@ -1,4 +1,5 @@
 "use client";
+import { confirmAction } from "@/components/Dialogs";
 import { accountHref } from "@/lib/portals";
 import { useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
@@ -48,7 +49,7 @@ export default function WhatsAppLink({ compact = false }: { compact?: boolean })
   const linked: any[] = data.linked ?? [];
   const getCode = async () => { try { setCode(await post("/notifications/whatsapp/link/")); } catch (e: any) { toast(e.message, "error"); } };
   const unlink = async (phone: string) => {
-    if (!confirm(`Stop using ${pretty(phone)} for NetPilot on WhatsApp?`)) return;
+    if (!(await confirmAction(`Stop using ${pretty(phone)} for NetPilot on WhatsApp?`, { okLabel: "Stop using it" }))) return;
     try { await del(`/notifications/whatsapp/link/?phone=${phone}`); toast("WhatsApp number unlinked"); reload(); } catch (e: any) { toast(e.message, "error"); }
   };
   if (!data.available && compact) return null;

@@ -194,8 +194,72 @@ export function Tabs({ tabs, value, onChange }: { tabs: { value: string; label: 
 
 /* ---------------------------------------------------------------- Table */
 export type Column<T> = { key: string; label: string; render?: (row: T) => React.ReactNode; className?: string };
-export function Table<T extends { id?: any }>({ columns, rows, onRowClick, empty = "No records yet." }: { columns: Column<T>[]; rows: T[]; onRowClick?: (r: T) => void; empty?: string }) {
+const HIDDEN_KEYS = /(^id$|^pk$|_id$|^public_id$|hash|password|secret|token|^is_demo$|^_)/i;
+const DATE_KEY = /(_at|_on|^date|_date|expires|starts|ends)$/i;
+
+function plainValue(key: string, v: any): React.ReactNode {
+  if (v === null || v === undefined || v === "") return <span className="text-slate-400">—</span>;
+  if (typeof v === "boolean") return v ? "Yes" : "No";
+  if (typeof v === "string" && DATE_KEY.test(key) && /^\d{4}-\d{2}-\d{2}/.test(v)) {
+    const d = new Date(v);
+    if (!isNaN(d.getTime())) return d.toLocaleString("en-KE", v.length > 10 ? { dateStyle: "medium", timeStyle: "short" } : { dateStyle: "medium" });
+  }
+  if (Array.isArray(v)) return v.length ? v.map((x) => (typeof x === "object" ? (x?.name ?? x?.label ?? JSON.stringify(x)) : String(x))).join(", ") : <span className="text-slate-400">none</span>;
+  if (typeof v === "object") {
+    const name = v.name ?? v.label ?? v.title ?? v.display_name;
+    return name ? String(name) : <span className="font-mono text-xs">{JSON.stringify(v).slice(0, 300)}</span>;
+  }
+  return String(v);
+}
+
+/** Everything about one row: the table's own columns first, then the record's other details. */
+export function RowDetails<T>({ row, columns, actions }: { row: T; columns: Column<T>[]; actions?: React.ReactNode }) {
+  const shown = new Set(columns.map((c) => c.key));
+  const rest = Object.entries(row as any).filter(([k, v]) => !shown.has(k) && !HIDDEN_KEYS.test(k) && !(v && typeof v === "object" && !Array.isArray(v) && Object.keys(v).length > 8));
+  return (
+    <div>
+      <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
+        {columns.filter((c) => c.label && c.key !== "_actions").map((c) => (
+          <div key={c.key} className="min-w-0">
+            <dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">{c.label}</dt>
+            <dd className="mt-0.5 break-words text-sm">{c.render ? c.render(row) : plainValue(c.key, (row as any)[c.key])}</dd>
+          </div>
+        ))}
+        {rest.map(([k, v]) => (
+          <div key={k} className="min-w-0">
+            <dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">{titleCase(k)}</dt>
+            <dd className="mt-0.5 break-words text-sm">{plainValue(k, v)}</dd>
+          </div>
+        ))}
+      </dl>
+      {actions && <div className="mt-5 flex flex-wrap gap-2 border-t border-slate-100 pt-4 dark:border-white/10">{actions}</div>}
+    </div>
+  );
+}
+
+const INTERACTIVE = "a,button,input,select,textarea,label,summary,[role=button],[role=link],[contenteditable=true],[data-no-row-click]";
+
+/** A table. Clicking a row opens it (onRowClick) or, by default, shows all its details — so every row responds.
+ *  Buttons, links and form controls inside a row keep doing only their own job. */
+export function Table<T extends { id?: any }>({ columns, rows, onRowClick, empty = "No records yet.", detailTitle, detailActions, noDetails }: {
+  columns: Column<T>[]; rows: T[]; onRowClick?: (r: T) => void; empty?: string;
+  detailTitle?: (r: T) => React.ReactNode; detailActions?: (r: T, close: () => void) => React.ReactNode; noDetails?: boolean;
+}) {
+  const [open, setOpen] = useState<T | null>(null);
   if (!rows.length) return <Empty title={empty} />;
+  const clickable = !!onRowClick || !noDetails;
+  const activate = (r: T, e: React.MouseEvent | React.KeyboardEvent) => {
+    const el = e.target as HTMLElement;
+    if (el !== e.currentTarget && el.closest?.(INTERACTIVE)) return; // a button/link/field in the row does its own job
+    if (window.getSelection?.()?.toString()) return; // selecting text to copy, not opening
+    if (onRowClick) onRowClick(r); else if (!noDetails) setOpen(r);
+  };
+  const first = columns.find((c) => c.label);
+  const heading = (r: T) => {
+    if (detailTitle) return detailTitle(r);
+    const v = (r as any).name ?? (r as any).title ?? (r as any).number ?? (r as any).reference ?? (r as any).display_name ?? (first ? (r as any)[first.key] : null);
+    return typeof v === "string" || typeof v === "number" ? String(v) : "Details";
+  };
   return (
     <div className="overflow-x-auto">
       <table className="min-w-full text-sm">
@@ -204,12 +268,20 @@ export function Table<T extends { id?: any }>({ columns, rows, onRowClick, empty
         </tr></thead>
         <tbody className="divide-y divide-slate-100 dark:divide-white/5">
           {rows.map((r, i) => (
-            <tr key={r.id ?? i} onClick={onRowClick ? () => onRowClick(r) : undefined} className={clsx(onRowClick && "cursor-pointer hover:bg-slate-50 dark:hover:bg-white/5")}>
+            <tr key={r.id ?? i} onClick={clickable ? (e) => activate(r, e) : undefined}
+              tabIndex={clickable ? 0 : undefined} onKeyDown={clickable ? (e) => { if (e.key === "Enter" && e.target === e.currentTarget) activate(r, e); } : undefined}
+              title={clickable && !onRowClick ? "Click for details" : undefined}
+              className={clsx(clickable && "cursor-pointer hover:bg-slate-50 focus:bg-slate-50 focus:outline-none dark:hover:bg-white/5 dark:focus:bg-white/5")}>
               {columns.map((c) => <td key={c.key} className={clsx("px-3 py-3 align-top", c.className)}>{c.render ? c.render(r) : String((r as any)[c.key] ?? "—")}</td>)}
             </tr>
           ))}
         </tbody>
       </table>
+      {open && (
+        <Modal open onClose={() => setOpen(null)} title={String(heading(open) ?? "Details")} wide>
+          <RowDetails row={open} columns={columns} actions={detailActions?.(open, () => setOpen(null))} />
+        </Modal>
+      )}
     </div>
   );
 }

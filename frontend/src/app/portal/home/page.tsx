@@ -1,4 +1,5 @@
 "use client";
+import { ask } from "@/components/Dialogs";
 import { QRCodeSVG } from "qrcode.react";
 import { useState } from "react";
 import ResourcePage, { ResourceForm } from "@/components/ResourcePage";
@@ -22,7 +23,7 @@ function Devices() {
         { key: "is_online", label: "Status", render: (d: any) => <Badge>{d.is_blocked ? "blocked" : d.is_online ? "online" : "offline"}</Badge> },
         { key: "last_seen_at", label: "Last seen", render: (d: any) => dt(d.last_seen_at) },
         { key: "x", label: "", render: (d: any) => <div className="flex gap-1">
-          <Button size="sm" variant="outline" onClick={async () => { const n = prompt("Device name", d.custom_name || d.detected_name); if (n !== null) { await patch(`/home/devices/${d.id}/`, { custom_name: n }); devs.reload(); } }}>Rename</Button>
+          <Button size="sm" variant="outline" onClick={async () => { const n = await ask("Device name", { initial: d.custom_name || d.detected_name, okLabel: "Rename" }); if (n !== null) { await patch(`/home/devices/${d.id}/`, { custom_name: n }); devs.reload(); } }}>Rename</Button>
           <Button size="sm" variant={d.is_blocked ? "primary" : "danger"} onClick={async () => { const r = await post(`/home/devices/${d.id}/${d.is_blocked ? "unblock" : "block"}/`); if (r.router?.applied === false) toast(r.router.reason, "info"); devs.reload(); }}>{d.is_blocked ? "Unblock" : "Block"}</Button></div> }]} />
       <p className="mt-3 text-xs text-slate-500">NetPilot shows device names, addresses and online status only — never browsing history or encrypted traffic.</p>
     </Card>

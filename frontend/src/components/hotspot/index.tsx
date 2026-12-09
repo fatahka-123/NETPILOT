@@ -1,4 +1,5 @@
 "use client";
+import { confirmAction } from "@/components/Dialogs";
 import { useState } from "react";
 import Link from "next/link";
 import { QRCodeCanvas } from "qrcode.react";
@@ -268,7 +269,7 @@ export function LiveSessions() {
   const [loc, setLoc] = useState("");
   const { data, reload } = useApi<any>(`/hotspot/admin/sessions/${loc ? `?location=${loc}` : ""}`, [loc]);
   const cut = async (r: any) => {
-    if (!confirm(`Disconnect ${r.customer} at ${r.location} now? Their remaining time is lost.`)) return;
+    if (!(await confirmAction(`Disconnect ${r.customer} at ${r.location} now? Their remaining time is lost.`, { danger: true, okLabel: "Disconnect" }))) return;
     try { await post(`/hotspot/admin/sessions/${r.id}/disconnect/`); toast("Disconnected"); reload(); } catch (e: any) { toast(e.message, "error"); }
   };
   return (

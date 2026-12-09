@@ -1,5 +1,5 @@
 "use client";
-import { useParams } from "next/navigation";
+import { useParams, usePathname } from "next/navigation";
 import { useState } from "react";
 import { Lines } from "@/components/Charts";
 import { Alert, Badge, Button, Card, DemoBadge, Field, Input, Loading, PageHeader, Stat, Table, useToast } from "@/components/ui";
@@ -11,6 +11,8 @@ import { Cpu, MemoryStick, Timer, Users } from "lucide-react";
 
 export default function RouterDetail() {
   const { id } = useParams<{ id: string }>();
+  // Opened from the admin portal's hotspot routers: go back there, not into Network Operations.
+  const back = usePathname().startsWith("/admin") ? "/admin/hotspot/routers" : "/noc/routers";
   const { can } = useAuth();
   const toast = useToast();
   const r = useApi<any>(`/network/routers/${id}/`);
@@ -26,7 +28,7 @@ export default function RouterDetail() {
   const traffic = series("rx_bps").map((p: any) => ({ t: p.t, mbps: +(p.v / 1e6).toFixed(1) }));
   return (
     <div>
-      <PageHeader back="/noc/routers" title={<span className="flex items-center gap-3">{d.name}<Badge>{d.status}</Badge></span>} subtitle={`${d.model || ""} · RouterOS ${d.routeros_version || "?"} · ${d.host}`}
+      <PageHeader back={back} title={<span className="flex items-center gap-3">{d.name}<Badge>{d.status}</Badge></span>} subtitle={`${d.model || ""} · RouterOS ${d.routeros_version || "?"} · ${d.host}`}
         actions={<><Button variant="outline" onClick={async () => { const x = await post(`/network/routers/${id}/test_connection/`); toast(x.ok ? `Connected: ${x.identity}` : x.error, x.ok ? "success" : "error"); }}>Test connection</Button>
           {can("network.manage") && <Button variant="outline" onClick={() => download(`/network/routers/${id}/setup_script/`, `netpilot-router-${id}.rsc`)}>Setup script</Button>}
           <Button onClick={async () => { await post(`/network/routers/${id}/poll/`); r.reload(); m.reload(); ifs.reload(); }}>Poll now</Button></>} />

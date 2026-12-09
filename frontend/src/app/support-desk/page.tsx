@@ -1,4 +1,5 @@
 "use client";
+import { ask } from "@/components/Dialogs";
 import { useState, useEffect } from "react";
 import ResourcePage, { dateCol } from "@/components/ResourcePage";
 import { Badge, Button, Card, Field, Input, Loading, Modal, Select, Textarea, useToast, ErrorState } from "@/components/ui";
@@ -37,8 +38,8 @@ function TicketPanel({ id, close }: { id: number; close: () => void }) {
         <Card title="Actions">
           <div className="space-y-2">
             {can("support.assign") && <Field label="Assign to"><Select value={t.assigned_to || ""} onChange={(e) => act("assign", { user: e.target.value })} placeholder="Unassigned" options={(staff.data?.results ?? []).map((u: any) => ({ value: u.id, label: u.full_name || u.email }))} /></Field>}
-            <Field label="Status"><Select value={t.status} onChange={(e) => act("set_status", { status: e.target.value, summary: e.target.value === "resolved" ? prompt("Resolution summary") || "" : "" })} options={["open", "assigned", "in_progress", "awaiting_customer", "escalated", "resolved", "closed"]} /></Field>
-            <Button variant="outline" className="w-full" onClick={() => act("escalate", { reason: prompt("Escalation reason") || "Needs senior review" })}>Escalate</Button>
+            <Field label="Status"><Select value={t.status} onChange={async (e) => { const status = e.target.value; let summary = ""; if (status === "resolved") { const s = await ask("Resolution summary", { multiline: true, okLabel: "Mark resolved" }); if (s === null) return; summary = s; } act("set_status", { status, summary }); }} options={["open", "assigned", "in_progress", "awaiting_customer", "escalated", "resolved", "closed"]} /></Field>
+            <Button variant="outline" className="w-full" onClick={async () => { const reason = await ask("Escalation reason", { okLabel: "Escalate" }); if (reason !== null) act("escalate", { reason }); }}>Escalate</Button>
             <Button variant="outline" className="w-full" onClick={() => act("request_technician")}>Create technician job</Button>
             <Button variant="ghost" className="w-full" onClick={close}>Close panel</Button>
           </div>

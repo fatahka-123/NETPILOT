@@ -1,4 +1,5 @@
 "use client";
+import { ask } from "@/components/Dialogs";
 import { useState } from "react";
 import PaymentFlow from "@/components/PaymentFlow";
 import ResourcePage, { dateCol, statusCol } from "@/components/ResourcePage";
@@ -31,7 +32,7 @@ export default function Orders() {
         actions={[{ label: "Pay", onClick: (o: any) => setPaying(o), show: (o: any) => o.status === "pending_payment" },
           { label: "Confirm delivery", endpoint: (o: any) => `/market/orders/${o.id}/confirm_delivery/`, show: (o: any) => ["shipped", "processing", "paid"].includes(o.status), confirm: "Confirm you received this order? Payment will be released to the vendor." },
           { label: "Cancel", endpoint: (o: any) => `/market/orders/${o.id}/cancel/`, show: (o: any) => ["pending_payment", "paid"].includes(o.status), confirm: "Cancel this order?" },
-          { label: "Open dispute", onClick: async (o: any) => { const d = prompt("Describe the problem"); if (!d) return; try { await post("/market/disputes/", { order: o.id, reason: "other", description: d }); toast("Dispute opened"); } catch (e: any) { toast(e.message, "error"); } }, show: (o: any) => ["paid", "processing", "shipped", "delivered"].includes(o.status) }]} /> },
+          { label: "Open dispute", onClick: async (o: any) => { const d = await ask("Describe the problem", { multiline: true, okLabel: "Open dispute" }); if (!d) return; try { await post("/market/disputes/", { order: o.id, reason: "other", description: d }); toast("Dispute opened"); } catch (e: any) { toast(e.message, "error"); } }, show: (o: any) => ["paid", "processing", "shipped", "delivered"].includes(o.status) }]} /> },
       { value: "quotes", label: "Quotes", render: () => <ResourcePage title="Quote requests" endpoint="/market/quotes/" columns={[{ key: "details", label: "Request" }, { key: "quantity", label: "Qty" }, statusCol(), { key: "quoted_amount", label: "Quote", render: (q: any) => q.quoted_amount ? kes(q.quoted_amount) : "—" }, { key: "vendor_notes", label: "Vendor notes" }, { key: "valid_until", label: "Valid until" }]}
         actions={[{ label: "Accept & order", endpoint: (q: any) => `/market/quotes/${q.id}/accept/`, show: (q: any) => q.status === "quoted" && q.buyer === user?.id, prompt: { field: "delivery_address", label: "Delivery address" } }]} /> },
       { value: "messages", label: "Messages", render: () => <Inquiries /> },

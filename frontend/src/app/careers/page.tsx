@@ -1,4 +1,5 @@
 "use client";
+import { ask } from "@/components/Dialogs";
 import { BadgeCheck, Bookmark, Flag, MapPin, Search, ShieldAlert } from "lucide-react";
 import { useState } from "react";
 import AssistantChat from "@/components/AssistantChat";
@@ -29,7 +30,7 @@ function JobDetail({ job, close }: { job: any; close: () => void }) {
         <Field label="Cover letter"><Textarea rows={5} value={cover} onChange={(e) => setCover(e.target.value)} required /></Field>
         {job.job_type === "freelance" && <Field label="Your rate (KES)"><Input type="number" value={rate} onChange={(e) => setRate(e.target.value)} /></Field>}
         <div className="flex gap-2"><Button type="submit">Apply (uses your profile CV)</Button><Button type="button" variant="outline" onClick={() => post(`/careers/jobs/${job.id}/save/`).then(() => toast("Saved"))}><Bookmark className="h-4 w-4" />Save</Button>
-          <Button type="button" variant="ghost" onClick={async () => { const d = prompt("What's wrong with this listing?"); if (d) { await post(`/careers/jobs/${job.id}/report/`, { reason: "fraud", details: d }); toast("Reported — thank you"); } }}><Flag className="h-4 w-4" />Report</Button></div>
+          <Button type="button" variant="ghost" onClick={async () => { const d = await ask("What's wrong with this listing?", { multiline: true, okLabel: "Report" }); if (d) { await post(`/careers/jobs/${job.id}/report/`, { reason: "fraud", details: d }); toast("Reported — thank you"); } }}><Flag className="h-4 w-4" />Report</Button></div>
       </form>
     </div>
   );

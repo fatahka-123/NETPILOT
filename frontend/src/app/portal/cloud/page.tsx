@@ -1,4 +1,5 @@
 "use client";
+import { ask, confirmAction } from "@/components/Dialogs";
 import { Download, Folder, Share2, Trash2, Upload } from "lucide-react";
 import { useRef, useState } from "react";
 import { Alert, Badge, Button, Card, Field, Input, Loading, Modal, PageHeader, Table, useToast } from "@/components/ui";
@@ -25,7 +26,7 @@ export default function CloudPage() {
   return (
     <div>
       <PageHeader title="Cloud storage" subtitle={`${a.plan_detail?.name} plan`} actions={<>
-        <Button variant="outline" onClick={async () => { const n = prompt("Folder name"); if (n) { await post("/cloud/folders/", { name: n, parent: folder }); folders.reload(); } }}><Folder className="h-4 w-4" />New folder</Button>
+        <Button variant="outline" onClick={async () => { const n = await ask("Folder name", { okLabel: "Create" }); if (n) { await post("/cloud/folders/", { name: n, parent: folder }); folders.reload(); } }}><Folder className="h-4 w-4" />New folder</Button>
         <Button loading={busy} onClick={() => input.current?.click()}><Upload className="h-4 w-4" />Upload</Button>
         <input ref={input} type="file" hidden multiple onChange={async (e) => {
           setBusy(true);
@@ -46,7 +47,7 @@ export default function CloudPage() {
           { key: "x", label: "", render: (f: any) => <div className="flex justify-end gap-1">
             <Button size="sm" variant="ghost" aria-label="Download" onClick={() => download(`/cloud/files/${f.id}/download/`, f.name)}><Download className="h-4 w-4" /></Button>
             <Button size="sm" variant="ghost" aria-label="Share" onClick={() => { setShare(f); setShareResult(null); }}><Share2 className="h-4 w-4" /></Button>
-            <Button size="sm" variant="ghost" aria-label="Delete" onClick={async () => { if (confirm("Move to trash?")) { await del(`/cloud/files/${f.id}/`); files.reload(); acct.reload(); } }}><Trash2 className="h-4 w-4 text-red-500" /></Button></div> }]} />
+            <Button size="sm" variant="ghost" aria-label="Delete" onClick={async () => { if (await confirmAction("Move this file to the trash?", { danger: true, okLabel: "Move to trash" })) { await del(`/cloud/files/${f.id}/`); files.reload(); acct.reload(); } }}><Trash2 className="h-4 w-4 text-red-500" /></Button></div> }]} />
       </Card>
       <Card className="mt-6" title="Backups">
         {(a.backup_status ?? []).length ? <Table rows={a.backup_status} columns={[{ key: "device_name", label: "Device" }, { key: "source", label: "Source" }, { key: "last_status", label: "Status", render: (b: any) => <Badge>{b.last_status}</Badge> }, { key: "last_run_at", label: "Last run", render: (b: any) => dt(b.last_run_at) }]} />
