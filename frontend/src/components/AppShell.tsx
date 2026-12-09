@@ -117,11 +117,20 @@ export default function AppShell({ nav, children, portal, allow }: { nav: NavGro
   useEffect(() => { setOpen(false); }, [path]);
   // Keep the page you're on visible in the side panel (it's taller than most screens).
   const navRef = useRef<HTMLDivElement>(null);
+  const fromPanel = useRef(false); // the page was chosen in the panel itself: leave the panel exactly where it is
   const [moreBelow, setMoreBelow] = useState(false);
   const measure = () => { const el = navRef.current; if (el) setMoreBelow(el.scrollTop + el.clientHeight < el.scrollHeight - 8); };
   useEffect(() => {
     const el = navRef.current;
-    el?.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView({ block: "center" });
+    const item = el?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (el && item && !fromPanel.current) {
+      // Opened some other way (directly, from a link or the back button): bring the current page's item fully into view.
+      const box = el.getBoundingClientRect(), r = item.getBoundingClientRect();
+      if (r.bottom <= box.top || r.top >= box.bottom) el.scrollTop += r.top - box.top - (box.height - r.height) / 2;
+      else if (r.top < box.top) el.scrollTop -= box.top - r.top + 8;
+      else if (r.bottom > box.bottom - 40) el.scrollTop += r.bottom - box.bottom + 48;
+    }
+    fromPanel.current = false;
     measure();
   }, [path, !!user]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -164,7 +173,7 @@ export default function AppShell({ nav, children, portal, allow }: { nav: NavGro
               // A link into a different portal opens in a new tab, so this portal (and its side panel) stays put.
               const elsewhere = STAFF_ROLES.includes(user.role) && !!areaOf(i.href) && areaOf(i.href) !== areaOf(path);
               return (
-                <Link key={i.href} href={i.href} aria-current={active ? "page" : undefined} onClick={() => setOpen(false)}
+                <Link key={i.href} href={i.href} aria-current={active ? "page" : undefined} onClick={() => { fromPanel.current = true; setOpen(false); }}
                   target={elsewhere ? "_blank" : undefined} rel={elsewhere ? "noopener" : undefined}
                   title={elsewhere ? `Opens the ${portalFor(i.href)?.name ?? "AI Intelligence Centre"} in a new tab` : undefined}
                   className={clsx("flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition", active ? "bg-electric-500 text-white shadow" : "text-navy-100 hover:bg-white/10 hover:text-white")}>

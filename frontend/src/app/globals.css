@@ -34,7 +34,7 @@
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 
 /* Side panel: a slim but visible scroll bar, so it's clear there are more sections below. */
-.np-sidebar-scroll { scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.28) transparent; }
+.np-sidebar-scroll { scroll-behavior: smooth; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.28) transparent; }
 .np-sidebar-scroll::-webkit-scrollbar { width: 6px; }
 .np-sidebar-scroll::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.28); border-radius: 9999px; }
 .np-sidebar-scroll::-webkit-scrollbar-track { background: transparent; }
