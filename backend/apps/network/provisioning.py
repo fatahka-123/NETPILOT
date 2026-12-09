@@ -108,9 +108,17 @@ def _radius_write(subscription, acct, pkg, fup, enabled):
                               static_ip=acct.remote_address, access_until=access_until(subscription))
 
 
+def _admin_off(subscription):
+    """An admin switched this customer's router off: keep the login blocked whatever payments/renewals say."""
+    from .cpe import switched_off
+
+    return switched_off(subscription)
+
+
 def provision(subscription):
-    """Create/refresh the subscriber on RADIUS and/or router and enable access."""
+    """Create/refresh the subscriber on RADIUS and/or router and enable access (unless an admin switched it off)."""
     pkg = subscription.package.internet
+    allow = not _admin_off(subscription)
     router = _pick_router(subscription)
     if router is None:
         raise IntegrationError("No managed router available to provision this subscriber", kind="mikrotik", retryable=False)
@@ -120,20 +128,20 @@ def provision(subscription):
     try:
         if router.provisioning_method == "radius":
             existed = radius.RadiusAccount.objects.filter(username=acct.username).exists()
-            job.step("radius.upsert", lambda: {"status": _radius_write(subscription, acct, pkg, fup, True).sync_status,
+            job.step("radius.upsert", lambda: {"status": _radius_write(subscription, acct, pkg, fup, allow).sync_status,
                                                "simulated": integration_mode("freeradius") == "demo"},
                 undo=None if existed else (lambda: radius.delete_user(acct.username)))
         else:
             job.step("router.ensure_profile", lambda: mikrotik.call(router, "ensure_ppp_profile", _profile_name(pkg, fup), pkg.rate_limit(fup=fup)))
             job.step("router.upsert_secret", lambda: mikrotik.call(router, "upsert_ppp_secret", acct.username, acct.password,
-                                                                    _profile_name(pkg, fup), acct.remote_address, False,
+                                                                    _profile_name(pkg, fup), acct.remote_address, not allow,
                                                                     f"NetPilot {subscription.customer.account_number}"),
                      undo=lambda: mikrotik.call(router, "remove_ppp_secret", acct.username))
 
             def verify():
                 # Read back what the router now holds: the subscriber exists, is enabled and has the paid profile.
                 row = mikrotik.call(router, "get_ppp_secret", acct.username)
-                if not row or row.get("disabled") or row.get("profile") != _profile_name(pkg, fup):
+                if not row or bool(row.get("disabled")) == allow or row.get("profile") != _profile_name(pkg, fup):
                     raise IntegrationError(f"Router did not confirm the change for {acct.username}: {row}", kind="mikrotik")
                 return {"verified": True, **({"simulated": True} if row.get("simulated") else {})}
 
@@ -145,7 +153,7 @@ def provision(subscription):
         raise
     finished = job.done()
     acct.router = router
-    acct.is_enabled = True
+    acct.is_enabled = allow
     acct.profile = pkg.profile_name
     acct.sync_status = "demo" if finished.status == "simulated" else "synced"
     acct.applied_rate = pkg.rate_limit(fup=fup)
@@ -157,6 +165,8 @@ def provision(subscription):
 
 
 def set_access(subscription, enabled: bool, action):
+    if enabled and _admin_off(subscription):
+        enabled = False  # the admin switch wins over payments and renewals
     acct = getattr(subscription, "pppoe", None)
     if acct is None:
         if enabled:

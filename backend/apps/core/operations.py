@@ -157,10 +157,18 @@ def audit_paid_access():
     names = list(allowed)
     accts = {a.username: a for a in PPPoEAccount.objects.filter(username__in=names).select_related("subscription")}
     codes = {v.code: v for v in Voucher.objects.filter(code__in=names).only("code", "status")}
+    from apps.network.cpe import plan_paid
+    from apps.network.models import CustomerRouter
+
+    setup_ok = {r.setup_login for r in CustomerRouter.objects.filter(state="assigned", admin_enabled=True,
+                                                                       setup_login__in=names).select_related("subscription")
+                if plan_paid(r.subscription)}
     for name, on in allowed.items():
         if not on:
             continue
         acct, code = accts.get(name), codes.get(name)
+        if acct is None and code is None and name in setup_ok:
+            continue  # a customer router's temporary setup login (reaches only NetPilot, paid plan, 24 h)
         if acct is None and code is None:
             radius.set_enabled(name, False)
             out["unknown_blocked"] += 1

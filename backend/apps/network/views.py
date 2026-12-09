@@ -548,3 +548,229 @@ class HealthBoardView(views.APIView):
             "problems": [{"severity": a.severity, "title": a.title, "detail": a.detail, "since": a.created_at,
                           "count": a.count} for a in ops[:30]],
         })
+
+
+# ------------------------------------------------------------------------------------------------ customer routers
+from django.http import HttpResponse  # noqa: E402
+from rest_framework import serializers as drf_serializers, viewsets  # noqa: E402
+
+from . import cpe  # noqa: E402
+from .models import CustomerRouter  # noqa: E402
+
+
+class CustomerRouterSerializer(drf_serializers.ModelSerializer):
+    online = drf_serializers.BooleanField(read_only=True)
+    customer_name = drf_serializers.CharField(source="customer.display_name", read_only=True, default=None)
+    account_number = drf_serializers.CharField(source="customer.account_number", read_only=True, default=None)
+    plan = drf_serializers.CharField(source="subscription.package.name", read_only=True, default=None)
+    plan_status = drf_serializers.CharField(source="subscription.status", read_only=True, default=None)
+    work_order_number = drf_serializers.CharField(source="work_order.number", read_only=True, default=None)
+    switched_by_name = drf_serializers.SerializerMethodField()
+    has_setup_key = drf_serializers.SerializerMethodField()
+
+    class Meta:
+        model = CustomerRouter
+        exclude = ["setup_key_hash", "device_token_hash"]
+
+    def get_switched_by_name(self, obj):
+        return (obj.switched_by.get_full_name() or obj.switched_by.email) if obj.switched_by_id else None
+
+    def get_has_setup_key(self, obj):
+        return bool(obj.setup_key_hash)
+
+
+def _need(request, code, what):
+    if not request.user.has_code(code):
+        raise PermissionDenied(f"You don't have permission to {what}.")
+
+
+def _text(body, status=200, name=None):
+    resp = HttpResponse(body, status=status, content_type="text/plain; charset=utf-8")
+    if name:
+        resp["Content-Disposition"] = f'attachment; filename="{name}"'
+    return resp
+
+
+class CustomerRouterViewSet(viewsets.ReadOnlyModelViewSet):
+    """Every router installed at customers' homes: live status, and the controls (on/off, restart, setup)."""
+
+    serializer_class = CustomerRouterSerializer
+    permission_classes = [permissions.IsAuthenticated]
+    filterset_fields = ["state", "admin_enabled", "customer"]
+    search_fields = ["serial_number", "mac_address", "label", "customer__account_number", "customer__user__first_name",
+                     "customer__user__last_name", "customer__company_name"]
+
+    def get_queryset(self):
+        _need(self.request, "network.view", "see customer routers")
+        qs = CustomerRouter.objects.select_related("customer__user", "subscription__package", "work_order", "switched_by")
+        status = self.request.query_params.get("status")
+        recent = timezone.now() - timedelta(seconds=CustomerRouter.ONLINE_WITHIN)
+        if status == "online":
+            qs = qs.filter(state="active", last_seen_at__gte=recent)
+        elif status == "offline":
+            qs = qs.filter(state="active").exclude(last_seen_at__gte=recent)
+        elif status == "off":
+            qs = qs.filter(admin_enabled=False)
+        return qs
+
+    @decorators.action(detail=False, methods=["get"])
+    def summary(self, request):
+        _need(request, "network.view", "see customer routers")
+        recent = timezone.now() - timedelta(seconds=CustomerRouter.ONLINE_WITHIN)
+        qs = CustomerRouter.objects.all()
+        active = qs.filter(state="active")
+        return response.Response({
+            "total": qs.exclude(state="retired").count(), "in_stock": qs.filter(state="in_stock").count(),
+            "waiting_setup": qs.filter(state="assigned").count(),
+            "online": active.filter(last_seen_at__gte=recent).count(),
+            "offline": active.exclude(last_seen_at__gte=recent).count(),
+            "switched_off": qs.filter(admin_enabled=False).exclude(state="retired").count(),
+        })
+
+    @decorators.action(detail=False, methods=["post"])
+    def register(self, request):
+        _need(request, "network.manage", "register routers")
+        try:
+            r = cpe.register(request.data.get("serial_number"), request.data.get("mac_address", ""),
+                             request.data.get("model", ""), request.data.get("label", ""), by=request.user)
+            key, script = cpe.issue_setup_key(r, by=request.user)
+        except ValueError as exc:
+            raise ValidationError({"detail": str(exc)})
+        return response.Response({"router": CustomerRouterSerializer(r).data, "setup_key": key, "bootstrap": script}, status=201)
+
+    @decorators.action(detail=True, methods=["post"], url_path="setup-key")
+    def setup_key(self, request, pk=None):
+        """A new one-time setup key + bootstrap script (shown once). Revokes the router's current setup."""
+        _need(request, "network.manage", "issue setup keys")
+        r = self.get_object()
+        try:
+            key, script = cpe.issue_setup_key(r, by=request.user)
+        except ValueError as exc:
+            raise ValidationError({"detail": str(exc)})
+        return response.Response({"router": CustomerRouterSerializer(r).data, "setup_key": key, "bootstrap": script})
+
+    @decorators.action(detail=True, methods=["post"])
+    def assign(self, request, pk=None):
+        from apps.customers.models import Customer
+
+        _need(request, "network.manage", "assign routers")
+        r = self.get_object()
+        cust = Customer.objects.filter(account_number__iexact=str(request.data.get("account_number", "")).strip()).first()
+        if cust is None:
+            raise ValidationError({"account_number": "No customer with this account number."})
+        try:
+            cpe.assign(r, cust, request.user)
+        except ValueError as exc:
+            raise ValidationError({"detail": str(exc)})
+        r.refresh_from_db()
+        return response.Response(CustomerRouterSerializer(r).data)
+
+    @decorators.action(detail=True, methods=["post"])
+    def switch(self, request, pk=None):
+        _need(request, "network.provision", "switch customer routers on or off")
+        r = self.get_object()
+        try:
+            cpe.switch(r, bool(request.data.get("on")), request.user, request.data.get("reason", ""))
+        except ValueError as exc:
+            raise ValidationError({"reason": str(exc)})
+        r.refresh_from_db()
+        return response.Response(CustomerRouterSerializer(r).data)
+
+    @decorators.action(detail=True, methods=["post"])
+    def restart(self, request, pk=None):
+        _need(request, "network.provision", "restart customer routers")
+        r = self.get_object()
+        if r.state != "active":
+            raise ValidationError({"detail": "Only a router that's set up can be restarted."})
+        cpe.request_restart(r, request.user)
+        return response.Response({"detail": "The router will restart at its next check-in (within a minute, if it's online).",
+                                  **CustomerRouterSerializer(r).data})
+
+    @decorators.action(detail=True, methods=["post"])
+    def retire(self, request, pk=None):
+        _need(request, "network.manage", "retire routers")
+        r = cpe.retire(self.get_object(), request.user)
+        return response.Response(CustomerRouterSerializer(r).data)
+
+
+class TechRouterInstallView(views.APIView):
+    """A technician connects a registered router to the customer on their own open job (scans/types the serial)."""
+
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request):
+        from apps.customers.models import Customer
+
+        r = CustomerRouter.objects.filter(serial_number__iexact=cpe.clean_serial(request.data.get("serial_number"))).first()
+        if r is None:
+            raise ValidationError({"serial_number": "This router isn't registered. Ask the store to register it first."})
+        cust = Customer.objects.filter(account_number__iexact=str(request.data.get("account_number", "")).strip()).first()
+        if cust is None:
+            raise ValidationError({"account_number": "No customer with this account number."})
+        allowed, wo = cpe.can_assign(request.user, cust)
+        if not allowed:
+            raise PermissionDenied("You can only install a router for a customer on one of your open jobs.")
+        try:
+            cpe.assign(r, cust, request.user, work_order=wo)
+        except ValueError as exc:
+            raise ValidationError({"detail": str(exc)})
+        r.refresh_from_db()
+        paid = cpe.plan_paid(r.subscription)
+        return response.Response({
+            "serial_number": r.serial_number, "customer": str(cust), "state": r.state, "paid": paid,
+            "message": ("Connected. Plug the router's port 1 (ether1) into the NetPilot line: it sets itself up within a few "
+                        "minutes." if paid else "Connected, but the customer hasn't paid yet: the router will set itself up "
+                        "as soon as they pay."),
+            "has_setup_key": bool(r.setup_key_hash) or r.state == "active",
+        })
+
+
+def _client_ip(request):
+    return (request.META.get("HTTP_X_FORWARDED_FOR", "").split(",")[0].strip() or request.META.get("REMOTE_ADDR")) or None
+
+
+def _too_many(request, kind, limit):
+    from django.core.cache import cache
+
+    key = f"cpe-{kind}:{_client_ip(request)}"
+    n = cache.get_or_set(key, 0, 3600)
+    try:
+        n = cache.incr(key)
+    except ValueError:
+        cache.set(key, 1, 3600)
+        n = 1
+    return n > limit
+
+
+class CPESetupView(views.APIView):
+    """A customer router asks for its settings. Plain-text RouterOS answers (the router imports them)."""
+
+    permission_classes = [permissions.AllowAny]
+    authentication_classes = []
+
+    def post(self, request):
+        if _too_many(request, "setup", 30):
+            return _text(':log warning "NetPilot: too many setup attempts, try later"\n', status=429)
+        try:
+            router, script = cpe.setup(request.data.get("serial"), request.data.get("mac"), request.data.get("key"),
+                                       ip=_client_ip(request))
+        except cpe.Refused as exc:
+            if exc.alert:
+                cpe._alert(*exc.alert)
+            msg = str(exc).replace('"', "'")
+            return _text(f':log warning "NetPilot: {msg}"\n', status=exc.status)
+        return _text(script)
+
+
+class CPECheckinView(views.APIView):
+    permission_classes = [permissions.AllowAny]
+    authentication_classes = []
+
+    def post(self, request):
+        if _too_many(request, "checkin", 600):
+            return _text("", status=429)
+        try:
+            _router, script = cpe.checkin(request.META.get("HTTP_X_NETPILOT_DEVICE", ""), request.data, ip=_client_ip(request))
+        except cpe.Refused:
+            return _text(':log warning "NetPilot: check-in refused"\n', status=403)
+        return _text(script)

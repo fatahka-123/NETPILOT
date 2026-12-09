@@ -398,3 +398,64 @@ class RouterCommand(TimeStampedModel):
 
     def __str__(self):
         return f"{self.router} {self.action} {self.key} ({self.status})"
+
+
+class CustomerRouter(TimeStampedModel):
+    """A router installed at a customer's home that sets itself up and reports in (zero-touch).
+
+    Safeguards: only routers registered here (serial + MAC) can ever get settings; each gets a one-time setup key;
+    settings are only handed out when the customer's plan is paid and the router was assigned by staff or by the
+    technician on that customer's open installation job; afterwards the router proves itself with its own device
+    token. The admin on/off switch overrides payments and renewals until switched back on."""
+
+    STATE_CHOICES = [("in_stock", "In stock"), ("assigned", "Assigned, waiting for setup"),
+                     ("active", "Set up and working"), ("retired", "Retired")]
+    serial_number = models.CharField(max_length=60, unique=True)
+    mac_address = models.CharField(max_length=17, blank=True, help_text="Its WAN (ether1) MAC; checked at setup")
+    model = models.CharField(max_length=60, blank=True)
+    label = models.CharField(max_length=100, blank=True)
+    state = models.CharField(max_length=10, choices=STATE_CHOICES, default="in_stock", db_index=True)
+    customer = models.ForeignKey("customers.Customer", on_delete=models.SET_NULL, null=True, blank=True, related_name="routers")
+    subscription = models.ForeignKey("subscriptions.Subscription", on_delete=models.SET_NULL, null=True, blank=True,
+                                     related_name="customer_routers")
+    work_order = models.ForeignKey("support.WorkOrder", on_delete=models.SET_NULL, null=True, blank=True, related_name="customer_routers")
+    assigned_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    assigned_at = models.DateTimeField(null=True, blank=True)
+    # One-time setup key (only its hash is kept) and the device token the router uses afterwards.
+    setup_key_hash = models.CharField(max_length=128, blank=True)
+    setup_key_issued_at = models.DateTimeField(null=True, blank=True)
+    setup_completed_at = models.DateTimeField(null=True, blank=True)
+    setup_login = models.CharField(max_length=64, blank=True, help_text="Temporary login that can only reach NetPilot")
+    device_token_hash = models.CharField(max_length=128, blank=True)
+    # The admin switch. Off = no internet through this router whatever the payments say, until switched back on.
+    admin_enabled = models.BooleanField(default=True)
+    switched_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    switched_at = models.DateTimeField(null=True, blank=True)
+    switch_reason = models.CharField(max_length=200, blank=True)
+    pending_restart = models.BooleanField(default=False)
+    # What the router last reported.
+    last_seen_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    last_ip = models.GenericIPAddressField(null=True, blank=True)
+    uptime_seconds = models.BigIntegerField(null=True, blank=True)
+    cpu_load = models.FloatField(null=True, blank=True)
+    free_memory_mb = models.FloatField(null=True, blank=True)
+    firmware = models.CharField(max_length=40, blank=True)
+    board = models.CharField(max_length=60, blank=True)
+    internet_up = models.BooleanField(null=True)
+    wifi_clients = models.PositiveIntegerField(null=True, blank=True)
+    reported_login = models.CharField(max_length=64, blank=True)
+    offline_alerted_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.model or 'Router'} {self.serial_number}"
+
+    ONLINE_WITHIN = 180  # seconds: routers report every minute
+
+    @property
+    def online(self):
+        from django.utils import timezone
+
+        return bool(self.last_seen_at and (timezone.now() - self.last_seen_at).total_seconds() < self.ONLINE_WITHIN)

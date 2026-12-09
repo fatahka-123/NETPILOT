@@ -264,6 +264,7 @@ CELERY_BEAT_SCHEDULE = {
     "fair-usage": {"task": "apps.subscriptions.tasks.check_fair_usage", "schedule": 900.0},
     "router-session-audit": {"task": "apps.core.tasks.audit_router_sessions", "schedule": 300.0},
     "paid-access-audit": {"task": "apps.core.tasks.audit_paid_access", "schedule": 300.0},
+    "customer-routers": {"task": "apps.core.tasks.watch_customer_routers", "schedule": 120.0},
     "ops-watch": {"task": "apps.core.tasks.ops_watch", "schedule": 300.0},
     "daily-report": {"task": "apps.core.tasks.daily_report", "schedule": 3600.0},
     "sync-hotspot-usage": {"task": "apps.hotspot.tasks.sync_hotspot_usage", "schedule": 180.0},

@@ -20,6 +20,7 @@ def core_router_script(router):
     ident = router.identity or f"netpilot-{router.pk}"
     me = tunnel_address(router)
     radius_endpoint = getattr(settings, "RADIUS_SERVER_ADDRESS", "") or "<RADIUS-SERVER-PUBLIC-IP>"
+    netpilot_host = settings.PUBLIC_SITE_URL.split("://", 1)[-1].split("/")[0].split(":")[0] or "<NETPILOT-ADDRESS>"
     lines = [
         f"# NetPilot site router — {router.name} (NetPilot router #{router.pk})",
         "# Paste into Winbox → New Terminal. Replace every <ANGLE BRACKET> value first. Safe to read top to bottom.",
@@ -58,12 +59,23 @@ def core_router_script(router):
         "/interface pppoe-server server add service-name=NetPilot interface=bridge-customers default-profile=netpilot-pppoe "
         "authentication=pap,chap,mschap2 one-session-per-host=yes disabled=no",
         "",
-        "# 5. A limited API user so NetPilot can read health and disconnect sessions (never the admin account).",
+        "# 5. Customer routers that set themselves up: their temporary setup login (from RADIUS, profile np-setup)",
+        "#    can reach only NetPilot (and DNS) at 2 Mbps — no internet until the customer's own login is in place.",
+        "/ppp profile add name=np-setup local-address=100.64.10.1 remote-address=pppoe-pool dns-server=1.1.1.1 "
+        "address-list=np-setup only-one=yes rate-limit=2M/2M comment=\"NetPilot: router setup only\"",
+        f"/ip firewall address-list add list=np-server address={netpilot_host} comment=\"NetPilot server\"",
+        "/ip firewall filter add chain=forward src-address-list=np-setup protocol=udp dst-port=53 action=accept "
+        "comment=\"NetPilot setup: DNS\"",
+        "/ip firewall filter add chain=forward src-address-list=np-setup dst-address-list=np-server protocol=tcp "
+        "dst-port=443 action=accept comment=\"NetPilot setup: reach NetPilot only\"",
+        "/ip firewall filter add chain=forward src-address-list=np-setup action=drop comment=\"NetPilot setup: nothing else\"",
+        "",
+        "# 6. A limited API user so NetPilot can read health and disconnect sessions (never the admin account).",
         "/user group add name=netpilot policy=read,write,api,!ftp,!ssh,!telnet,!winbox,!web,!password,!policy,!reboot,!sensitive",
         "/user add name=netpilot group=netpilot password=\"<CHOOSE-A-STRONG-PASSWORD>\"",
         "/ip service set api disabled=yes",
         "/ip service set api-ssl disabled=no address=10.88.0.0/24",
         "",
-        "# 6. Check: /ping 10.88.0.1   (tunnel up)   then connect a test customer and look in NetPilot → Network health.",
+        "# 7. Check: /ping 10.88.0.1   (tunnel up)   then connect a test customer and look in NetPilot → Network health.",
     ]
     return "\n".join(lines) + "\n"

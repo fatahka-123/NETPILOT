@@ -21,6 +21,7 @@ router.register("incidents", views.NetworkIncidentViewSet)
 router.register("config-changes", views.ConfigChangeViewSet)
 router.register("provisioning-jobs", views.ProvisioningJobViewSet)
 router.register("agent-tokens", views.AgentTokenViewSet)
+router.register("customer-routers", views.CustomerRouterViewSet, basename="customer-router")
 
 urlpatterns = [
     path("overview/", views.OverviewView.as_view()),
@@ -28,4 +29,7 @@ urlpatterns = [
     path("reports/", views.NetworkReportView.as_view()),
     path("ingest/", views.AgentIngestView.as_view()),
     path("health-board/", views.HealthBoardView.as_view()),
+    path("customer-routers/install/", views.TechRouterInstallView.as_view()),
+    path("cpe/setup/", views.CPESetupView.as_view()),
+    path("cpe/checkin/", views.CPECheckinView.as_view()),
 ] + router.urls
