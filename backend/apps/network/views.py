@@ -7,6 +7,7 @@ from django.utils.dateparse import parse_datetime
 from rest_framework import decorators, permissions, response, views
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
+from apps.core.exceptions import IntegrationError
 from apps.core.api import NetPilotViewSet
 from apps.core.audit import audit
 from apps.core.numbers import to_int
@@ -16,6 +17,7 @@ from . import changes, mikrotik, monitoring
 from .models import (
     VLAN,
     AccessPoint,
+    APController,
     AgentToken,
     AlertRule,
     ConfigChange,
@@ -35,6 +37,7 @@ from .models import (
 )
 from .serializers import (
     AccessPointSerializer,
+    APControllerSerializer,
     AgentTokenSerializer,
     AlertRuleSerializer,
     ConfigChangeSerializer,
@@ -153,10 +156,66 @@ class RouterViewSet(NetworkViewSet):
 
 
 class AccessPointViewSet(NetworkViewSet):
-    queryset = AccessPoint.objects.select_related("router", "node")
+    queryset = AccessPoint.objects.select_related("router", "node", "location", "controller")
     serializer_class = AccessPointSerializer
-    filterset_fields = ["status", "router", "node"]
-    search_fields = ["name", "ssid", "mac_address"]
+    filterset_fields = ["status", "router", "node", "vendor", "purpose", "location", "controller"]
+    search_fields = ["name", "ssid", "mac_address", "ip_address"]
+
+    @decorators.action(detail=False, methods=["get"])
+    def summary(self, request):
+        from django.db.models import Count
+
+        qs = self.get_queryset()
+        by = {r["status"]: r["n"] for r in qs.filter(monitoring_enabled=True).values("status").annotate(n=Count("id"))}
+        from .ap_monitor import FULL_AT
+
+        full = sum(1 for a in qs.filter(status="online", max_clients__gt=0) if a.connected_clients >= FULL_AT * a.max_clients)
+        return response.Response({"total": qs.count(), "online": by.get("online", 0), "offline": by.get("offline", 0),
+                                  "unknown": by.get("unknown", 0) + by.get("degraded", 0), "nearly_full": full,
+                                  "brand_not_chosen": qs.filter(vendor="").count(),
+                                  "devices_connected": sum(a.connected_clients for a in qs.filter(status="online"))})
+
+    @decorators.action(detail=False, methods=["post"], url_path="check-now")
+    def check_now(self, request):
+        from .ap_monitor import poll_all
+
+        if not request.user.has_code("network.view"):
+            raise PermissionDenied("You don't have permission to check access points.")
+        return response.Response(poll_all())
+
+    @decorators.action(detail=True, methods=["post"])
+    def restart(self, request, pk=None):
+        from .ap_monitor import restart
+
+        if not request.user.has_code("network.provision"):
+            raise PermissionDenied("You don't have permission to restart access points.")
+        ap = self.get_object()
+        try:
+            result = restart(ap, request.user)
+        except ValueError as exc:
+            raise ValidationError({"detail": str(exc)})
+        except IntegrationError as exc:
+            raise ValidationError({"detail": f"Restart didn't go through: {exc}"})
+        how = "through its controller" if result["how"] == "controller" else f"by switching {ap.router_port} off and on"
+        return response.Response({"detail": f"{ap.name} is restarting ({how}). It should be back within 2 minutes.", **result})
+
+
+class APControllerViewSet(NetworkViewSet):
+    """UniFi / Omada controllers that NetPilot reads access point status from (and restarts through)."""
+
+    queryset = APController.objects.all()
+    serializer_class = APControllerSerializer
+    filterset_fields = ["vendor"]
+
+    @decorators.action(detail=True, methods=["post"])
+    def test(self, request, pk=None):
+        from .ap_monitor import test_controller
+
+        try:
+            r = test_controller(self.get_object())
+        except IntegrationError as exc:
+            raise ValidationError({"detail": str(exc)})
+        return response.Response({"detail": f"Connected — the controller sees {r['devices']} device(s).", **r})
 
 
 class NetworkInterfaceViewSet(NetworkViewSet):

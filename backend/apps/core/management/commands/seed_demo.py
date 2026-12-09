@@ -169,10 +169,13 @@ class Command(BaseCommand):
                                                                                 "host": "10.0.2.1", "model": "hAP ax3", **D})
         ap1, _ = AccessPoint.objects.get_or_create(name="KTG-Sector-North", defaults={"router": gw, "node": core, "ssid": "NP-BH",
                                                                                       "latitude": -1.4700, "longitude": 36.9590,
-                                                                                      "max_clients": 60, "connected_clients": 34, "status": "online", **D})
+                                                                                      "max_clients": 60, "connected_clients": 34, "status": "online",
+                                                                                      "purpose": "home", "vendor": "mikrotik",
+                                                                                      "radio_name": "cap-0", "ip_address": "10.0.0.21", **D})
         ap2, _ = AccessPoint.objects.get_or_create(name="SYK-Sector-East", defaults={"router": dist, "node": tower,
                                                                                      "latitude": -1.3600, "longitude": 36.9350,
-                                                                                     "max_clients": 60, "connected_clients": 21, "status": "online", **D})
+                                                                                     "max_clients": 60, "connected_clients": 21, "status": "online",
+                                                                                     "purpose": "home", "ip_address": "10.0.1.21", **D})
         for name, metric, th, sev in [("CPU high", "cpu", 85, "warning"), ("Router offline", "router_offline", 0, "critical"),
                                       ("Upstream latency", "latency", 120, "warning")]:
             AlertRule.objects.get_or_create(name=name, defaults={"metric": metric, "threshold": th, "severity": sev})

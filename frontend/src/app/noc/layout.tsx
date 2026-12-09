@@ -1,11 +1,11 @@
 "use client";
-import { Activity, AlertTriangle, Gauge, House, HeartPulse, FileBarChart, GitBranch, LayoutDashboard, ListChecks, Network, Radio, Router, Satellite, Settings2, Users } from "lucide-react";
+import { Activity, AlertTriangle, Gauge, House, Wifi, HeartPulse, FileBarChart, GitBranch, LayoutDashboard, ListChecks, Network, Radio, Router, Satellite, Settings2, Users } from "lucide-react";
 import AppShell from "@/components/AppShell";
 
 const NAV = [
   { items: [{ href: "/noc", label: "Network overview", icon: LayoutDashboard }, { href: "/noc/health", label: "Network health (live)", icon: HeartPulse }, { href: "/noc/topology", label: "Topology map", icon: GitBranch }] },
   { title: "Infrastructure", items: [
-    { href: "/noc/routers", label: "MikroTik routers", icon: Router }, { href: "/noc/customer-routers", label: "Customer routers", icon: House }, { href: "/noc/starlink", label: "Starlink upstream", icon: Satellite },
+    { href: "/noc/routers", label: "MikroTik routers", icon: Router }, { href: "/noc/customer-routers", label: "Customer routers", icon: House }, { href: "/noc/access-points", label: "Access points", icon: Wifi }, { href: "/noc/starlink", label: "Starlink upstream", icon: Satellite },
     { href: "/noc/inventory", label: "Nodes, APs & VLANs", icon: Network }, { href: "/noc/subscribers", label: "Subscribers (PPPoE/RADIUS)", icon: Users }, { href: "/noc/speedtests", label: "Customer speeds", icon: Gauge, code: "quality.view" },
   ] },
   { title: "Operations", items: [

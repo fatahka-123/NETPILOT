@@ -47,6 +47,8 @@ class BaseRouterClient:
     def kick_hotspot_device(self, mac): ...
     def ping(self, address, count=4): ...
     def dhcp_leases(self): ...
+    def wifi_clients(self): ...
+    def poe_cycle(self, port): ...
     def replace_policy_rules(self, tag, rules): ...
 
 
@@ -236,6 +238,30 @@ class RouterOSClient(BaseRouterClient):
         return [{"address": l.get("address"), "mac": l.get("mac-address"), "host": l.get("host-name", ""),
                  "status": l.get("status")} for l in self._path("ip", "dhcp-server", "lease")]
 
+    def wifi_clients(self):
+        """Devices connected to MikroTik access points managed by this router (new wifi + legacy CAPsMAN)."""
+        rows = []
+        for path in (("interface", "wifi", "registration-table"), ("caps-man", "registration-table")):
+            try:
+                rows += [{"interface": r.get("interface", ""), "mac": r.get("mac-address", ""),
+                          "signal": r.get("signal") or r.get("rx-signal")} for r in self._path(*path)]
+            except Exception:  # noqa: BLE001 — that Wi-Fi package isn't installed on this router
+                continue
+        return rows
+
+    def poe_cycle(self, port):
+        """Restart whatever this PoE port powers: power off for 5 seconds, then back on."""
+        import time
+
+        eth = self._path("interface", "ethernet")
+        row = next((r for r in eth if r.get("name") == port), None)
+        if row is None:
+            raise IntegrationError(f"Port {port} not found on {self.router}", kind="mikrotik", retryable=False)
+        eth.update(**{".id": row[".id"], "poe-out": "off"})
+        time.sleep(5)
+        eth.update(**{".id": row[".id"], "poe-out": "auto-on"})
+        return {"port": port, "cycled": True}
+
 
 def _routeros_policy_rules(client, tag, rules):
     """Replace all forward-chain filter rules commented with ``tag`` by ``rules``.
@@ -371,6 +397,14 @@ class DemoRouterClient(BaseRouterClient):
                 {"address": "192.168.88.11", "mac": "A4:83:E7:00:00:02", "host": "dads-phone", "status": "bound", "simulated": True},
                 {"address": "192.168.88.12", "mac": "F0:18:98:00:00:03", "host": "kids-tablet", "status": "bound", "simulated": True}]
 
+    def wifi_clients(self):
+        n = int(self._wave(14, 6, salt=7))
+        return [{"interface": f"cap-{i % 2}", "mac": f"02:00:00:00:{i // 256:02X}:{i % 256:02X}", "signal": -60 - i % 15,
+                 "simulated": True} for i in range(max(n, 0))]
+
+    def poe_cycle(self, port):
+        return {"port": port, "cycled": True, "simulated": True}
+
     def replace_policy_rules(self, tag, rules):
         st = self._state()
         st.setdefault("policies", {})[tag] = rules
@@ -445,7 +479,19 @@ class AgentRouterClient(BaseRouterClient):
         return self._snap("dhcp_leases", []) or []
 
     def ping(self, address, count=4):
-        raise IntegrationError("Ping isn't available through the site agent", kind="mikrotik", retryable=False)
+        """From the agent's latest report: it pings the addresses NetPilot asks it to watch (access points)."""
+        p = (self._snap("pings", {}) or {}).get(address)
+        if p is None:
+            raise IntegrationError(f"The site agent hasn't checked {address} yet (it starts within 2 minutes)",
+                                   kind="mikrotik", retryable=True)
+        return {"sent": p.get("sent", 2), "received": p.get("received", 0), "avg_ms": p.get("avg_ms"),
+                "loss_percent": p.get("loss_percent"), "simulated": False}
+
+    def wifi_clients(self):
+        return self._snap("wifi_clients", []) or []
+
+    def poe_cycle(self, port):
+        return self._queue("poe_cycle", port, key=f"poe:{port}")
 
     def get_ppp_secret(self, username):
         """What the router will hold once the agent applies pending instructions (latest instruction wins)."""

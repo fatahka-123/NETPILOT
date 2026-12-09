@@ -2,13 +2,93 @@ from rest_framework import serializers
 
 from apps.core.api import model_serializer
 
-from .models import (VLAN, AccessPoint, AgentToken, AlertRule, ConfigChange, ConnectionEvent, DistributionNode,
+from .models import (VLAN, AccessPoint, AgentToken, APController, AlertRule, ConfigChange, ConnectionEvent, DistributionNode,
                      IncidentUpdate, MetricSample, NetworkAlert, NetworkIncident, NetworkInterface, PPPoEAccount,
                      ProvisioningJob, RadiusAccount, Router, StarlinkTerminal, Subnet, UsageRecord)
 
 DistributionNodeSerializer = model_serializer(DistributionNode)
 StarlinkTerminalSerializer = model_serializer(StarlinkTerminal, read_only=("status", "last_seen_at", "latest_metrics", "unavailable_metrics"))
-AccessPointSerializer = model_serializer(AccessPoint)
+
+
+class AccessPointSerializer(serializers.ModelSerializer):
+    """Readings (status, devices, ping…) come only from monitoring; people set what it is and where it's plugged in."""
+
+    router_name = serializers.CharField(source="router.name", read_only=True, default=None)
+    location_name = serializers.CharField(source="location.name", read_only=True, default=None)
+    controller_name = serializers.CharField(source="controller.name", read_only=True, default=None)
+    vendor_label = serializers.CharField(source="get_vendor_display", read_only=True)
+    purpose_label = serializers.CharField(source="get_purpose_display", read_only=True)
+    load_percent = serializers.SerializerMethodField()
+    can_restart = serializers.SerializerMethodField()
+    serves = serializers.SerializerMethodField()
+
+    class Meta:
+        model = AccessPoint
+        fields = "__all__"
+        read_only_fields = ["public_id", "created_at", "updated_at", "is_demo", "status", "last_seen_at", "connected_clients",
+                            "ping_ms", "uptime_seconds", "firmware", "checked_via", "last_checked_at", "last_error",
+                            "offline_since", "restarted_at"]
+
+    def get_load_percent(self, obj):
+        return round(100 * obj.connected_clients / obj.max_clients) if obj.max_clients else None
+
+    def get_can_restart(self, obj):
+        from .ap_monitor import can_restart
+
+        return can_restart(obj)
+
+    def get_serves(self, obj):
+        from .ap_monitor import affected_customers
+
+        homes, wifi = affected_customers(obj)
+        return {"home_customers": homes, "wifi_users_now": wifi}
+
+    def validate(self, attrs):
+        ctrl = attrs.get("controller", getattr(self.instance, "controller", None))
+        vendor = attrs.get("vendor", getattr(self.instance, "vendor", ""))
+        if ctrl and vendor and ctrl.vendor != vendor:
+            raise serializers.ValidationError({"controller": f"That controller is for {ctrl.get_vendor_display()} access points."})
+        return attrs
+
+
+class APControllerSerializer(serializers.ModelSerializer):
+    password = serializers.CharField(write_only=True, required=False, allow_blank=True, style={"input_type": "password"})
+    has_password = serializers.SerializerMethodField()
+    vendor_label = serializers.CharField(source="get_vendor_display", read_only=True)
+    access_points = serializers.SerializerMethodField()
+
+    class Meta:
+        model = APController
+        exclude = ["_password"]
+        read_only_fields = ["public_id", "created_at", "updated_at", "is_demo", "last_ok_at", "last_error"]
+
+    def get_has_password(self, obj):
+        return bool(obj._password)
+
+    def get_access_points(self, obj):
+        return obj.access_points.count()
+
+    def validate_url(self, v):
+        v = v.strip().rstrip("/")
+        if not (v.startswith("https://") or v.startswith("http://") or v.startswith("demo")):
+            raise serializers.ValidationError("Start with https:// (e.g. https://192.168.88.5:8443).")
+        return v
+
+    def create(self, data):
+        pw = data.pop("password", "")
+        obj = APController(**data)
+        obj.password = pw
+        obj.save()
+        return obj
+
+    def update(self, obj, data):
+        pw = data.pop("password", None)
+        for k, v in data.items():
+            setattr(obj, k, v)
+        if pw:
+            obj.password = pw
+        obj.save()
+        return obj
 NetworkInterfaceSerializer = model_serializer(NetworkInterface)
 VLANSerializer = model_serializer(VLAN)
 SubnetSerializer = model_serializer(Subnet)

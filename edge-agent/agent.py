@@ -71,10 +71,11 @@ def collect_starlink():
     return [{"terminal_id": int(terminal), "metrics": {k: v for k, v in metrics.items() if v is not None}}]
 
 
-VERSION = "2.0"
+VERSION = "2.1"
 ALLOWED = {"upsert_ppp_secret", "set_ppp_secret_disabled", "remove_ppp_secret", "kick_active_session", "ensure_ppp_profile",
            "ensure_hotspot_profile", "upsert_hotspot_user", "remove_hotspot_user", "kick_hotspot_device",
-           "replace_policy_rules"}
+           "replace_policy_rules", "poe_cycle"}
+WATCH = {}  # router id -> access point addresses NetPilot asked us to ping (from its last reply)
 
 
 def router_configs():
@@ -138,7 +139,33 @@ class Router:
                                             "disabled": str(s.get("disabled")).lower() in ("true", "yes")}
                             for s in self.p("ppp", "secret")},
             "hotspot_active": self._hotspot_active(),
+            "wifi_clients": self._wifi_clients(),
+            "pings": self._pings(WATCH.get(str(self.cfg["id"]), [])),
         }
+
+    def _wifi_clients(self):
+        rows = []
+        for path in (("interface", "wifi", "registration-table"), ("caps-man", "registration-table")):
+            try:
+                rows += [{"interface": r.get("interface", ""), "mac": r.get("mac-address", ""),
+                          "signal": r.get("signal") or r.get("rx-signal")} for r in self.p(*path)]
+            except Exception:  # noqa: BLE001 — that Wi-Fi package isn't on this router
+                continue
+        return rows
+
+    def _pings(self, addresses):
+        """Access points NetPilot asked us to watch: can this router reach them, and how fast."""
+        out = {}
+        for ip in addresses[:100]:
+            try:
+                rows = list(self.api("/ping", address=ip, count="2"))
+                got = [r for r in rows if r.get("time") or r.get("received")]
+                times = [float(str(r.get("time", "0ms")).split("ms")[0] or 0) for r in rows if r.get("time")]
+                out[ip] = {"sent": 2, "received": len(got), "loss_percent": round(100 * (2 - len(got)) / 2, 1),
+                           "avg_ms": round(sum(times) / len(times), 1) if times else None}
+            except Exception as exc:  # noqa: BLE001
+                out[ip] = {"sent": 2, "received": 0, "loss_percent": 100.0, "avg_ms": None, "error": str(exc)[:80]}
+        return out
 
     def _hotspot_active(self):
         try:
@@ -247,6 +274,17 @@ class Router:
                 n += 1
         return f"{n} device(s) signed out"
 
+    def poe_cycle(self, port):
+        """Restart the device this PoE port powers (an access point): power off 5 s, then back on."""
+        eth = self.p("interface", "ethernet")
+        row = next((r for r in eth if r.get("name") == port), None)
+        if row is None:
+            raise ValueError(f"port {port} not found")
+        eth.update(**{".id": row[".id"], "poe-out": "off"})
+        time.sleep(5)
+        eth.update(**{".id": row[".id"], "poe-out": "auto-on"})
+        return f"{port} power-cycled"
+
     def replace_policy_rules(self, tag, rules):
         path = self.p("ip", "firewall", "filter")
         for row in list(path):
@@ -332,6 +370,8 @@ def main():
         try:
             reply = push(payload)
             results = []
+            WATCH.clear()
+            WATCH.update({str(k): [str(a) for a in v][:100] for k, v in (reply.get("watch") or {}).items()})
             commands = reply.get("commands") or []
             # Apply instructions straight away and report back at once, so a block or reconnection takes seconds.
             while commands:

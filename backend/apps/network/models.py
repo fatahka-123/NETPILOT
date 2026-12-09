@@ -123,9 +123,59 @@ class AccessPoint(TimeStampedModel):
     longitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     status = models.CharField(max_length=12, choices=STATUS_CHOICES, default="unknown")
     last_seen_at = models.DateTimeField(null=True, blank=True)
+    # Brand can be chosen later: until then it's watched through its MikroTik router (reachable or not).
+    VENDOR_CHOICES = [("", "Not chosen yet"), ("mikrotik", "MikroTik"), ("unifi", "Ubiquiti UniFi"),
+                      ("omada", "TP-Link Omada"), ("ruijie", "Ruijie / Reyee"), ("other", "Other brand")]
+    PURPOSE_CHOICES = [("hotspot", "Hotspot venue"), ("home", "Home customers"), ("both", "Both")]
+    vendor = models.CharField(max_length=10, choices=VENDOR_CHOICES, blank=True, default="")
+    purpose = models.CharField(max_length=10, choices=PURPOSE_CHOICES, default="hotspot")
+    location = models.ForeignKey("hotspot.HotspotLocation", on_delete=models.SET_NULL, null=True, blank=True,
+                                 related_name="access_points")
+    controller = models.ForeignKey("network.APController", on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name="access_points")
+    router_port = models.CharField(max_length=40, blank=True, help_text="MikroTik port powering it (PoE), e.g. ether5 — "
+                                   "lets NetPilot restart it by switching the power off and on")
+    radio_name = models.CharField(max_length=64, blank=True, help_text="MikroTik access points: its name/identity in the "
+                                  "router's Wi-Fi (CAPsMAN) list, used to count its users")
+    monitoring_enabled = models.BooleanField(default=True)
+    ping_ms = models.FloatField(null=True, blank=True)
+    uptime_seconds = models.BigIntegerField(null=True, blank=True)
+    firmware = models.CharField(max_length=60, blank=True)
+    checked_via = models.CharField(max_length=20, blank=True)
+    last_checked_at = models.DateTimeField(null=True, blank=True)
+    last_error = models.CharField(max_length=255, blank=True)
+    offline_since = models.DateTimeField(null=True, blank=True)
+    restarted_at = models.DateTimeField(null=True, blank=True)
 
     def __str__(self):
         return self.name
+
+
+class APController(TimeStampedModel):
+    """The management controller of an access point brand (UniFi Network, Omada), when the brand uses one."""
+
+    VENDOR_CHOICES = [("unifi", "Ubiquiti UniFi"), ("omada", "TP-Link Omada")]
+    name = models.CharField(max_length=100)
+    vendor = models.CharField(max_length=10, choices=VENDOR_CHOICES)
+    url = models.CharField(max_length=255, help_text="e.g. https://192.168.88.5:8443 or https://unifi.example.com")
+    site = models.CharField(max_length=80, default="default", help_text="UniFi site name / Omada site ID")
+    username = models.CharField(max_length=120, help_text="UniFi: a read/restart user. Omada: Open API client ID")
+    _password = models.TextField(blank=True, db_column="password")
+    extra = models.JSONField(default=dict, blank=True, help_text="Omada: {\"omadac_id\": \"…\"}")
+    verify_tls = models.BooleanField(default=True)
+    last_ok_at = models.DateTimeField(null=True, blank=True)
+    last_error = models.CharField(max_length=255, blank=True)
+
+    def __str__(self):
+        return self.name
+
+    @property
+    def password(self):
+        return decrypt_value(self._password)
+
+    @password.setter
+    def password(self, value):
+        self._password = encrypt_value(value)
 
 
 class NetworkInterface(TimeStampedModel):

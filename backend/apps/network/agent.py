@@ -42,6 +42,9 @@ def _clean_snapshot(rep):
         "ppp_active": rows(rep.get("ppp_active"), ("name", "address", "caller_id", "uptime"), 20000),
         "ppp_secrets": secrets,
         "hotspot_active": rows(rep.get("hotspot_active"), ("user", "mac", "address", "uptime", "bytes_in", "bytes_out"), 5000),
+        "wifi_clients": rows(rep.get("wifi_clients"), ("interface", "mac", "signal"), 5000),
+        "pings": {str(ip)[:45]: {k: v.get(k) for k in ("sent", "received", "avg_ms", "loss_percent")}
+                  for ip, v in list((rep.get("pings") or {}).items())[:200] if isinstance(v, dict)},
     }
 
 
@@ -112,5 +115,10 @@ def handle_report(tok, data):
         for cmd in RouterCommand.objects.filter(router__in=list(by_id), status="superseded", action__in=list(SECRET_ARG)):
             if _scrub(cmd):
                 cmd.save(update_fields=["args"])
-    return {"commands": out, "applied": applied, "failed": failed,
+    from .models import AccessPoint
+
+    watch = {}
+    for ap in AccessPoint.objects.filter(router__in=list(by_id), monitoring_enabled=True).exclude(ip_address=None):
+        watch.setdefault(str(ap.router_id), []).append(ap.ip_address)
+    return {"commands": out, "applied": applied, "failed": failed, "watch": watch,
             "routers": [{"id": r.pk, "name": r.name, "host": r.host} for r in routers]}

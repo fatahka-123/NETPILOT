@@ -66,3 +66,11 @@ docker run -d --restart unless-stopped --name netpilot-agent --env-file agent.en
 **NOC → Network health** shows the site green with "last report a few seconds ago", the dish readings and the
 number of customers online. Blocks and reconnections appear there as instructions and turn into "applied" within
 about a minute.
+
+## Access points (agent 2.1)
+
+NetPilot's reply tells the agent which access point addresses to watch on each router. Every cycle the agent asks
+the router to ping them (2 pings each) and reads the router's Wi-Fi (CAPsMAN) device list, and sends both in its
+report. NetPilot can also ask it to restart an access point by power-cycling the MikroTik PoE port that feeds it
+(`poe_cycle`: power off 5 seconds, then back on). Update older agents to 2.1 to get this; 2.0 agents keep working,
+their access points just show as "Not checked".

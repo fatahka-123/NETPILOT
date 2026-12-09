@@ -34,3 +34,10 @@ def watch_customer_routers():
     from apps.network.cpe import watch
 
     return watch()
+
+
+@shared_task
+def watch_access_points():
+    from apps.network.ap_monitor import poll_all
+
+    return poll_all()
