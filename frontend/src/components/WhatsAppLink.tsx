@@ -1,4 +1,5 @@
 "use client";
+import { accountHref } from "@/lib/portals";
 import { useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { Bell, CreditCard, Headphones, MessageCircle, Package, Phone, Search, Wrench } from "lucide-react";
@@ -118,7 +119,7 @@ function WhatsAppSettingsCard({ data, linked, code, getCode, unlink }: { data: a
             <li className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 px-3 py-2 dark:border-white/10">
               <span className="flex items-center gap-2"><Phone className="h-4 w-4 text-slate-400" />
                 {data.registered_phone ? <>{pretty(data.registered_phone)} <Badge tone="blue">registered phone</Badge></> : <span className="text-slate-500">No phone number on your account yet</span>}</span>
-              <Button size="sm" variant="ghost" href="/account">{data.registered_phone ? "Change" : "Add phone"}</Button>
+              <Button size="sm" variant="ghost" href={accountHref(typeof window !== "undefined" ? window.location.pathname : "/portal", "whatsapp")}>{data.registered_phone ? "Change" : "Add phone"}</Button>
             </li>
             {others.map((l) => (
               <li key={l.phone} className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 px-3 py-2 dark:border-white/10">

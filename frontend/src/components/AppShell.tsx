@@ -1,5 +1,5 @@
 "use client";
-import { canOpen, portalFor } from "@/lib/portals";
+import { accountHref, canOpen, portalFor } from "@/lib/portals";
 import clsx from "clsx";
 import { Bell, ExternalLink, LogOut, Menu, RefreshCw, Search, X } from "lucide-react";
 import Link from "next/link";
@@ -164,7 +164,7 @@ export default function AppShell({ nav, children, portal, allow }: { nav: NavGro
               // A link into a different portal opens in a new tab, so this portal (and its side panel) stays put.
               const elsewhere = STAFF_ROLES.includes(user.role) && !!areaOf(i.href) && areaOf(i.href) !== areaOf(path);
               return (
-                <Link key={i.href} href={i.href} aria-current={active ? "page" : undefined}
+                <Link key={i.href} href={i.href} aria-current={active ? "page" : undefined} onClick={() => setOpen(false)}
                   target={elsewhere ? "_blank" : undefined} rel={elsewhere ? "noopener" : undefined}
                   title={elsewhere ? `Opens the ${portalFor(i.href)?.name ?? "AI Intelligence Centre"} in a new tab` : undefined}
                   className={clsx("flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition", active ? "bg-electric-500 text-white shadow" : "text-navy-100 hover:bg-white/10 hover:text-white")}>
@@ -198,14 +198,23 @@ export default function AppShell({ nav, children, portal, allow }: { nav: NavGro
           <LiveIndicator />
           <ThemeSwitcher />
           <NotificationBell />
-          <Link href="/account" className="ml-1 hidden items-center gap-2 rounded-xl px-2 py-1.5 hover:bg-slate-100 sm:flex dark:hover:bg-white/5">
+          <Link href={accountHref(path)} className="ml-1 hidden items-center gap-2 rounded-xl px-2 py-1.5 hover:bg-slate-100 sm:flex dark:hover:bg-white/5">
             <span className="flex h-8 w-8 items-center justify-center rounded-full bg-electric-500 text-sm font-bold text-white">{(user.first_name || user.email)[0].toUpperCase()}</span>
             <span className="text-left leading-tight"><span className="block text-sm font-semibold">{user.full_name || user.email}</span><span className="block text-xs text-slate-500">{user.role_label}</span></span>
           </Link>
           <button onClick={async () => { await logout(); router.push("/login"); }} aria-label="Sign out" className="rounded-xl p-2 text-slate-500 hover:bg-slate-100 dark:hover:bg-white/5"><LogOut className="h-5 w-5" /></button>
         </div>
       </header>
-      <main className="mx-auto max-w-7xl p-4 sm:p-6 lg:p-8">{blocked ? (
+      <main className="mx-auto max-w-7xl p-4 sm:p-6 lg:p-8" onClickCapture={(e) => {
+        // A link inside a page that leads into another portal opens in a new tab (staff), so this portal and its side
+        // panel stay where they are — the same rule as the side panel.
+        if (!STAFF_ROLES.includes(user.role) || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        const a = (e.target as HTMLElement).closest?.("a[href]") as HTMLAnchorElement | null;
+        const href = a?.getAttribute("href") || "";
+        if (!a || a.target === "_blank" || !href.startsWith("/") || href.startsWith("//")) return;
+        const to = areaOf(href);
+        if (to && to !== areaOf(path)) { e.preventDefault(); e.stopPropagation(); window.open(href, "_blank", "noopener"); }
+      }}>{blocked ? (
             <div className="mx-auto max-w-md py-16 text-center">
               <h1 className="text-xl font-bold">{page!.label} isn't part of your role</h1>
               <p className="mt-2 text-sm text-slate-500">You're signed in as <b>{user.full_name || user.email}</b> ({user.role_label}). Ask an administrator if you need access.</p>

@@ -57,7 +57,7 @@ export default function Payments() {
           { key: "description", label: "Description" }, { key: "amount", label: "Amount", render: (t: any) => <span className={Number(t.amount) < 0 ? "text-red-600" : "text-emerald-600"}>{kes(t.amount)}</span> },
           { key: "expires_at", label: "Expires", render: (t: any) => date(t.expires_at) }]} />}
       </Card>
-      <Card className="mt-6" title="Billing question?"><p className="text-sm text-slate-500">If a charge looks wrong, open a billing ticket and we'll review it.</p><Button className="mt-3" variant="outline" href="/portal/support?category=billing">Request billing clarification</Button></Card>
+      <Card className="mt-6" title="Billing question?"><p className="text-sm text-slate-500">If a charge looks wrong, open a billing ticket and we'll review it.</p><Button className="mt-3" variant="outline" href={`${typeof window !== "undefined" && window.location.pathname.startsWith("/business") ? "/business" : "/portal"}/support?category=billing`}>Request billing clarification</Button></Card>
 
       <Modal open={!!payInvoice} onClose={() => { setPayInvoice(null); invoices.reload(); }} title={`Pay ${payInvoice?.number}`}>
         {payInvoice && <PaymentFlow amount={payInvoice.balance} start={(phone) => post("/payments/payments/pay/", { phone, purpose: "invoice", invoice: payInvoice.id })} onDone={() => { toast("Invoice paid"); invoices.reload(); pays.reload(); }} />}

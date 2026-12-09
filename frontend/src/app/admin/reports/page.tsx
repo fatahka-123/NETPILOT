@@ -6,6 +6,7 @@ import { Alert, Button, Card, Loading, Stat, Table } from "@/components/ui";
 import { download } from "@/lib/api";
 import { kes } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
+import { useAuth } from "@/lib/auth";
 import { DollarSign, TrendingDown, UserPlus, Users } from "lucide-react";
 
 const REPORTS = [["customers", "Customer report"], ["subscriptions", "Subscription report"], ["financial", "Financial report"], ["network", "Network report"], ["support", "Support report"], ["marketing", "Marketing report"]];
@@ -41,5 +42,8 @@ function BI() {
 }
 
 export default function Reports() {
-  return <TabbedPage title="Reports & business intelligence" tabs={[{ value: "bi", label: "Business intelligence", render: () => <BI /> }, { value: "engine", label: "Report downloads", render: () => <Engine /> }]} />;
+  const { can } = useAuth();
+  // Business figures are for finance and management roles: others only get the report downloads.
+  const bi = can("ai.business") || can("finance.view");
+  return <TabbedPage title="Reports & business intelligence" tabs={[...(bi ? [{ value: "bi", label: "Business intelligence", render: () => <BI /> }] : []), { value: "engine", label: "Report downloads", render: () => <Engine /> }]} />;
 }

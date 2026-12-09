@@ -25,3 +25,10 @@ export function canOpen(path: string, user: User | null): boolean {
   if (!user) return false;
   return p.check(user, (code) => matches(user.permissions, code));
 }
+
+/** Where "My account" lives for this person: inside their own portal, so their side panel stays. */
+export const ACCOUNT_AREAS = ["/admin", "/noc", "/support-desk", "/tech", "/partner-portal", "/business", "/portal"];
+export function accountHref(path: string, tab?: string) {
+  const area = ACCOUNT_AREAS.find((a) => path === a || path.startsWith(a + "/"));
+  return `${area ? `${area}/account` : "/account"}${tab ? `?tab=${tab}` : ""}`;
+}
