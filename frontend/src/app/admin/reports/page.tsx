@@ -4,7 +4,7 @@ import TabbedPage from "@/components/TabbedPage";
 import { Bars } from "@/components/Charts";
 import { Alert, Button, Card, Loading, Stat, Table } from "@/components/ui";
 import { download } from "@/lib/api";
-import { kes } from "@/lib/format";
+import { kes, money } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 import { useAuth } from "@/lib/auth";
 import { DollarSign, TrendingDown, UserPlus, Users } from "lucide-react";
@@ -25,17 +25,17 @@ function BI() {
   return (
     <div className="space-y-6">
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Stat icon={UserPlus} label="Customer acquisition cost" value={kes(d.customer_acquisition_cost)} hint={`${d.new_customers} new · ${kes(d.marketing_spend)} marketing`} />
-        <Stat icon={Users} label="Lifetime value (est.)" value={kes(d.customer_lifetime_value_estimate)} hint={d.ltv_method} tone="green" />
-        <Stat icon={DollarSign} label="Revenue per subscriber / month" value={kes(d.revenue_per_subscriber_monthly)} />
+        <Stat icon={UserPlus} label="Customer acquisition cost" value={money(d.customer_acquisition_cost)} hint={`${d.new_customers} new · ${money(d.marketing_spend)} marketing`} />
+        <Stat icon={Users} label="Lifetime value (est.)" value={money(d.customer_lifetime_value_estimate)} hint={d.ltv_method} tone="green" />
+        <Stat icon={DollarSign} label="Revenue per subscriber / month" value={money(d.revenue_per_subscriber_monthly)} />
         <Stat icon={TrendingDown} label="Monthly churn" value={d.monthly_churn_rate_percent != null ? `${d.monthly_churn_rate_percent}%` : "—"} tone="amber" />
       </div>
       <div className="grid gap-6 lg:grid-cols-2">
-        <Card title="Service profitability"><Table rows={Object.entries(d.service_profitability).map(([k, v]: any) => ({ id: k, k, ...v }))} columns={[{ key: "k", label: "Service" }, { key: "revenue", label: "Revenue", render: (r: any) => kes(r.revenue) }, { key: "direct_costs", label: "Direct costs", render: (r: any) => kes(r.direct_costs) }, { key: "gross_margin", label: "Gross margin", render: (r: any) => kes(r.gross_margin) }]} /></Card>
+        <Card title="Service profitability"><Table rows={Object.entries(d.service_profitability).map(([k, v]: any) => ({ id: k, k, ...v }))} columns={[{ key: "k", label: "Service" }, { key: "revenue", label: "Revenue", render: (r: any) => money(r.revenue) }, { key: "direct_costs", label: "Direct costs", render: (r: any) => money(r.direct_costs) }, { key: "gross_margin", label: "Gross margin", render: (r: any) => money(r.gross_margin) }]} /></Card>
         <Card title="Support performance"><dl className="space-y-1 text-sm">{[["Tickets opened", d.support.opened], ["Resolved", d.support.resolved], ["Avg first response (min)", d.support.avg_first_response_min], ["Avg resolution (min)", d.support.avg_resolution_min], ["SLA breaches", d.support.sla_breaches], ["CSAT", d.support.csat?.toFixed?.(2)]].map(([k, v]) => <div key={k} className="flex justify-between"><dt className="text-slate-500">{k}</dt><dd className="font-medium">{v ?? "—"}</dd></div>)}</dl></Card>
         <Card title="Common complaints"><Bars data={d.support.by_category.map((c: any) => ({ name: c.category, n: c.n }))} x="name" y="n" /></Card>
         <Card title="Marketing campaign effectiveness"><Table rows={d.marketing_campaigns} empty="No campaigns sent in this period." columns={[{ key: "campaign", label: "Campaign" }, { key: "recipients", label: "Recipients" }, { key: "payments_within_7d", label: "Payments within 7 days" }]} />
-          <h4 className="mt-4 text-sm font-semibold">Promotions</h4><Table rows={d.promotions} empty="No promotion redemptions." columns={[{ key: "promotion__code", label: "Code" }, { key: "uses", label: "Uses" }, { key: "discount", label: "Discount", render: (r: any) => kes(r.discount) }]} /></Card>
+          <h4 className="mt-4 text-sm font-semibold">Promotions</h4><Table rows={d.promotions} empty="No promotion redemptions." columns={[{ key: "promotion__code", label: "Code" }, { key: "uses", label: "Uses" }, { key: "discount", label: "Discount", render: (r: any) => money(r.discount) }]} /></Card>
       </div>
     </div>
   );

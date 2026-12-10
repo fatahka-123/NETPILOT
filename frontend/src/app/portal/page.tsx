@@ -9,7 +9,7 @@ import { serviceSubscription } from "@/lib/subscriptions";
 import { Alert, Badge, Button, Card, DemoBadge, Empty, Loading, Modal, PageHeader, Stat } from "@/components/ui";
 import { post } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { dt, kes, remaining } from "@/lib/format";
+import { dt, kes, remaining, money } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 import PaybillCard from "@/components/PaybillCard";
 import { AppNudge } from "@/components/AppInstall";
@@ -65,7 +65,7 @@ export default function PortalDashboard() {
           )}
         </Card>
         <div className="space-y-6">
-          <Stat icon={Wallet} label="Promotional credit" value={kes(wallet.data?.balance)} hint="Usable on NetPilot services" />
+          <Stat icon={Wallet} label="Promotional credit" value={money(wallet.data?.balance)} hint="Usable on NetPilot services" />
           <Stat icon={Gift} label="Reward points" value={rewards.data?.points_balance ?? "—"} hint={<Link href="/portal/rewards" className="link">Refer friends & redeem</Link>} tone="green" />
           <Card title="Quick help">
             <div className="grid grid-cols-2 gap-2">
@@ -85,7 +85,7 @@ export default function PortalDashboard() {
         </Card>
         <Card title="Recent payments" action={<Link href="/portal/payments" className="link text-sm">All</Link>}>
           {(pays.data?.results ?? []).length ? <ul className="divide-y divide-slate-100 dark:divide-white/5">{pays.data.results.map((p: any) => (
-            <li key={p.id} className="flex items-center justify-between py-2 text-sm"><span><span className="font-medium">{kes(p.amount)}</span><span className="block text-xs text-slate-500">{dt(p.created_at)}</span></span><Badge>{p.status}</Badge></li>))}</ul>
+            <li key={p.id} className="flex items-center justify-between py-2 text-sm"><span><span className="font-medium">{money(p.amount)}</span><span className="block text-xs text-slate-500">{dt(p.created_at)}</span></span><Badge>{p.status}</Badge></li>))}</ul>
             : <p className="text-sm text-slate-500">No payments yet.</p>}
         </Card>
       </div>

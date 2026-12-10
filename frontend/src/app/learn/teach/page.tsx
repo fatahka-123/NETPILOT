@@ -5,7 +5,7 @@ import TabbedPage from "@/components/TabbedPage";
 import { Alert, Button, Card, Field, Input, Loading, Select, Textarea, useToast } from "@/components/ui";
 import { post } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { kes } from "@/lib/format";
+import { kes, money } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 
 function Apply() {
@@ -70,6 +70,6 @@ export default function Teach() {
         actions={[{ label: "Grade", endpoint: (s: any) => `/academy/submissions/${s.id}/grade/`, show: (s: any) => s.score == null, prompt: { field: "score", label: "Score" }, body: () => ({ feedback: "" }) }]} /></div> },
     { value: "live", label: "Live classes", render: () => <ResourcePage title="Live classes" endpoint="/academy/live-classes/" canCreate canEdit canDelete columns={[{ key: "title", label: "Class" }, { key: "starts_at", label: "Starts" }, { key: "provider", label: "Provider" }]} fields={[{ name: "course", type: "select", required: true, optionsFrom: courseOpt }, { name: "title", required: true }, { name: "starts_at", type: "datetime-local", required: true }, { name: "duration_minutes", type: "number" }, { name: "provider" }, { name: "join_url" }, { name: "recording_url" }]} defaults={{ duration_minutes: 60 }} /> },
     { value: "analytics", label: "Analytics", render: () => <Analytics /> },
-    { value: "earnings", label: "Earnings", render: () => <ResourcePage title="Earnings" endpoint="/academy/earnings/" columns={[{ key: "enrollment", label: "Enrolment" }, { key: "gross", label: "Gross", render: (e: any) => kes(e.gross) }, { key: "share_percent", label: "Share %" }, { key: "amount", label: "You earn", render: (e: any) => kes(e.amount) }, { key: "paid", label: "Paid", render: (e: any) => e.paid ? "Yes" : "Pending" }]} /> },
+    { value: "earnings", label: "Earnings", render: () => <ResourcePage title="Earnings" endpoint="/academy/earnings/" columns={[{ key: "enrollment", label: "Enrolment" }, { key: "gross", label: "Gross", render: (e: any) => money(e.gross) }, { key: "share_percent", label: "Share %" }, { key: "amount", label: "You earn", render: (e: any) => money(e.amount) }, { key: "paid", label: "Paid", render: (e: any) => e.paid ? "Yes" : "Pending" }]} /> },
   ]} />;
 }

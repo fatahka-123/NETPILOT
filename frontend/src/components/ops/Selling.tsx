@@ -11,7 +11,7 @@ import { Alert, Badge, Button, Card, ErrorState, Field, Input, Loading, Modal, P
 import { api, post } from "@/lib/api";
 import { BindingTools, ImportCsv } from "./Favorites";
 import { useAuth } from "@/lib/auth";
-import { dt, kes, num } from "@/lib/format";
+import { dt, kes, num, money } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 
 const CoverageMap = dynamic(() => import("@/components/CoverageMap"), { ssr: false });
@@ -132,7 +132,7 @@ export function Agents() {
     <TabbedPage title="Voucher agents" subtitle="Sellers buy Wi-Fi codes from a float they've paid you, and keep a commission. Codes are only made when the float covers them." tabs={[
       { value: "agents", label: "Agents", render: () => (<>
         <ResourcePage key={k} title="Agents" endpoint="/ops/agents/" canCreate={can("hotspot.manage")} canEdit={can("hotspot.manage")} createLabel="Add agent"
-          columns={[{ key: "name", label: "Agent" }, { key: "phone", label: "Phone" }, { key: "float_balance", label: "Float", render: (a: any) => kes(a.float_balance) },
+          columns={[{ key: "name", label: "Agent" }, { key: "phone", label: "Phone" }, { key: "float_balance", label: "Float", render: (a: any) => money(a.float_balance) },
             { key: "commission_percent", label: "Commission", render: (a: any) => `${a.commission_percent}%` }, { key: "location_name", label: "Location" },
             { key: "is_active", label: "Active", render: (a: any) => a.is_active ? <Badge tone="green">yes</Badge> : <Badge>no</Badge> }]}
           actions={[...(can("finance.vouchers") ? [{ label: "Record float paid", onClick: (a: any) => setTop(a) }] : []),
@@ -144,7 +144,7 @@ export function Agents() {
             <Field label="M-Pesa code or receipt"><Input value={form.reference || ""} onChange={(e) => setForm({ ...form, reference: e.target.value })} /></Field>
             <Button onClick={() => run(() => post(`/ops/agents/${top.id}/topup/`, form), "Float recorded")}>Save</Button></div>
         </Modal>
-        <Modal open={!!gen} onClose={() => setGen(null)} title={`Codes for ${gen?.name} (float ${kes(gen?.float_balance)})`}>
+        <Modal open={!!gen} onClose={() => setGen(null)} title={`Codes for ${gen?.name} (float ${money(gen?.float_balance)})`}>
           <div className="space-y-3"><Field label="Package"><Select value={form.product || ""} onChange={(e) => setForm({ ...form, product: e.target.value })} placeholder="Choose…"
             options={(pkgs.data?.results || []).map((p: any) => ({ value: p.id, label: `${p.name} — ${kes(p.price)}` }))} /></Field>
             <Field label="How many"><Input type="number" value={form.quantity || ""} onChange={(e) => setForm({ ...form, quantity: e.target.value })} /></Field>
@@ -152,9 +152,9 @@ export function Agents() {
         </Modal></>) },
       { value: "sales", label: "Agent sales report", render: () => report.loading ? <Loading /> : (
         <Card title="Last 30 days"><Table rows={(report.data || []).map((r: any) => ({ id: r.agent_id, ...r }))} empty="No agent codes yet." columns={[
-          { key: "agent", label: "Agent" }, { key: "issued", label: "Codes issued" }, { key: "face_value", label: "Face value", render: (r: any) => kes(r.face_value) },
-          { key: "sold", label: "Used by buyers" }, { key: "sold_value", label: "Used value", render: (r: any) => kes(r.sold_value) },
-          { key: "commission_earned", label: "Commission", render: (r: any) => kes(r.commission_earned) }, { key: "float_balance", label: "Float left", render: (r: any) => kes(r.float_balance) }]} /></Card>) },
+          { key: "agent", label: "Agent" }, { key: "issued", label: "Codes issued" }, { key: "face_value", label: "Face value", render: (r: any) => money(r.face_value) },
+          { key: "sold", label: "Used by buyers" }, { key: "sold_value", label: "Used value", render: (r: any) => money(r.sold_value) },
+          { key: "commission_earned", label: "Commission", render: (r: any) => money(r.commission_earned) }, { key: "float_balance", label: "Float left", render: (r: any) => money(r.float_balance) }]} /></Card>) },
     ]} />
   );
 }

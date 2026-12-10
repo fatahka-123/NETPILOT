@@ -2,14 +2,14 @@
 /** Reports, money (quotes, payroll, M-Pesa backup), messages, technicians, stock & shop, housekeeping. */
 import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
-import { AreaSeries, Bars } from "@/components/Charts";
+import { AreaSeries, Bars, MoneyChart } from "@/components/Charts";
 import ResourcePage, { dateCol, statusCol } from "@/components/ResourcePage";
 import TabbedPage from "@/components/TabbedPage";
 import { ask, confirmAction } from "@/components/Dialogs";
 import { Alert, Badge, Button, Card, ErrorState, Field, Input, Loading, Modal, PageHeader, Select, Stat, Table, Textarea, useToast } from "@/components/ui";
 import { api, download, post, tokens } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { dt, kes, num } from "@/lib/format";
+import { dt, kes, num, money } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 
 const CoverageMap = dynamic(() => import("@/components/CoverageMap"), { ssr: false });
@@ -25,8 +25,8 @@ function Income() {
     <div className="flex flex-wrap gap-2">{["daily", "weekly", "monthly"].map((x) => <Button key={x} size="sm" variant={g === x ? "primary" : "outline"} onClick={() => setG(x)}>{x}</Button>)}
       <div className="w-44"><Select value={svc} onChange={(e) => setSvc(e.target.value)} options={[{ value: "", label: "All services" }, { value: "hotspot", label: "Hotspot" }, { value: "pppoe", label: "PPPoE" }, { value: "static", label: "Static" }]} /></div></div>
     {loading || !data ? <Loading /> : <>
-      <Card title={`Average ${kes(data.average)} per ${g.replace("ly", "").replace("dai", "day")}`}><Bars data={data.results.map((r: any) => ({ p: r.period.slice(5), income: Number(r.income) }))} x="p" y="income" format={(v) => `${(v / 1000).toFixed(1)}k`} /></Card>
-      <Card><Table rows={data.results.map((r: any, i: number) => ({ id: i, ...r }))} columns={[{ key: "period", label: "Period" }, { key: "income", label: "Income", render: (r: any) => kes(r.income) }, { key: "count", label: "Payments" },
+      <Card title={`Average ${money(data.average)} per ${g.replace("ly", "").replace("dai", "day")}`}><MoneyChart><Bars data={data.results.map((r: any) => ({ p: r.period.slice(5), income: Number(r.income) }))} x="p" y="income" format={(v) => `${(v / 1000).toFixed(1)}k`} /></MoneyChart></Card>
+      <Card><Table rows={data.results.map((r: any, i: number) => ({ id: i, ...r }))} columns={[{ key: "period", label: "Period" }, { key: "income", label: "Income", render: (r: any) => money(r.income) }, { key: "count", label: "Payments" },
         { key: "progress", label: "vs best", render: (r: any) => <div className="h-2 w-32 rounded bg-slate-100 dark:bg-white/10"><div className="h-2 rounded bg-electric-500" style={{ width: `${r.progress}%` }} /></div> },
         { key: "vs_average", label: "vs average", render: (r: any) => <span className={r.vs_average >= 0 ? "text-emerald-600" : "text-red-500"}>{r.vs_average >= 0 ? "+" : ""}{r.vs_average.toFixed(0)}%</span> }]} /></Card></>}
   </div>);
@@ -43,10 +43,10 @@ function Period() {
       <Field label="Service"><Select value={f.service} onChange={(e) => setF({ ...f, service: e.target.value })} options={[{ value: "", label: "All" }, { value: "hotspot", label: "Hotspot" }, { value: "pppoe", label: "PPPoE" }, { value: "static", label: "Static" }]} /></Field>
       <div className="flex items-end"><Button onClick={() => setQ(f)}>Generate</Button></div></div></Card>
     {loading || !data ? <Loading /> : <>
-      <div className="grid gap-4 sm:grid-cols-3"><Stat label="Total" value={kes(data.total)} /><Stat label="Payments" value={num(data.count)} tone="slate" />
-        <Card title="By method">{Object.entries(data.by_method).map(([m, v]: any) => <div key={m} className="flex justify-between text-sm"><span>{m}</span><b>{kes(v)}</b></div>)}</Card></div>
+      <div className="grid gap-4 sm:grid-cols-3"><Stat label="Total" value={money(data.total)} /><Stat label="Payments" value={num(data.count)} tone="slate" />
+        <Card title="By method">{Object.entries(data.by_method).map(([m, v]: any) => <div key={m} className="flex justify-between text-sm"><span>{m}</span><b>{money(v)}</b></div>)}</Card></div>
       <Card action={<Button size="sm" variant="outline" onClick={() => { const csv = ["date,reference,receipt,amount,purpose,method,customer,plan", ...data.results.map((r: any) => [r.date, r.reference, r.receipt, r.amount, r.purpose, r.method, `"${r.who}"`, `"${r.plan}"`].join(","))].join("\n"); const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = "payments.csv"; a.click(); }}>CSV</Button>}>
-        <Table rows={data.results.map((r: any, i: number) => ({ id: i, ...r }))} empty="No payments in this period." columns={[dateCol("date", "Date"), { key: "who", label: "Customer" }, { key: "plan", label: "Plan" }, { key: "purpose", label: "For" }, { key: "method", label: "Method" }, { key: "receipt", label: "M-Pesa code" }, { key: "amount", label: "Amount", render: (r: any) => kes(r.amount) }]} /></Card></>}
+        <Table rows={data.results.map((r: any, i: number) => ({ id: i, ...r }))} empty="No payments in this period." columns={[dateCol("date", "Date"), { key: "who", label: "Customer" }, { key: "plan", label: "Plan" }, { key: "purpose", label: "For" }, { key: "method", label: "Method" }, { key: "receipt", label: "M-Pesa code" }, { key: "amount", label: "Amount", render: (r: any) => money(r.amount) }]} /></Card></>}
   </div>);
 }
 export function SalesReports() {
@@ -55,15 +55,15 @@ export function SalesReports() {
   const stk = useApi<any>("/ops/reports/stk/");
   return <TabbedPage title="Sales reports" subtitle="Money in, by day, period and service, plus who was activated and how the M-Pesa prompts are doing." tabs={[
     { value: "daily", label: "Today & graph", render: () => tx.loading || !tx.data ? <Loading /> : (<div className="space-y-4">
-      <div className="grid gap-4 sm:grid-cols-3"><Stat label="Today" value={kes(tx.data.today)} hint={`${tx.data.today_count} payments`} />
-        <Stat label="Yesterday" value={kes(tx.data.yesterday)} hint={`${tx.data.yesterday_count} payments`} tone="slate" />
+      <div className="grid gap-4 sm:grid-cols-3"><Stat label="Today" value={money(tx.data.today)} hint={`${tx.data.today_count} payments`} />
+        <Stat label="Yesterday" value={money(tx.data.yesterday)} hint={`${tx.data.yesterday_count} payments`} tone="slate" />
         <Stat label="Change" value={tx.data.change_percent == null ? "—" : `${tx.data.change_percent >= 0 ? "+" : ""}${tx.data.change_percent.toFixed(0)}%`} tone={tx.data.change_percent >= 0 ? "green" : "red"} /></div>
-      <Card title="Today by hour"><Bars data={tx.data.hourly.map((v: number, h: number) => ({ h: `${h}:00`, v }))} x="h" y="v" format={(v) => `${v}`} /></Card>
-      <Card title="Last 30 days"><AreaSeries data={tx.data.last_30.map((r: any) => ({ d: r.period.slice(5), v: Number(r.income) }))} x="d" y="v" format={(v) => `${(v / 1000).toFixed(1)}k`} /></Card>
+      <Card title="Today by hour"><MoneyChart><Bars data={tx.data.hourly.map((v: number, h: number) => ({ h: `${h}:00`, v }))} x="h" y="v" format={(v) => `${v}`} /></MoneyChart></Card>
+      <Card title="Last 30 days"><MoneyChart><AreaSeries data={tx.data.last_30.map((r: any) => ({ d: r.period.slice(5), v: Number(r.income) }))} x="d" y="v" format={(v) => `${(v / 1000).toFixed(1)}k`} /></MoneyChart></Card>
     </div>) },
     { value: "period", label: "By period", render: () => <Period /> },
     { value: "income", label: "Income overview", render: () => <Income /> },
-    { value: "activations", label: "Activation history", render: () => act.loading ? <Loading /> : <Card><Table rows={(act.data?.results || []).map((r: any, i: number) => ({ id: i, ...r }))} columns={[dateCol("date", "When"), { key: "who", label: "Customer / code" }, { key: "plan", label: "Plan" }, { key: "type", label: "Type" }, { key: "how", label: "How" }, { key: "by", label: "By" }, { key: "price", label: "Price", render: (r: any) => kes(r.price) }, dateCol("expires_at", "Ends")]} /></Card> },
+    { value: "activations", label: "Activation history", render: () => act.loading ? <Loading /> : <Card><Table rows={(act.data?.results || []).map((r: any, i: number) => ({ id: i, ...r }))} columns={[dateCol("date", "When"), { key: "who", label: "Customer / code" }, { key: "plan", label: "Plan" }, { key: "type", label: "Type" }, { key: "how", label: "How" }, { key: "by", label: "By" }, { key: "price", label: "Price", render: (r: any) => money(r.price) }, dateCol("expires_at", "Ends")]} /></Card> },
     { value: "stk", label: "M-Pesa prompt check", render: () => stk.loading || !stk.data ? <Loading /> : (<div className="space-y-4">
       <Alert tone={stk.data.verdict === "Working" ? "success" : "warning"}>{stk.data.verdict} · {stk.data.environment}</Alert>
       <div className="grid gap-4 sm:grid-cols-3"><Stat label="Prompts (24 h)" value={num(stk.data.total)} /><Stat label="Paid" value={stk.data.success_rate == null ? "—" : `${stk.data.success_rate}%`} tone="green" /><Stat label="Confirmations heard" value={num(stk.data.confirmations_heard)} tone="slate" /></div>
@@ -77,7 +77,7 @@ export function Quotes() {
   const toast = useToast();
   return <ResourcePage title="Quotes" subtitle="Price offers for installations and business clients. Accepted quotes become invoices in one click." endpoint="/ops/quotes/" canCreate canEdit canDelete createLabel="Create quote"
     filters={[{ name: "status", label: "Status", options: ["draft", "sent", "accepted", "rejected", "expired"] }]}
-    columns={[{ key: "number", label: "Quote #" }, dateCol("created_at", "Date"), { key: "client_name", label: "Client" }, { key: "total", label: "Total", render: (q: any) => kes(q.total) }, statusCol(), { key: "valid_until", label: "Valid until" }]}
+    columns={[{ key: "number", label: "Quote #" }, dateCol("created_at", "Date"), { key: "client_name", label: "Client" }, { key: "total", label: "Total", render: (q: any) => money(q.total) }, statusCol(), { key: "valid_until", label: "Valid until" }]}
     actions={[{ label: "Turn into invoice", onClick: async (q: any) => { try { const r = await post(`/ops/quotes/${q.id}/to_invoice/`); toast(`Invoice ${r.invoice} created`, "success"); } catch (e) { toast(err(e), "error"); } }, show: (q: any) => q.status !== "accepted" }]}
     fields={[{ name: "client_name", required: true }, { name: "client_phone" }, { name: "client_email", type: "email" }, { name: "customer", type: "customer", hint: "Needed to turn it into an invoice" },
       { name: "lines", type: "json", label: "Items", hint: '[{"description": "Installation", "quantity": 1, "unit_price": 5000}]' },
@@ -97,13 +97,13 @@ export function Payroll() {
   return <TabbedPage title="Salaries & pay" subtitle="Finance asks, the owner approves and sends — never the same person." tabs={[
     { value: "pay", label: "Payments", render: () => <ResourcePage key={k} title="Pay requests" endpoint="/ops/salaries/" canCreate={can("finance.manage")} createLabel="Request a payment"
       filters={[{ name: "status", label: "Status", options: ["requested", "sent", "paid_manual", "failed", "rejected"] }]}
-      columns={[dateCol("created_at", "Date"), { key: "staff", label: "Staff" }, { key: "phone", label: "Phone" }, { key: "amount", label: "Amount", render: (r: any) => kes(r.amount) }, { key: "period", label: "For" }, statusCol(), { key: "reference", label: "Receipt / note" }]}
+      columns={[dateCol("created_at", "Date"), { key: "staff", label: "Staff" }, { key: "phone", label: "Phone" }, { key: "amount", label: "Amount", render: (r: any) => money(r.amount) }, { key: "period", label: "For" }, statusCol(), { key: "reference", label: "Receipt / note" }]}
       actions={isOwner(user) ? [{ label: "Approve & send by M-Pesa", onClick: (r: any) => pay(r, "mpesa"), show: (r: any) => r.status === "requested" },
         { label: "Mark paid another way", onClick: (r: any) => pay(r, "manual"), show: (r: any) => r.status === "requested" },
         { label: "Reject", endpoint: (r: any) => `/ops/salaries/${r.id}/approve/`, body: () => ({ reject: true }), show: (r: any) => r.status === "requested", confirm: "Reject this payment?" }] : []}
       fields={[{ name: "profile", type: "select", required: true, label: "Staff", optionsFrom: { endpoint: "/ops/pay-profiles/", label: "name" } }, { name: "amount", type: "number", required: true }, { name: "period", label: "For (e.g. November 2026)" }, { name: "note" }]} /> },
     { value: "staff", label: "Staff", render: () => <ResourcePage title="Staff on payroll" endpoint="/ops/pay-profiles/" canCreate canEdit createLabel="Add staff"
-      columns={[{ key: "name", label: "Name" }, { key: "role", label: "Role" }, { key: "phone", label: "M-Pesa number" }, { key: "usual_amount", label: "Usual pay", render: (r: any) => kes(r.usual_amount) }]}
+      columns={[{ key: "name", label: "Name" }, { key: "role", label: "Role" }, { key: "phone", label: "M-Pesa number" }, { key: "usual_amount", label: "Usual pay", render: (r: any) => money(r.usual_amount) }]}
       fields={[{ name: "name", required: true }, { name: "phone", required: true }, { name: "role" }, { name: "usual_amount", type: "number" }, { name: "is_active", type: "checkbox", label: "Active" }]} /> },
   ]} />;
 }
@@ -125,7 +125,7 @@ export function PaymentBackup() {
           <p>Header <code>X-NetPilot-Phone</code>:</p><pre className="break-all rounded bg-slate-900 p-2 text-xs text-slate-100">{made.token}</pre>
           <p>Body: <code>{"{\"message\": \"%text%\"}"}</code></p></div>}</Card>}
       <ResourcePage key={k} title="Connected phones" endpoint="/ops/sms-forwarders/" canDelete={isOwner(user)} columns={[{ key: "name", label: "Phone" }, { key: "till_or_number", label: "Receives on" }, { key: "is_active", label: "On", render: (r: any) => r.is_active ? "yes" : "no" }, dateCol("last_seen_at", "Last message")]} />
-      <Card title="Payments received on the backup phone"><Table rows={(recv.data || []).map((r: any) => ({ id: r.receipt, ...r }))} empty="Nothing yet." columns={[dateCol("date", "When"), { key: "receipt", label: "M-Pesa code" }, { key: "amount", label: "Amount", render: (r: any) => kes(r.amount) }, { key: "phone", label: "From" }, { key: "name", label: "Name" }, { key: "status", label: "Result" }]} /></Card>
+      <Card title="Payments received on the backup phone"><Table rows={(recv.data || []).map((r: any) => ({ id: r.receipt, ...r }))} empty="Nothing yet." columns={[dateCol("date", "When"), { key: "receipt", label: "M-Pesa code" }, { key: "amount", label: "Amount", render: (r: any) => money(r.amount) }, { key: "phone", label: "From" }, { key: "name", label: "Name" }, { key: "status", label: "Result" }]} /></Card>
     </div>
   );
 }
@@ -216,7 +216,7 @@ export function Inventory() {
   const low = useApi<any>("/ops/stock-movements/low/?at=3");
   return <TabbedPage title="Stock & assets" subtitle="Routers, cables and equipment: what's in stock, what came in and went out, purchase orders and company assets." tabs={[
     { value: "items", label: "Items", render: () => <ResourcePage title="Stock items" endpoint="/coverage/inventory/" canCreate canEdit createLabel="Add item"
-      columns={[{ key: "name", label: "Item" }, { key: "sku", label: "SKU" }, { key: "category", label: "Category" }, { key: "quantity", label: "Qty" }, { key: "unit_cost", label: "Unit cost", render: (r: any) => kes(r.unit_cost) }, { key: "location", label: "Where" }, statusCol()]}
+      columns={[{ key: "name", label: "Item" }, { key: "sku", label: "SKU" }, { key: "category", label: "Category" }, { key: "quantity", label: "Qty" }, { key: "unit_cost", label: "Unit cost", render: (r: any) => money(r.unit_cost) }, { key: "location", label: "Where" }, statusCol()]}
       fields={[{ name: "name", required: true }, { name: "sku", required: true }, { name: "category", required: true, hint: "router, cpe, ap, cable…" }, { name: "quantity", type: "number" }, { name: "unit_cost", type: "number" }, { name: "serial_number" }, { name: "location" }]} /> },
     { value: "moves", label: "Stock in / out", render: () => <ResourcePage title="Stock movements" endpoint="/ops/stock-movements/" canCreate createLabel="Record stock in / out"
       filters={[{ name: "kind", label: "Type", options: ["in", "out", "sale", "adjust", "transfer"] }]}
@@ -224,11 +224,11 @@ export function Inventory() {
       fields={[{ name: "item", type: "select", required: true, optionsFrom: { endpoint: "/coverage/inventory/", label: "name" } }, { name: "kind", type: "select", required: true, options: [{ value: "in", label: "Stock in" }, { value: "out", label: "Stock out" }, { value: "adjust", label: "Correct the count (new quantity)" }, { value: "transfer", label: "Move to another place" }] }, { name: "quantity", type: "number", required: true }, { name: "reason" }, { name: "to_location", label: "New place (transfers)" }]} /> },
     { value: "low", label: `Low stock${low.data?.length ? ` (${low.data.length})` : ""}`, render: () => <Card><Table rows={low.data || []} empty="Everything is well stocked." columns={[{ key: "name", label: "Item" }, { key: "sku", label: "SKU" }, { key: "quantity", label: "Left" }, { key: "location", label: "Where" }]} /></Card> },
     { value: "po", label: "Purchase orders", render: () => <ResourcePage title="Purchase orders" endpoint="/ops/purchase-orders/" canCreate canEdit createLabel="New purchase order"
-      columns={[{ key: "number", label: "PO #" }, dateCol("created_at", "Date"), { key: "supplier_name", label: "Supplier" }, { key: "total", label: "Total", render: (r: any) => kes(r.total) }, statusCol()]}
+      columns={[{ key: "number", label: "PO #" }, dateCol("created_at", "Date"), { key: "supplier_name", label: "Supplier" }, { key: "total", label: "Total", render: (r: any) => money(r.total) }, statusCol()]}
       actions={[{ label: "Mark received (adds stock)", endpoint: (r: any) => `/ops/purchase-orders/${r.id}/receive/`, show: (r: any) => r.status !== "received", confirm: "Add these items to stock and record the expense?" }]}
       fields={[{ name: "supplier", type: "select", optionsFrom: { endpoint: "/payments/suppliers/", label: "name" } }, { name: "lines", type: "json", label: "Items", hint: '[{"item": 1, "name": "Router", "quantity": 10, "unit_cost": 2500}]' }, { name: "status", type: "select", options: ["draft", "ordered", "cancelled"] }, { name: "notes" }]} /> },
     { value: "assets", label: "Assets", render: () => <ResourcePage title="Company assets" endpoint="/ops/assets/" canCreate canEdit createLabel="Add asset"
-      columns={[{ key: "name", label: "Asset" }, { key: "tag", label: "Tag" }, { key: "category", label: "Category" }, { key: "purchase_cost", label: "Cost", render: (r: any) => kes(r.purchase_cost) }, { key: "value_now", label: "Value now", render: (r: any) => kes(r.value_now) }, { key: "location", label: "Where" }, statusCol()]}
+      columns={[{ key: "name", label: "Asset" }, { key: "tag", label: "Tag" }, { key: "category", label: "Category" }, { key: "purchase_cost", label: "Cost", render: (r: any) => money(r.purchase_cost) }, { key: "value_now", label: "Value now", render: (r: any) => money(r.value_now) }, { key: "location", label: "Where" }, statusCol()]}
       fields={[{ name: "name", required: true }, { name: "tag" }, { name: "category" }, { name: "purchase_cost", type: "number" }, { name: "purchase_date", type: "date" }, { name: "useful_life_years", type: "number" }, { name: "location" }, { name: "status", type: "select", options: ["active", "maintenance", "retired", "disposed"] }, { name: "warranty_until", type: "date" }, { name: "notes" }]} /> },
     { value: "suppliers", label: "Suppliers", render: () => <ResourcePage title="Suppliers" endpoint="/payments/suppliers/" canCreate canEdit canDelete createLabel="Add supplier" columns={[{ key: "name", label: "Name" }, { key: "phone", label: "Phone" }, { key: "email", label: "Email" }]} fields={[{ name: "name", required: true }, { name: "phone" }, { name: "email", type: "email" }]} /> },
   ]} />;
@@ -261,7 +261,7 @@ export function Shop() {
         <Button disabled={!cart.length} onClick={async () => { try { const s = await post("/ops/shop-sales/", { ...pay, lines: cart }); toast(s.status === "waiting" ? "M-Pesa prompt sent — the sale completes when they pay" : `Sale ${s.number} done`, "success"); setCart([]); setK(k + 1); items.reload(); } catch (e) { toast(err(e), "error"); } }}>Complete sale</Button>
       </Card></div>) },
     { value: "sales", label: "Sales history", render: () => <ResourcePage key={k} title="Sales" endpoint="/ops/shop-sales/" filters={[{ name: "method", label: "Payment", options: ["cash", "mpesa", "split"] }]}
-      columns={[dateCol("created_at", "When"), { key: "number", label: "Sale #" }, { key: "customer_name", label: "Customer" }, { key: "total", label: "Total", render: (r: any) => kes(r.total) }, { key: "method", label: "Payment" }, statusCol(), { key: "cashier_name", label: "Cashier" }]}
+      columns={[dateCol("created_at", "When"), { key: "number", label: "Sale #" }, { key: "customer_name", label: "Customer" }, { key: "total", label: "Total", render: (r: any) => money(r.total) }, { key: "method", label: "Payment" }, statusCol(), { key: "cashier_name", label: "Cashier" }]}
       actions={[{ label: "Cancel sale (returns stock)", endpoint: (r: any) => `/ops/shop-sales/${r.id}/void/`, show: (r: any) => r.status !== "void", confirm: "Cancel this sale and put the items back in stock?" }]} /> },
     { value: "z", label: "Z-report & cash drawer", render: () => z.loading || !z.data ? <Loading /> : <ZReport z={z.data} onDone={() => setK(k + 1)} /> },
   ]} />;
@@ -270,15 +270,15 @@ function ZReport({ z, onDone }: { z: any; onDone: () => void }) {
   const toast = useToast();
   const [f, setF] = useState<any>({ opening_cash: z.drawer?.opening_cash || "", counted_cash: z.drawer?.counted_cash || "" });
   return (<div className="space-y-4">
-    <div className="grid gap-4 sm:grid-cols-4"><Stat label="Sales today" value={num(z.sales)} /><Stat label="Total" value={kes(z.total)} tone="green" /><Stat label="Cash in" value={kes(z.cash_in)} tone="amber" /><Stat label="M-Pesa" value={kes(z.mobile)} tone="blue" /></div>
+    <div className="grid gap-4 sm:grid-cols-4"><Stat label="Sales today" value={num(z.sales)} /><Stat label="Total" value={money(z.total)} tone="green" /><Stat label="Cash in" value={money(z.cash_in)} tone="amber" /><Stat label="M-Pesa" value={money(z.mobile)} tone="blue" /></div>
     <div className="grid gap-6 lg:grid-cols-2">
-      <Card title="By item"><Table rows={z.by_item.map((r: any, i: number) => ({ id: i, ...r }))} empty="No sales today." columns={[{ key: "item", label: "Item" }, { key: "quantity", label: "Qty" }, { key: "revenue", label: "Revenue", render: (r: any) => kes(r.revenue) }]} /></Card>
+      <Card title="By item"><Table rows={z.by_item.map((r: any, i: number) => ({ id: i, ...r }))} empty="No sales today." columns={[{ key: "item", label: "Item" }, { key: "quantity", label: "Qty" }, { key: "revenue", label: "Revenue", render: (r: any) => money(r.revenue) }]} /></Card>
       <Card title="Close the cash drawer">
         <div className="grid grid-cols-2 gap-3"><Field label="Opening cash (float)"><Input type="number" value={f.opening_cash} onChange={(e) => setF({ ...f, opening_cash: e.target.value })} /></Field>
           <Field label="Counted cash now"><Input type="number" value={f.counted_cash} onChange={(e) => setF({ ...f, counted_cash: e.target.value })} /></Field></div>
         <Field label="Notes"><Input value={f.notes || ""} onChange={(e) => setF({ ...f, notes: e.target.value })} /></Field>
-        <Button onClick={async () => { try { const d = await post("/ops/shop-sales/close_day/", f); toast(Number(d.difference) === 0 ? "Drawer balances" : `Difference: ${kes(d.difference)}`, Number(d.difference) === 0 ? "success" : "error"); onDone(); } catch (e) { toast(err(e), "error"); } }}>Save reconciliation</Button>
-        {z.drawer && <p className="mt-3 text-sm">Expected {kes(z.drawer.expected_cash)} · counted {kes(z.drawer.counted_cash)} · <b className={Number(z.drawer.difference) === 0 ? "text-emerald-600" : "text-red-600"}>difference {kes(z.drawer.difference)}</b></p>}
+        <Button onClick={async () => { try { const d = await post("/ops/shop-sales/close_day/", f); toast(Number(d.difference) === 0 ? "Drawer balances" : `Difference: ${money(d.difference)}`, Number(d.difference) === 0 ? "success" : "error"); onDone(); } catch (e) { toast(err(e), "error"); } }}>Save reconciliation</Button>
+        {z.drawer && <p className="mt-3 text-sm">Expected {money(z.drawer.expected_cash)} · counted {money(z.drawer.counted_cash)} · <b className={Number(z.drawer.difference) === 0 ? "text-emerald-600" : "text-red-600"}>difference {money(z.drawer.difference)}</b></p>}
       </Card></div>
     <Button variant="outline" onClick={() => window.print()}>Print</Button>
   </div>);
@@ -287,13 +287,13 @@ function ZReport({ z, onDone }: { z: any; onDone: () => void }) {
 export function Budgets() {
   return <TabbedPage title="Expenses & budgets" subtitle="What the business spends, monthly budgets per category, and bills that repeat." tabs={[
     { value: "expenses", label: "Expenses", render: () => <ResourcePage title="Expenses" endpoint="/payments/expenses/" canCreate canEdit createLabel="Add expense"
-      columns={[{ key: "expense_date", label: "Date" }, { key: "category", label: "Category" }, { key: "description", label: "What" }, { key: "amount", label: "Amount", render: (r: any) => kes(r.amount) }]}
+      columns={[{ key: "expense_date", label: "Date" }, { key: "category", label: "Category" }, { key: "description", label: "What" }, { key: "amount", label: "Amount", render: (r: any) => money(r.amount) }]}
       fields={[{ name: "category", type: "select", required: true, options: ["upstream", "equipment", "power", "rent", "salaries", "transport", "marketing", "licensing", "software", "maintenance", "other"] }, { name: "description", required: true }, { name: "amount", type: "number", required: true }, { name: "tax_amount", type: "number" }, { name: "expense_date", type: "date", required: true }, { name: "supplier", type: "select", optionsFrom: { endpoint: "/payments/suppliers/", label: "name" } }]} /> },
     { value: "budgets", label: "Budgets", render: () => <ResourcePage title="Monthly budgets" endpoint="/ops/budgets/" canCreate canEdit canDelete createLabel="Add budget"
-      columns={[{ key: "month", label: "Month" }, { key: "category", label: "Category" }, { key: "amount", label: "Budget", render: (r: any) => kes(r.amount) }, { key: "spent", label: "Spent", render: (r: any) => <span className={Number(r.spent) > Number(r.amount) ? "font-semibold text-red-600" : ""}>{kes(r.spent)}</span> }, { key: "notes", label: "Notes" }]}
+      columns={[{ key: "month", label: "Month" }, { key: "category", label: "Category" }, { key: "amount", label: "Budget", render: (r: any) => money(r.amount) }, { key: "spent", label: "Spent", render: (r: any) => <span className={Number(r.spent) > Number(r.amount) ? "font-semibold text-red-600" : ""}>{money(r.spent)}</span> }, { key: "notes", label: "Notes" }]}
       fields={[{ name: "month", type: "date", required: true, hint: "Pick the 1st of the month" }, { name: "category", type: "select", required: true, options: ["upstream", "equipment", "power", "rent", "salaries", "transport", "marketing", "licensing", "software", "maintenance", "other"] }, { name: "amount", type: "number", required: true }, { name: "notes" }]} /> },
     { value: "recurring", label: "Recurring bills", render: () => <ResourcePage title="Recurring expenses" endpoint="/ops/recurring-expenses/" canCreate canEdit canDelete createLabel="Add recurring bill"
-      columns={[{ key: "title", label: "Bill" }, { key: "amount", label: "Amount", render: (r: any) => kes(r.amount) }, { key: "period", label: "Every" }, { key: "next_due", label: "Next due" }, { key: "is_active", label: "On", render: (r: any) => r.is_active ? "yes" : "no" }]}
+      columns={[{ key: "title", label: "Bill" }, { key: "amount", label: "Amount", render: (r: any) => money(r.amount) }, { key: "period", label: "Every" }, { key: "next_due", label: "Next due" }, { key: "is_active", label: "On", render: (r: any) => r.is_active ? "yes" : "no" }]}
       fields={[{ name: "title", required: true }, { name: "category", type: "select", options: ["upstream", "equipment", "power", "rent", "salaries", "transport", "marketing", "licensing", "software", "maintenance", "other"] }, { name: "amount", type: "number", required: true }, { name: "period", type: "select", options: ["daily", "weekly", "monthly", "quarterly", "yearly"] }, { name: "next_due", type: "date", required: true }, { name: "supplier", type: "select", optionsFrom: { endpoint: "/payments/suppliers/", label: "name" } }, { name: "is_active", type: "checkbox", label: "On" }]} /> },
   ]} />;
 }

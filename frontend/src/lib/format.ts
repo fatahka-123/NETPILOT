@@ -1,4 +1,8 @@
 export const kes = (v: any) => (v === null || v === undefined || v === "" ? "—" : `KES ${Number(v).toLocaleString("en-KE", { maximumFractionDigits: 2 })}`);
+/** The one "hide amounts" switch (see lib/hideMoney). money() is for earnings and money records; kes() is for
+ *  prices people choose from (plans in a form, the Wi-Fi page), which always stay visible. */
+export const moneyState = { hidden: false };
+export const money = (v: any) => (v === null || v === undefined || v === "" ? "—" : moneyState.hidden ? "KES ••••" : kes(v));
 export const num = (v: any, d = 0) => (v === null || v === undefined ? "—" : Number(v).toLocaleString("en-KE", { maximumFractionDigits: d }));
 export const dt = (v: any) => (v ? new Date(v).toLocaleString("en-KE", { dateStyle: "medium", timeStyle: "short" }) : "—");
 export const date = (v: any) => (v ? new Date(v).toLocaleDateString("en-KE", { dateStyle: "medium" }) : "—");

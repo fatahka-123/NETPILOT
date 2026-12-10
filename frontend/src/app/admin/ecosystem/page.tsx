@@ -3,14 +3,14 @@ import ResourcePage, { dateCol, statusCol } from "@/components/ResourcePage";
 import TabbedPage from "@/components/TabbedPage";
 import { Badge, Card, Loading, Stat, ErrorState } from "@/components/ui";
 import { useAuth } from "@/lib/auth";
-import { kes } from "@/lib/format";
+import { kes, money } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 
 function MarketStats() {
   const { data, error } = useApi<any>("/market/stats/");
   if (error) return <ErrorState error={error} />;
   if (!data) return <Loading />;
-  return <div className="mb-6 grid gap-4 sm:grid-cols-4"><Stat label="Verified vendors" value={data.vendors.verified} hint={`${data.vendors.pending} pending`} /><Stat label="Listings to review" value={data.listings_pending} tone="amber" /><Stat label="GMV" value={kes(data.gmv)} hint={`${data.orders} orders`} /><Stat label="Commission" value={kes(data.commission)} tone="green" hint={`${data.open_disputes} open disputes`} /></div>;
+  return <div className="mb-6 grid gap-4 sm:grid-cols-4"><Stat label="Verified vendors" value={data.vendors.verified} hint={`${data.vendors.pending} pending`} /><Stat label="Listings to review" value={data.listings_pending} tone="amber" /><Stat label="GMV" value={money(data.gmv)} hint={`${data.orders} orders`} /><Stat label="Commission" value={money(data.commission)} tone="green" hint={`${data.open_disputes} open disputes`} /></div>;
 }
 
 export default function Ecosystem() {
@@ -37,7 +37,7 @@ export default function Ecosystem() {
         actions={[{ label: "Publish", endpoint: (r: any) => `/market/reviews/${r.id}/moderate/`, body: () => ({ status: "published" }) }, { label: "Hide", endpoint: (r: any) => `/market/reviews/${r.id}/moderate/`, body: () => ({ status: "hidden" }) }]} />
       <ResourcePage title="Disputes" endpoint="/market/disputes/" columns={[{ key: "order", label: "Order" }, { key: "reason", label: "Reason" }, { key: "description", label: "Description" }, statusCol()]}
         actions={[{ label: "Resolve for buyer", endpoint: (d: any) => `/market/disputes/${d.id}/resolve/`, body: () => ({ status: "resolved_buyer" }), prompt: { field: "resolution", label: "Resolution" } }, { label: "Resolve for vendor", endpoint: (d: any) => `/market/disputes/${d.id}/resolve/`, body: () => ({ status: "resolved_vendor" }), prompt: { field: "resolution", label: "Resolution" } }]} />
-      <ResourcePage title="Vendor payouts" endpoint="/market/payouts/" canCreate createLabel="Create payout" columns={[{ key: "vendor", label: "Vendor" }, { key: "gross", label: "Gross", render: (p: any) => kes(p.gross) }, { key: "commission", label: "Commission", render: (p: any) => kes(p.commission) }, { key: "net", label: "Net", render: (p: any) => kes(p.net) }, statusCol()]} fields={[{ name: "vendor", type: "select", required: true, optionsFrom: { endpoint: "/market/vendors/", label: "business_name" } }]} />
+      <ResourcePage title="Vendor payouts" endpoint="/market/payouts/" canCreate createLabel="Create payout" columns={[{ key: "vendor", label: "Vendor" }, { key: "gross", label: "Gross", render: (p: any) => money(p.gross) }, { key: "commission", label: "Commission", render: (p: any) => money(p.commission) }, { key: "net", label: "Net", render: (p: any) => money(p.net) }, statusCol()]} fields={[{ name: "vendor", type: "select", required: true, optionsFrom: { endpoint: "/market/vendors/", label: "business_name" } }]} />
       <ResourcePage title="Advertisements" endpoint="/market/ads/" columns={[{ key: "vendor", label: "Vendor" }, { key: "placement", label: "Placement" }, dateCol("starts_at", "Starts"), dateCol("ends_at", "Ends"), { key: "is_approved", label: "Approved", render: (a: any) => a.is_approved ? "Yes" : "No" }, { key: "impressions", label: "Impr." }]} actions={[{ label: "Approve", endpoint: (a: any) => `/market/ads/${a.id}/approve/`, show: (a: any) => !a.is_approved }]} />
     </div> },
     can("community.moderate") && { value: "community", label: "Community", render: () => <div className="space-y-6">

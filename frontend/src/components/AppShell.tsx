@@ -1,10 +1,11 @@
 "use client";
 import { accountHref, canOpen, portalFor } from "@/lib/portals";
 import clsx from "clsx";
-import { Bell, ChevronDown, PanelLeftClose, PanelLeftOpen, ChevronRight, ExternalLink, LogOut, Menu, RefreshCw, Search, Settings2, Star, X, Zap } from "lucide-react";
+import { Bell, ChevronDown, Eye, EyeOff, PanelLeftClose, PanelLeftOpen, ChevronRight, ExternalLink, LogOut, Menu, RefreshCw, Search, Settings2, Star, X, Zap } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { Fragment, createContext, useContext, useEffect, useRef, useState } from "react";
+import { useHideMoney } from "@/lib/hideMoney";
 import { api } from "@/lib/api";
 import { useAutoRefresh } from "@/lib/hooks";
 import { STAFF_ROLES, homeFor, useAuth } from "@/lib/auth";
@@ -161,6 +162,18 @@ function ago(iso: string) {
   return `${Math.floor(s / 86400)}d`;
 }
 
+/** Top-bar eye in every portal: hides or shows every money amount (income, payments, balances…) everywhere. */
+function MoneyEye() {
+  const { hidden, toggle } = useHideMoney();
+  return (
+    <button type="button" onClick={toggle} data-testid="money-eye" aria-pressed={hidden} aria-label={hidden ? "Show amounts" : "Hide amounts"}
+      title={hidden ? "Amounts are hidden — click to show them" : "Hide all money amounts (for when someone can see your screen)"}
+      className={clsx("rounded-xl p-2 hover:bg-slate-100 dark:hover:bg-white/5", hidden ? "text-amber-500" : "text-slate-500")}>
+      {hidden ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+    </button>
+  );
+}
+
 /* ---------------------------------------------------------------- Quick actions (up to 6 shortcuts you choose) */
 export const MAX_QUICK = 6;
 type QuickCtx = { items: NavItem[]; quick: NavItem[]; manage: () => void };
@@ -251,6 +264,7 @@ export default function AppShell({ nav, children, portal, allow, favourites = []
   const [quickHrefs, setQuickHrefs] = useStored<string[]>(`np-quick-${portal}`, quickActions.slice(0, MAX_QUICK));
   const [managing, setManaging] = useState(false);
   const [panelHidden, setPanelHidden] = useStored<boolean>("np-panel-hidden", false);
+  const { hidden: moneyHidden } = useHideMoney();
 
   useEffect(() => { if (!loading && !user) router.replace(`/login?next=${encodeURIComponent(path)}`); }, [loading, user, router, path]);
   useEffect(() => { setOpen(false); }, [path]);
@@ -401,6 +415,7 @@ export default function AppShell({ nav, children, portal, allow, favourites = []
           {user.is_demo && <span className="mr-2 hidden rounded-full bg-violet-100 px-2.5 py-1 text-xs font-medium text-violet-700 sm:inline dark:bg-violet-500/15 dark:text-violet-300">Demo account</span>}
           {quickActions.length > 0 && <QuickActionsMenu />}
           <LiveIndicator />
+          <MoneyEye />
           <ThemeSwitcher />
           <NotificationBell />
           <Link href={accountHref(path)} className="ml-1 hidden items-center gap-2 rounded-xl px-2 py-1.5 hover:bg-slate-100 sm:flex dark:hover:bg-white/5">
@@ -424,7 +439,7 @@ export default function AppShell({ nav, children, portal, allow, favourites = []
               <h1 className="text-xl font-bold">{page!.label} isn't part of your role</h1>
               <p className="mt-2 text-sm text-slate-500">You're signed in as <b>{user.full_name || user.email}</b> ({user.role_label}). Ask an administrator if you need access.</p>
               {firstAllowed && <Button className="mt-6" href={firstAllowed.href}>Go to {firstAllowed.label}</Button>}
-            </div>) : children}</main>
+            </div>) : <Fragment key={moneyHidden ? "money-hidden" : "money-shown"}>{children}</Fragment>}</main>
     </div>
     </QuickContext.Provider>
   );

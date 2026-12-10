@@ -5,7 +5,7 @@ import TabbedPage from "@/components/TabbedPage";
 import { Alert, Button, Card, Field, Input, Loading, Select, Stat, Table, Textarea, useToast } from "@/components/ui";
 import { post } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { kes } from "@/lib/format";
+import { kes, money } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 
 function Register({ onDone }: { onDone: () => void }) {
@@ -40,7 +40,7 @@ function Dashboard() {
   return (
     <div className="space-y-6">
       {v.status !== "verified" && <Alert tone="warning">Store status: <b>{v.status}</b>. Listings become visible after verification.</Alert>}
-      <div className="grid gap-4 sm:grid-cols-4"><Stat label="Sales" value={kes(data.sales)} hint={`${data.orders} orders`} /><Stat label="Commission" value={kes(data.commission)} tone="slate" /><Stat label="Open orders" value={data.open_orders} tone="amber" /><Stat label="Open quotes / messages" value={`${data.open_quotes} / ${data.inquiries}`} /></div>
+      <div className="grid gap-4 sm:grid-cols-4"><Stat label="Sales" value={money(data.sales)} hint={`${data.orders} orders`} /><Stat label="Commission" value={money(data.commission)} tone="slate" /><Stat label="Open orders" value={data.open_orders} tone="amber" /><Stat label="Open quotes / messages" value={`${data.open_quotes} / ${data.inquiries}`} /></div>
       <div className="grid gap-6 lg:grid-cols-2">
         <Card title="Low stock"><Table rows={data.low_stock} empty="All good." columns={[{ key: "name", label: "Listing" }, { key: "stock", label: "Stock" }]} /></Card>
         <Card title="Top listings"><Table rows={data.top_listings.map((t: any, i: number) => ({ id: i, ...t }))} columns={[{ key: "items__listing__name", label: "Listing" }, { key: "n", label: "Orders" }]} /></Card>
@@ -59,14 +59,14 @@ export default function Vendor() {
         { name: "price", type: "number", required: true }, { name: "compare_at_price", type: "number" }, { name: "stock", type: "number" }, { name: "images", type: "json", hint: 'List of image URLs, e.g. ["https://…/1.jpg"]' }, { name: "specifications", type: "json" }, { name: "service_area" }, { name: "warranty" }]}
       defaults={{ listing_type: "product", images: [], specifications: {} }} /> },
     { value: "orders", label: "Orders", render: () => <ResourcePage title="Orders" endpoint="/market/orders/?mine_as_vendor=1" filters={[{ name: "status", label: "Status", options: ["paid", "processing", "shipped", "delivered", "cancelled", "disputed"] }]}
-      columns={[{ key: "number", label: "Order" }, { key: "items", label: "Items", render: (o: any) => o.items.map((i: any) => `${i.quantity}× ${i.name}`).join(", ") }, { key: "total", label: "Total", render: (o: any) => kes(o.total) }, { key: "delivery_address", label: "Deliver to" }, { key: "delivery_phone", label: "Phone" }, statusCol(), dateCol("created_at", "Placed")]}
+      columns={[{ key: "number", label: "Order" }, { key: "items", label: "Items", render: (o: any) => o.items.map((i: any) => `${i.quantity}× ${i.name}`).join(", ") }, { key: "total", label: "Total", render: (o: any) => money(o.total) }, { key: "delivery_address", label: "Deliver to" }, { key: "delivery_phone", label: "Phone" }, statusCol(), dateCol("created_at", "Placed")]}
       actions={[{ label: "Processing", endpoint: (o: any) => `/market/orders/${o.id}/mark_processing/`, show: (o: any) => o.status === "paid" }, { label: "Dispatch", endpoint: (o: any) => `/market/orders/${o.id}/dispatch/`, show: (o: any) => ["paid", "processing"].includes(o.status), prompt: { field: "tracking_reference", label: "Tracking reference" } }]} /> },
     { value: "quotes", label: "Quote requests", render: () => <ResourcePage title="Quote requests" endpoint="/market/quotes/" columns={[{ key: "details", label: "Request" }, { key: "quantity", label: "Qty" }, statusCol(), { key: "quoted_amount", label: "Your quote" }]}
       actions={[{ label: "Send quote", endpoint: (q: any) => `/market/quotes/${q.id}/respond/`, show: (q: any) => q.status === "open", prompt: { field: "amount", label: "Quoted amount (KES)" } }]} /> },
     { value: "reviews", label: "Reviews", render: () => <VendorReviews /> },
     { value: "ads", label: "Promotions", render: () => <ResourcePage title="Advertisements" subtitle="Ads run after approval." endpoint="/market/ads/" canCreate columns={[{ key: "placement", label: "Placement" }, { key: "starts_at", label: "Starts" }, { key: "ends_at", label: "Ends" }, { key: "is_approved", label: "Approved", render: (a: any) => a.is_approved ? "Yes" : "Pending" }, { key: "impressions", label: "Views" }, { key: "clicks", label: "Clicks" }]}
       fields={[{ name: "listing", type: "select", optionsFrom: { endpoint: "/market/listings/?mine=1", label: "name" } }, { name: "placement", type: "select", options: ["homepage", "search", "category", "customer_portal"] }, { name: "starts_at", type: "datetime-local", required: true }, { name: "ends_at", type: "datetime-local", required: true }]} /> },
-    { value: "payouts", label: "Payouts", render: () => <ResourcePage title="Payouts" endpoint="/market/payouts/" columns={[{ key: "gross", label: "Gross", render: (p: any) => kes(p.gross) }, { key: "commission", label: "Commission", render: (p: any) => kes(p.commission) }, { key: "net", label: "Net", render: (p: any) => kes(p.net) }, statusCol(), { key: "reference", label: "Reference" }]} /> },
+    { value: "payouts", label: "Payouts", render: () => <ResourcePage title="Payouts" endpoint="/market/payouts/" columns={[{ key: "gross", label: "Gross", render: (p: any) => money(p.gross) }, { key: "commission", label: "Commission", render: (p: any) => money(p.commission) }, { key: "net", label: "Net", render: (p: any) => money(p.net) }, statusCol(), { key: "reference", label: "Reference" }]} /> },
   ]} />;
 }
 

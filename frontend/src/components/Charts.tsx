@@ -1,4 +1,6 @@
 "use client";
+import { EyeOff } from "lucide-react";
+import { useHideMoney } from "@/lib/hideMoney";
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
 const AXIS = { fontSize: 11, fill: "var(--chart-axis)" };
@@ -84,5 +86,16 @@ export function GroupBars({ data, x, ys, height = 240, format, stacked }: { data
         {ys.map((s, i) => <Bar key={s.key} dataKey={s.key} name={s.name || s.key} fill={s.color} stackId={stacked ? "a" : undefined} radius={stacked && i < ys.length - 1 ? [0, 0, 0, 0] : [4, 4, 0, 0]} />)}
       </BarChart>
     </ResponsiveContainer>
+  );
+}
+
+/** Wrap a chart of money: while amounts are hidden its bars, axis and tooltips are covered too. */
+export function MoneyChart({ children, height = 240 }: { children: React.ReactNode; height?: number }) {
+  const { hidden, toggle } = useHideMoney();
+  if (!hidden) return <>{children}</>;
+  return (
+    <div style={{ height }} className="flex flex-col items-center justify-center gap-2 rounded-xl bg-slate-50 text-sm text-slate-500 dark:bg-white/5" data-testid="money-chart-hidden">
+      <EyeOff className="h-5 w-5" />Amounts hidden<button type="button" className="link text-xs" onClick={toggle}>Show amounts</button>
+    </div>
   );
 }

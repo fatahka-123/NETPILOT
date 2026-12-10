@@ -3,7 +3,7 @@ import { Eye, EyeOff, RefreshCw, Settings2, Zap } from "lucide-react";
 import { Activity, AlertTriangle, ClipboardList, Router, Router as RouterIcon, Server, ShieldAlert, TrendingDown, TrendingUp, UserCheck, UserPlus, Users, Wallet, Wifi, Wrench } from "lucide-react";
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { AreaSeries, Bars, GroupBars } from "@/components/Charts";
+import { AreaSeries, Bars, GroupBars, MoneyChart } from "@/components/Charts";
 import { useQuickActions } from "@/components/AppShell";
 import { Button, Card, DemoBadge, ErrorState, Loading, PageHeader, Select, Stat, Table, useToast } from "@/components/ui";
 import { post } from "@/lib/api";
@@ -45,30 +45,6 @@ function SecurityBanner() {
 const bytes = (n: number) => { if (!n) return "0 B"; const u = ["B", "KB", "MB", "GB", "TB"]; const i = Math.min(4, Math.floor(Math.log(n) / Math.log(1024))); return `${(n / 1024 ** i).toFixed(i ? 1 : 0)} ${u[i]}`; };
 
 /** Day-to-day view, arranged like an ISP billing panel: routers, money, who's online, data, best sellers. */
-/** A money figure with its own eye. Every eye controls the same switch: hide one, all amounts hide. */
-function MoneyStat({ label, value, icon, tone, hint }: { label: string; value: any; icon: any; tone?: any; hint?: any }) {
-  const { hidden, toggle } = useHideMoney();
-  return (
-    <div className="relative">
-      <Stat label={label} value={value} icon={icon} tone={tone} hint={hint} />
-      <button onClick={toggle} aria-label={hidden ? `Show ${label.toLowerCase()}` : `Hide ${label.toLowerCase()}`} title={hidden ? "Show all amounts" : "Hide all amounts"}
-        className="absolute right-3 top-3 rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white">
-        {hidden ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button>
-    </div>
-  );
-}
-
-/** A money chart: while amounts are hidden, its figures (bars, axis, tooltips) are covered too. */
-function MoneyChart({ children }: { children: React.ReactNode }) {
-  const { hidden, toggle } = useHideMoney();
-  if (!hidden) return <>{children}</>;
-  return (
-    <div className="flex h-[240px] flex-col items-center justify-center gap-2 rounded-xl bg-slate-50 text-sm text-slate-500 dark:bg-white/5" data-testid="money-chart-hidden">
-      <EyeOff className="h-5 w-5" />Amounts hidden<button className="link text-xs" onClick={toggle}>Show amounts</button>
-    </div>
-  );
-}
-
 function QuickActions() {
   const { quick, manage } = useQuickActions();
   return (
@@ -164,7 +140,7 @@ function OperationsBoard() {
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {tiles.map(([label, value, icon, href, tone, toggle, hidden]) => (
           <div key={label} className="relative">
-            <Link href={href} className="block transition hover:-translate-y-0.5"><Stat label={label} value={value} icon={icon} tone={tone as any} hint="View all →" /></Link>
+            <Link href={href} className="block transition hover:-translate-y-0.5"><Stat label={label} value={value} icon={icon} tone={tone as any} hint="View all →" eye={false} /></Link>
             {toggle && <button onClick={toggle} aria-label={hidden ? `Show ${label.toLowerCase()}` : `Hide ${label.toLowerCase()}`} title={hidden ? "Show all amounts" : "Hide all amounts"}
               className="absolute right-3 top-3 rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white">
               {hidden ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button>}
@@ -242,11 +218,11 @@ function Executive() {
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Stat icon={Users} label="Registered customers" value={num(d.customers.total)} hint={`${d.customers.new_30d} new in 30 days`} />
         <Stat icon={ClipboardList} label="Active subscriptions" value={num(d.subscriptions.active)} hint={`${d.subscriptions.grace} in grace · ${d.subscriptions.suspended} suspended · ${d.subscriptions.expired} expired`} tone="green" />
-        <MoneyStat icon={Wallet} label="Monthly recurring revenue" value={money(r.mrr)} hint={`Today ${money(r.daily)} · 7d ${money(r.weekly)}`} tone="blue" />
+        <Stat icon={Wallet} label="Monthly recurring revenue" value={money(r.mrr)} hint={`Today ${money(r.daily)} · 7d ${money(r.weekly)}`} tone="blue" />
         <Stat icon={TrendingDown} label="Churn (30 days)" value={d.churn.rate_percent != null ? `${d.churn.rate_percent}%` : "—"} hint={`${d.churn.churned_30d} subscriptions lost`} tone="amber" />
-        <MoneyStat icon={Wallet} label="Revenue (30 days)" value={money(r.monthly)} hint={`Expenses ${money(r.expenses)}`} />
-        <MoneyStat icon={Wallet} label="Net operating income" value={money(r.net_operating_income)} tone={Number(r.net_operating_income) >= 0 ? "green" : "red"} />
-        <MoneyStat icon={AlertTriangle} label="Outstanding balances" value={money(r.outstanding)} tone="amber" />
+        <Stat icon={Wallet} label="Revenue (30 days)" value={money(r.monthly)} hint={`Expenses ${money(r.expenses)}`} />
+        <Stat icon={Wallet} label="Net operating income" value={money(r.net_operating_income)} tone={Number(r.net_operating_income) >= 0 ? "green" : "red"} />
+        <Stat icon={AlertTriangle} label="Outstanding balances" value={money(r.outstanding)} tone="amber" />
         <Stat icon={UserPlus} label="Suspended customers" value={num(d.customers.suspended)} tone="red" />
       </div>
       <div className="mt-6 grid gap-6 lg:grid-cols-3">

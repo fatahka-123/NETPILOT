@@ -11,7 +11,7 @@ import { confirmAction } from "@/components/Dialogs";
 import ResourcePage from "@/components/ResourcePage";
 import { Alert, Badge, Button, Card, Field, Input, Loading, Modal, PageHeader, Select, Table, Tabs, Textarea, useToast } from "@/components/ui";
 import { ApiError, api, post } from "@/lib/api";
-import { dt, kes } from "@/lib/format";
+import { dt, kes, money } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 
 const LocationPicker = dynamic(() => import("@/components/LocationPicker"), { ssr: false, loading: () => <div className="h-72 animate-pulse rounded-xl bg-slate-100 dark:bg-white/5" /> });
@@ -424,7 +424,7 @@ export function CustomerProfile({ id, extraTabs = [] }: { id: string; extraTabs?
     ["Username", <span key="u" className="font-mono">{c.username}</span>], ["Account", c.account], ["Phone number", c.phone || "—"], ["Email", c.email || "—"],
     ["IP address", c.ip_address || "—"], ["Router", c.router || "—"], ["Service type", TYPES.find((t) => t.value === c.service_type)?.label || c.service_type],
     ["Plan", c.plan ? <span key="p">{c.plan.name} <Badge>{c.plan.status}</Badge></span> : "None"], ["Ends", c.plan?.expires_at ? dt(c.plan.expires_at) : "—"],
-    ["Balance", kes(c.balance)], ["Promo credit", kes(c.credit)],
+    ["Balance", money(c.balance)], ["Promo credit", money(c.credit)],
     ["Invoices", c.unpaid_invoices.length ? <Link key="i" className="link" href="/admin/invoices">{c.unpaid_invoices.length} unpaid</Link> : "None unpaid"],
     ["Auto renewal", c.auto_renew ? "Yes" : "No"], ["Created on", dt(c.created_at)], ["Last login", c.last_login ? dt(c.last_login) : "Never"],
     ...Object.entries(c.attributes || {}).map(([k, v]) => [k, String(v)] as [string, React.ReactNode]),
@@ -473,11 +473,11 @@ export function CustomerProfile({ id, extraTabs = [] }: { id: string; extraTabs?
         <div className="min-w-0">
           <Tabs value={tab} onChange={setTab} tabs={tabs} />
           {tab === "orders" && <Card><Table rows={c.orders} noDetails empty="No orders yet." columns={[{ key: "plan", label: "Plan name" }, { key: "gateway", label: "Gateway" }, { key: "router", label: "Routers" },
-            { key: "type", label: "Type" }, { key: "price", label: "Plan price", render: (o: any) => kes(o.price) }, { key: "created_at", label: "Created on", render: (o: any) => dt(o.created_at) },
+            { key: "type", label: "Type" }, { key: "price", label: "Plan price", render: (o: any) => money(o.price) }, { key: "created_at", label: "Created on", render: (o: any) => dt(o.created_at) },
             { key: "completed_at", label: "Payment completed on", render: (o: any) => o.completed_at ? dt(o.completed_at) : "—" }, { key: "status", label: "Status", render: (o: any) => <Badge>{o.status}</Badge> },
             { key: "receipt", label: "M-Pesa code", render: (o: any) => o.receipt || "—" }]} /></Card>}
           {tab === "activations" && <Card><Table rows={c.activations} noDetails empty="No activations yet." columns={[{ key: "invoice", label: "Invoice" }, { key: "username", label: "Username" }, { key: "plan", label: "Plan name" },
-            { key: "price", label: "Plan price", render: (a: any) => kes(a.price) }, { key: "type", label: "Type", render: (a: any) => TYPES.find((t) => t.value === a.type)?.label.split(" (")[0] || a.type }, { key: "created_at", label: "Created on", render: (a: any) => dt(a.created_at) },
+            { key: "price", label: "Plan price", render: (a: any) => money(a.price) }, { key: "type", label: "Type", render: (a: any) => TYPES.find((t) => t.value === a.type)?.label.split(" (")[0] || a.type }, { key: "created_at", label: "Created on", render: (a: any) => dt(a.created_at) },
             { key: "expires_on", label: "Expires on", render: (a: any) => a.expires_on ? dt(a.expires_on) : "—" }, { key: "method", label: "Method" }]} /></Card>}
           {tab === "traffic" && <Traffic id={id} />}
           {tab === "usage" && <div className="space-y-4">

@@ -3,7 +3,7 @@ import { Copy, Smartphone } from "lucide-react";
 import { useState } from "react";
 import { Alert, Badge, Button, Card, Field, Input, useToast } from "@/components/ui";
 import { post } from "@/lib/api";
-import { dt, kes } from "@/lib/format";
+import { dt, kes, money } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 
 /** "Pay by M-Pesa Paybill" — the customer's unique account number and how account-number payments renew service. */
@@ -36,7 +36,7 @@ export default function PaybillCard({ compact = false, onPaid }: { compact?: boo
           {data.subscription.expires_at && <span className="text-slate-500"> · {data.subscription.status === "active" ? "renews" : "expired"} {dt(data.subscription.expires_at)}</span>}
         </p>
       )}
-      <p className="mt-1 text-sm">Account balance: <b>{kes(data.account_balance)}</b>{data.amount_to_renew != null && <> · Pay <b>{kes(data.amount_to_renew)}</b> to renew</>}</p>
+      <p className="mt-1 text-sm">Account balance: <b>{money(data.account_balance)}</b>{data.amount_to_renew != null && <> · Pay <b>{kes(data.amount_to_renew)}</b> to renew</>}</p>
       {!compact && <>
         <ol className="mt-3 list-decimal space-y-0.5 pl-5 text-sm text-slate-600 dark:text-slate-300">{data.steps.map((s: string) => <li key={s}>{s}</li>)}</ol>
         <p className="mt-2 text-xs text-slate-500">{data.how_it_works}</p>

@@ -9,7 +9,7 @@ import { confirmAction } from "@/components/Dialogs";
 import { Alert, Badge, Button, Card, ErrorState, Field, Input, Loading, Modal, PageHeader, Pagination, Select, Stat, Table, Textarea, useToast } from "@/components/ui";
 import { API_BASE, api, download, post, tokens, upload } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { dt, kes, num } from "@/lib/format";
+import { dt, kes, num, money } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 import { QRCodeSVG } from "qrcode.react";
 
@@ -152,7 +152,7 @@ export function UsersDirectory() {
     </div>
     {loading && !data ? <Loading /> : <Card>
       <Table rows={rows} columns={[{ key: "username", label: "Username", render: (r: any) => <span className="font-mono text-xs">{r.username}</span> }, { key: "name", label: "Full name" },
-        { key: "balance", label: "Balance", render: (r: any) => <button className="link" onClick={() => setBal({ ...r, amount: "", reason: "" })}>{kes(r.balance)} ✎</button> },
+        { key: "balance", label: "Balance", render: (r: any) => <button className="link" onClick={() => setBal({ ...r, amount: "", reason: "" })}>{money(r.balance)} ✎</button> },
         { key: "phone", label: "Phone" }, { key: "email", label: "Email" }, { key: "package", label: "Package" }, { key: "service_type", label: "Type" },
         dateCol("created_at", "Created"), { key: "ip", label: "IP", render: (r: any) => r.ip || "—" }, { key: "mac", label: "MAC", render: (r: any) => r.mac ? <span className="font-mono text-xs">{r.mac}</span> : "—" }, { key: "router", label: "Router" }, statusCol()]}
         detailActions={(r: any) => <><Button size="sm" href={`/admin/customers/${r.id}`}>View</Button><Button size="sm" variant="outline" href={`/admin/customers/${r.id}?do=recharge`}>Recharge</Button>
@@ -162,7 +162,7 @@ export function UsersDirectory() {
             try { await post(`/ops/customers/${r.id}/delete/`); toast("Deleted", "success"); reload(); } catch (e) { toast(err(e), "error"); } }}>Delete</Button>}</>} />
       <Pagination page={page} count={data?.count || 0} pageSize={size} onPage={setPage} /></Card>}
     <Modal open={!!bal} onClose={() => setBal(null)} title={`Balance — ${bal?.name}`}>
-      <div className="space-y-3"><p className="text-sm">Now: <b>{kes(bal?.balance)}</b>. Add credit (positive) or take some back (negative). Recorded with your reason.</p>
+      <div className="space-y-3"><p className="text-sm">Now: <b>{money(bal?.balance)}</b>. Add credit (positive) or take some back (negative). Recorded with your reason.</p>
         <Field label="Amount (KES)"><Input type="number" value={bal?.amount || ""} onChange={(e) => setBal({ ...bal, amount: e.target.value })} /></Field>
         <Field label="Reason"><Input value={bal?.reason || ""} onChange={(e) => setBal({ ...bal, reason: e.target.value })} /></Field>
         <Button onClick={async () => { try { await post("/payments/wallet/adjust/", { customer: bal.id, amount: bal.amount, reason: bal.reason }); toast("Balance updated", "success"); setBal(null); reload(); } catch (e) { toast(err(e), "error"); } }}>Save</Button></div>

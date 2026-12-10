@@ -4,7 +4,7 @@ import ResourcePage from "@/components/ResourcePage";
 import TabbedPage from "@/components/TabbedPage";
 import { Alert, Badge, Button, Card, Loading, Stat, Table } from "@/components/ui";
 import { download } from "@/lib/api";
-import { dt, kes } from "@/lib/format";
+import { dt, kes, money } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 import { Activity, Building2, Receipt, ShieldCheck } from "lucide-react";
 import { AppNudge } from "@/components/AppInstall";
@@ -21,7 +21,7 @@ function Overview() {
       <div className="grid gap-4 sm:grid-cols-4">
         <Stat icon={Building2} label="Branches" value={data.branches.length} hint={`Support tier: ${data.support_tier}`} />
         <Stat icon={ShieldCheck} label={`Uptime (${data.sla.period_days}d)`} value={data.sla.uptime_percent != null ? `${data.sla.uptime_percent}%` : "—"} hint={`Target ${data.sla.target}% · ${data.sla.met ? "met" : "not met"}`} tone={data.sla.met ? "green" : "amber"} />
-        <Stat icon={Receipt} label="Outstanding balance" value={kes(data.billing.outstanding)} tone={+data.billing.outstanding > 0 ? "amber" : "green"} />
+        <Stat icon={Receipt} label="Outstanding balance" value={money(data.billing.outstanding)} tone={+data.billing.outstanding > 0 ? "amber" : "green"} />
         <Stat icon={Activity} label="Open tickets" value={data.open_tickets} />
       </div>
       <div className="grid gap-6 lg:grid-cols-3">
@@ -34,7 +34,7 @@ function Overview() {
       </div>
       <Card title="Branches & connections"><Table rows={data.branches} columns={[{ key: "name", label: "Branch" }, { key: "package", label: "Package" }, { key: "status", label: "Status", render: (b: any) => <Badge>{b.status}</Badge> }, { key: "expires_at", label: "Renews", render: (b: any) => dt(b.expires_at) }, { key: "employees", label: "Devices" }]} /></Card>
       <div className="grid gap-6 lg:grid-cols-2">
-        <Card title="Recent payments"><Table rows={data.billing.recent_payments} columns={[{ key: "mpesa_receipt", label: "Receipt" }, { key: "amount", label: "Amount", render: (p: any) => kes(p.amount) }, { key: "verified_at", label: "Date", render: (p: any) => dt(p.verified_at) }]} /></Card>
+        <Card title="Recent payments"><Table rows={data.billing.recent_payments} columns={[{ key: "mpesa_receipt", label: "Receipt" }, { key: "amount", label: "Amount", render: (p: any) => money(p.amount) }, { key: "verified_at", label: "Date", render: (p: any) => dt(p.verified_at) }]} /></Card>
         <Card title="Equipment"><Table rows={data.equipment} columns={[{ key: "equipment_type", label: "Type" }, { key: "make", label: "Make" }, { key: "model", label: "Model" }, { key: "serial_number", label: "Serial" }]} /></Card>
       </div>
     </div>

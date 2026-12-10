@@ -5,7 +5,7 @@ import ResourcePage, { dateCol } from "@/components/ResourcePage";
 import { Alert, Badge, Button, Card, Loading, Modal, Stat, Table, useToast, ErrorState } from "@/components/ui";
 import { post } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { dt, kes } from "@/lib/format";
+import { dt, kes, money } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 
 const STATUS_TONE: Record<string, string> = { completed: "green", processing: "blue", pending: "blue", review: "amber",
@@ -43,9 +43,9 @@ export default function MpesaDashboard() {
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Stat icon={Coins} label="Collected today" value={kes(ov.collected.today)} hint={`This week ${kes(ov.collected.this_week)}`} tone="green" />
-        <Stat icon={Coins} label="Collected this month" value={kes(ov.collected.this_month)} hint={`Average payment ${kes(ov.average_payment)}`} />
-        <Stat icon={CheckCircle2} label="Successful" value={ov.counts.successful} hint={`Refunds ${kes(ov.refunds_total)}`} tone="green" />
+        <Stat icon={Coins} label="Collected today" value={money(ov.collected.today)} hint={`This week ${money(ov.collected.this_week)}`} tone="green" />
+        <Stat icon={Coins} label="Collected this month" value={money(ov.collected.this_month)} hint={`Average payment ${money(ov.average_payment)}`} />
+        <Stat icon={CheckCircle2} label="Successful" value={ov.counts.successful} hint={`Refunds ${money(ov.refunds_total)}`} tone="green" />
         <Stat icon={Clock} label="Pending" value={ov.counts.pending} hint={`Failed ${ov.counts.failed} · Cancelled ${ov.counts.cancelled} · Timed out ${ov.counts.timed_out}`} tone={ov.counts.pending ? "amber" : "slate"} />
       </div>
 
@@ -61,7 +61,7 @@ export default function MpesaDashboard() {
         </div>
         {ov.recent_problems.length > 0 && <div className="mt-4"><Table rows={ov.recent_problems} onRowClick={(r: any) => setOpen(r)} columns={[
           { key: "reference", label: "Reference", render: (r: any) => <span className="font-mono text-xs">{r.reference}</span> },
-          { key: "account", label: "Account" }, { key: "amount", label: "Amount", render: (r: any) => kes(r.amount) },
+          { key: "account", label: "Account" }, { key: "amount", label: "Amount", render: (r: any) => money(r.amount) },
           { key: "status", label: "Status", render: (r: any) => <span className="space-x-1"><Badge tone={STATUS_TONE[r.status]}>{r.status}</Badge>{r.provisioning_status && <Badge tone={PROV[r.provisioning_status]?.[1]}>{PROV[r.provisioning_status]?.[0]}</Badge>}</span> },
           { key: "reason", label: "Why", render: (r: any) => <span className="text-xs">{r.reason}</span> }, dateCol("created_at", "When")]} /></div>}
       </Card>
@@ -72,7 +72,7 @@ export default function MpesaDashboard() {
           { name: "provisioning_status", label: "Activation", options: ["pending", "succeeded", "retrying", "failed"] }]}
         columns={[dateCol("created_at", "Date"), { key: "reference", label: "Reference", render: (r: any) => <span className="font-mono text-xs">{r.reference}</span> },
           { key: "mpesa_receipt", label: "M-Pesa receipt", render: (r: any) => <span className="font-mono text-xs">{r.mpesa_receipt || "—"}</span> },
-          { key: "customer_account", label: "Account" }, { key: "phone", label: "Phone" }, { key: "amount", label: "Amount", render: (r: any) => kes(r.amount) },
+          { key: "customer_account", label: "Account" }, { key: "phone", label: "Phone" }, { key: "amount", label: "Amount", render: (r: any) => money(r.amount) },
           { key: "status", label: "Payment", render: (r: any) => <Badge tone={STATUS_TONE[r.status]}>{r.status}</Badge> },
           { key: "provisioning_status", label: "Internet", render: (r: any) => r.provisioning_status ? <Badge tone={PROV[r.provisioning_status]?.[1]}>{PROV[r.provisioning_status]?.[0]}</Badge> : "—" },
           { key: "environment", label: "Env", render: (r: any) => <Badge tone={r.environment === "live" ? "green" : "slate"}>{r.environment || "—"}</Badge> }]} />
@@ -104,7 +104,7 @@ function PaymentDetail({ id, onChanged }: { id: number; onChanged: () => void })
       <dl className="grid grid-cols-2 gap-y-1">
         {row("Status", <Badge tone={STATUS_TONE[p.status]}>{p.status}</Badge>)}
         {row("Internet activation", p.provisioning_status ? <Badge tone={PROV[p.provisioning_status]?.[1]}>{PROV[p.provisioning_status]?.[0]}</Badge> : "Not applicable")}
-        {row("Amount", kes(p.amount))}{row("Purpose", p.purpose_label)}{row("Account", p.customer_account)}
+        {row("Amount", money(p.amount))}{row("Purpose", p.purpose_label)}{row("Account", p.customer_account)}
         {row("Phone (requested)", p.phone)}{row("Phone (paid from)", p.payer_phone)}{row("Environment", p.environment)}
         {row("M-Pesa receipt", p.mpesa_receipt)}{row("Paid at (M-Pesa)", p.paid_at && dt(p.paid_at))}{row("Verified by", p.verification_method)}
         {row("CheckoutRequestID", <span className="font-mono text-xs">{p.checkout_request_id}</span>)}{row("Result", p.result_description)}

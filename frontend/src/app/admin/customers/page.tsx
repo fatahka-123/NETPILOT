@@ -4,7 +4,7 @@ import ResourcePage, { dateCol, statusCol } from "@/components/ResourcePage";
 import { Badge, Button , useToast } from "@/components/ui";
 import { upload } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { kes } from "@/lib/format";
+import { kes, money } from "@/lib/format";
 
 export default function Customers() {
   const router = useRouter();
@@ -23,7 +23,7 @@ export default function Customers() {
         { key: "name", label: "Name", render: (c: any) => <span><span className="font-medium">{c.name}</span><span className="block text-xs text-slate-500">{c.phone} · {c.email}</span></span> },
         { key: "customer_type", label: "Type", render: (c: any) => <Badge tone="blue">{c.customer_type}</Badge> },
         statusCol(), { key: "active_subscription", label: "Package", render: (c: any) => c.active_subscription?.package || "—" },
-        { key: "account_balance", label: "Balance", render: (c: any) => kes(c.account_balance) }, dateCol("created_at", "Joined")]}
+        { key: "account_balance", label: "Balance", render: (c: any) => money(c.account_balance) }, dateCol("created_at", "Joined")]}
       fields={[{ name: "first_name", required: true, createOnly: true }, { name: "last_name", required: true, createOnly: true }, { name: "email", type: "email", required: true, createOnly: true }, { name: "phone", type: "tel", required: true, createOnly: true },
         { name: "customer_type", type: "select", required: true, options: ["residential", "business", "institutional", "hotspot"] }, { name: "business_name" }, { name: "address_line", createOnly: true }, { name: "town", createOnly: true },
         { name: "latitude", createOnly: true }, { name: "longitude", createOnly: true }, { name: "gps_consent", type: "checkbox", createOnly: true, label: "Customer consented to GPS capture" }]} />

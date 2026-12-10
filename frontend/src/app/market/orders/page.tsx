@@ -7,7 +7,7 @@ import TabbedPage from "@/components/TabbedPage";
 import { Button, Input, Modal, useToast } from "@/components/ui";
 import { get, post } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { dt, kes } from "@/lib/format";
+import { dt, kes, money } from "@/lib/format";
 
 function Inquiries() {
   const [open, setOpen] = useState<any>(null);
@@ -28,7 +28,7 @@ export default function Orders() {
   return <>
     <TabbedPage title="My orders & quotes" tabs={[
       { value: "orders", label: "Orders", render: () => <ResourcePage title="Orders" endpoint={`/market/orders/?buyer=${user?.id ?? ""}`} filters={[{ name: "status", label: "Status", options: ["pending_payment", "paid", "processing", "shipped", "delivered", "cancelled", "disputed"] }]}
-        columns={[{ key: "number", label: "Order" }, { key: "vendor_name", label: "Vendor" }, { key: "items", label: "Items", render: (o: any) => o.items.map((i: any) => `${i.quantity}× ${i.name}`).join(", ") }, { key: "total", label: "Total", render: (o: any) => kes(o.total) }, statusCol(), { key: "tracking_reference", label: "Tracking" }, dateCol("created_at", "Placed")]}
+        columns={[{ key: "number", label: "Order" }, { key: "vendor_name", label: "Vendor" }, { key: "items", label: "Items", render: (o: any) => o.items.map((i: any) => `${i.quantity}× ${i.name}`).join(", ") }, { key: "total", label: "Total", render: (o: any) => money(o.total) }, statusCol(), { key: "tracking_reference", label: "Tracking" }, dateCol("created_at", "Placed")]}
         actions={[{ label: "Pay", onClick: (o: any) => setPaying(o), show: (o: any) => o.status === "pending_payment" },
           { label: "Confirm delivery", endpoint: (o: any) => `/market/orders/${o.id}/confirm_delivery/`, show: (o: any) => ["shipped", "processing", "paid"].includes(o.status), confirm: "Confirm you received this order? Payment will be released to the vendor." },
           { label: "Cancel", endpoint: (o: any) => `/market/orders/${o.id}/cancel/`, show: (o: any) => ["pending_payment", "paid"].includes(o.status), confirm: "Cancel this order?" },
