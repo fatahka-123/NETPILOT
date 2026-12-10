@@ -23,3 +23,4 @@ cryptography==50.0.1
 channels-redis==4.3.0
 whitenoise==6.12.0
 websockets==17.4
+pywebpush==2.5.0

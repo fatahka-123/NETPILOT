@@ -1,4 +1,5 @@
 "use client";
+import { AppInstallCard } from "./AppInstall";
 import WhatsAppLink from "@/components/WhatsAppLink";
 import { CUSTOMER_ROLES } from "@/lib/portals";
 import { QRCodeSVG } from "qrcode.react";
@@ -101,7 +102,7 @@ export function AccountContent() {
       )}
       {tab === "security" && <Security />}
       {tab === "appearance" && <Card title="Appearance" subtitle="Choose light, dark or follow your device, and a colour theme. Saved on this device." className="max-w-xl"><AppearancePicker /></Card>}
-      {tab === "notifications" && <Preferences />}
+      {tab === "notifications" && <div className="max-w-2xl space-y-4"><AppInstallCard /><Preferences /></div>}
       {tab === "whatsapp" && <div className="max-w-2xl"><WhatsAppLink /></div>}
       {tab === "privacy" && <Privacy />}
     </>

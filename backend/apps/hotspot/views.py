@@ -116,6 +116,25 @@ class VoucherBatchViewSet(NetPilotViewSet):
     queryset = VoucherBatch.objects.select_related("product", "location")
     serializer_class = VoucherBatchSerializer
     module = "hotspot"
+    filterset_fields = ["location", "product"]
+
+    def is_staff_reader(self, user):
+        # Finance releases batches, so it can see them (not the codes).
+        return super().is_staff_reader(user) or (user.is_authenticated and user.has_code("finance.vouchers"))
+
+    def is_allowed(self, action, user):
+        if action == "release":
+            return user.has_code("finance.vouchers")
+        if action == "export" and not user.has_code("hotspot.view"):
+            return False
+        return super().is_allowed(action, user)
+
+    def is_allowed_object(self, action, user, obj):
+        if action == "release":
+            return user.has_code("finance.vouchers")
+        if action == "export" and not user.has_code("hotspot.view"):
+            return False
+        return super().is_allowed_object(action, user, obj)
 
     def create(self, request, *args, **kwargs):
         self.require("hotspot.manage")
@@ -126,6 +145,11 @@ class VoucherBatchViewSet(NetPilotViewSet):
         batch = services.generate_batch(product, to_int(request.data.get("quantity"), 0), request.user, loc,
                                         to_int(request.data.get("valid_days"), 90), request.data.get("name", ""))
         return response.Response(VoucherBatchSerializer(batch).data, status=201)
+
+    @decorators.action(detail=True, methods=["post"])
+    def release(self, request, pk=None):
+        b = services.release_batch(self.get_object(), request.user)
+        return response.Response(VoucherBatchSerializer(b).data)
 
     @decorators.action(detail=True, methods=["get"])
     def export(self, request, pk=None):
@@ -361,7 +385,8 @@ class PortalFreeAccessView(views.APIView):
         now = timezone.now()
         v.first_used_at, v.expires_at, v.status = now, now + timedelta(minutes=loc.free_minutes), "active"
         v.save()
-        services.provision_voucher(v, loc, seconds=loc.free_minutes * 60)  # router gets the free minutes, not the package time
+        # Router gets the free minutes (not the package time), for this one device only.
+        services.provision_voucher(v, loc, seconds=loc.free_minutes * 60, devices=1)
         HotspotSession.objects.create(voucher=v, location=loc, phone=guest.phone, mac_address=mac,
                                       ip_address=client_ip(request), started_at=now, expires_at=v.expires_at, is_free_access=True)
         return response.Response({"username": v.code, "password": v.password, "expires_at": v.expires_at,
@@ -373,7 +398,8 @@ class MyHotspotView(views.APIView):
 
     def get(self, request):
         mine = Q(user=request.user)
-        if request.user.phone:
+        if request.user.phone and request.user.phone_verified:
+            # Only a confirmed phone number: anyone can type someone else's number into their profile.
             mine |= Q(phone=normalize_ke_phone(request.user.phone)) | Q(phone=request.user.phone)
         vs = Voucher.objects.filter(mine).select_related("product", "location").order_by("-created_at")[:20]
         now = timezone.now()

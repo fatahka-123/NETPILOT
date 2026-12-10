@@ -45,6 +45,7 @@ class BaseRouterClient:
     def remove_hotspot_user(self, username): ...
     def active_hotspot(self): ...
     def kick_hotspot_device(self, mac): ...
+    def hotspot_free_access(self): ...
     def ping(self, address, count=4): ...
     def dhcp_leases(self): ...
     def wifi_clients(self): ...
@@ -227,6 +228,22 @@ class RouterOSClient(BaseRouterClient):
                 n += 1
         return {"kicked": n}
 
+    def hotspot_free_access(self):
+        """Ways onto the Wi-Fi that skip paying: devices set to "bypassed" on the router, and hotspot logins
+        NetPilot didn't make (NetPilot's logins carry a "NetPilot voucher" comment)."""
+        out = {"bypassed": [], "local_users": []}
+        try:
+            out["bypassed"] = [{"mac": str(b.get("mac-address") or "").upper(), "address": b.get("address") or "",
+                                "comment": b.get("comment") or ""}
+                               for b in self._path("ip", "hotspot", "ip-binding") if b.get("type") == "bypassed"
+                               and str(b.get("disabled")).lower() not in ("true", "yes")]
+            out["local_users"] = [u.get("name") for u in self._path("ip", "hotspot", "user")
+                                  if u.get("name") and u.get("name") != "default-trial"
+                                  and not str(u.get("comment") or "").startswith("NetPilot")]
+        except Exception:  # noqa: BLE001 — router without a hotspot
+            pass
+        return out
+
     def ping(self, address, count=4):
         rows = list(self._connect()("/ping", address=address, count=str(count)))
         received = sum(1 for r in rows if r.get("received") or r.get("time"))
@@ -388,6 +405,10 @@ class DemoRouterClient(BaseRouterClient):
         self._save(st)
         return {"kicked": before - len(st["hotspot_active"]), "simulated": True}
 
+    def hotspot_free_access(self):
+        st = self._state()
+        return {"bypassed": list(st.get("hotspot_bypassed", [])), "local_users": list(st.get("hotspot_local_users", []))}
+
     def ping(self, address, count=4):
         return {"sent": count, "received": count, "loss_percent": 0.0, "avg_ms": round(self._wave(38, 6, salt=3), 1),
                 "simulated": True}
@@ -489,6 +510,9 @@ class AgentRouterClient(BaseRouterClient):
 
     def wifi_clients(self):
         return self._snap("wifi_clients", []) or []
+
+    def hotspot_free_access(self):
+        return self._snap("hotspot_free", {"bypassed": [], "local_users": []}) or {"bypassed": [], "local_users": []}
 
     def poe_cycle(self, port):
         return self._queue("poe_cycle", port, key=f"poe:{port}")

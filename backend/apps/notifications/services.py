@@ -34,7 +34,7 @@ def notify(user, code, context=None, channels=None):
     """Queue a notification on the requested channels, respecting user preferences."""
     if user is None or not getattr(user, "pk", None):
         return []
-    channels = channels or ["in_app", "sms", "email"]
+    channels = list(channels or ["in_app", "sms", "email", "push"])
     prefs, _ = NotificationPreference.objects.get_or_create(user=user)
     category = CATEGORY.get(code, "account")
     lang = getattr(user, "language", "en") or "en"
@@ -53,7 +53,13 @@ def notify(user, code, context=None, channels=None):
             enabled = False
         if category in prefs.muted_categories and category not in ("security", "billing"):
             enabled = False
-        dest = user.email if ch == "email" else (user.phone if ch in ("sms", "whatsapp") else str(user.pk))
+        if ch == "push":
+            # Only for phones/computers where the app is installed and notifications were allowed.
+            dest = f"{user.push_subscriptions.count()} device(s)" if user.push_subscriptions.exists() else ""
+            if not dest:
+                continue  # nothing to record: this person hasn't installed the app / allowed notifications
+        else:
+            dest = user.email if ch == "email" else (user.phone if ch in ("sms", "whatsapp") else str(user.pk))
         d = NotificationDelivery.objects.create(user=user, channel=ch, code=code, destination=dest or "", subject=subject,
                                                 body=body, status="queued" if (enabled and dest) else "skipped",
                                                 error="" if enabled else "Disabled by user preferences")

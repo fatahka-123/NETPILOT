@@ -74,3 +74,10 @@ the router to ping them (2 pings each) and reads the router's Wi-Fi (CAPsMAN) de
 report. NetPilot can also ask it to restart an access point by power-cycling the MikroTik PoE port that feeds it
 (`poe_cycle`: power off 5 seconds, then back on). Update older agents to 2.1 to get this; 2.0 agents keep working,
 their access points just show as "Not checked".
+
+## Free-Wi-Fi checks (agent 2.2)
+
+Agent 2.2 also reports devices set to "bypassed" on the router's hotspot (they use the internet without signing in)
+and hotspot logins that weren't made by NetPilot. NetPilot removes hand-made logins and flags bypassed devices in
+**Security & fraud**, unless the owner listed them under **Hotspot → Locations → Free devices allowed** (the venue's
+own till, camera or access point). Older agents keep working; they just can't report these.

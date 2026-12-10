@@ -509,3 +509,34 @@ class CustomerRouter(TimeStampedModel):
         from django.utils import timezone
 
         return bool(self.last_seen_at and (timezone.now() - self.last_seen_at).total_seconds() < self.ONLINE_WITHIN)
+
+
+class SelfHealCase(TimeStampedModel):
+    """One problem NetPilot is fixing by itself: what it saw, every step it took, and how it ended.
+
+    It only ever restarts equipment and asks technicians/customers for help. It never switches anyone's internet on:
+    whether someone may get online is still decided by their payment (RADIUS / the router), and customers are only
+    contacted, and their routers only touched, while their plan is paid and running."""
+
+    KIND_CHOICES = [("router_no_internet", "Customer router online but no internet"),
+                    ("router_offline", "Customer router stopped reporting"),
+                    ("ap_down", "Access point down")]
+    STATE_CHOICES = [("working", "Fixing it"), ("fixed", "Fixed by itself"), ("escalated", "Technician job raised"),
+                     ("resolved", "Back after a technician job"), ("stopped", "Stopped (plan ended or switched off)")]
+    kind = models.CharField(max_length=20, choices=KIND_CHOICES, db_index=True)
+    state = models.CharField(max_length=10, choices=STATE_CHOICES, default="working", db_index=True)
+    customer_router = models.ForeignKey(CustomerRouter, on_delete=models.CASCADE, null=True, blank=True, related_name="heal_cases")
+    access_point = models.ForeignKey(AccessPoint, on_delete=models.CASCADE, null=True, blank=True, related_name="heal_cases")
+    attempts = models.PositiveSmallIntegerField(default=0)
+    last_action_at = models.DateTimeField(null=True, blank=True)
+    steps = models.JSONField(default=list, blank=True)
+    customers_notified = models.JSONField(default=list, blank=True, help_text="user ids told about the problem")
+    work_order = models.ForeignKey("support.WorkOrder", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    ended_at = models.DateTimeField(null=True, blank=True)
+    outcome = models.CharField(max_length=200, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.get_kind_display()} ({self.get_state_display()})"

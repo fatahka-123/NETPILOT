@@ -184,3 +184,22 @@ def test_radius_alone_ends_access_on_time_and_never_logs_passwords(radius_live):
     with psycopg.connect(radius_live) as conn, conn.cursor() as cur:
         cur.execute("SELECT count(*) FROM radpostauth WHERE pass <> ''")
         assert cur.fetchone()[0] == 0
+
+
+def test_wifi_code_is_refused_by_radius_itself_once_its_time_is_up(seeded, radius_live):
+    """A Wi-Fi code can't be used past its time even if NetPilot never gets to remove it (router unreachable)."""
+    import time
+
+    loc = HotspotLocation.objects.select_related("router").get(slug="kitengela-mall")
+    loc.router.provisioning_method = "radius"
+    loc.router.identity = "venue-kitengela"
+    loc.router.save(update_fields=["provisioning_method", "identity"])
+    v = Voucher.objects.create(code=Voucher.new_code(), password="pw1234", product=loc.packages.order_by("price").first(),
+                               location=loc, status="active", phone="254711000555",
+                               first_used_at=timezone.now(), expires_at=timezone.now() + timedelta(seconds=4))
+    hs.provision_voucher(v, loc, seconds=3600)  # even if a long session time were sent, the end moment wins
+    nas = loc.router.identity or ""
+    code, out = login(v.code, "pw1234", nas=nas)
+    assert code == "Access-Accept", out
+    time.sleep(5)
+    assert login(v.code, "pw1234", nas=nas)[0] == "Access-Reject"

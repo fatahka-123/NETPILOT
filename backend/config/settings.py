@@ -266,6 +266,7 @@ CELERY_BEAT_SCHEDULE = {
     "paid-access-audit": {"task": "apps.core.tasks.audit_paid_access", "schedule": 300.0},
     "customer-routers": {"task": "apps.core.tasks.watch_customer_routers", "schedule": 120.0},
     "access-points": {"task": "apps.core.tasks.watch_access_points", "schedule": 120.0},
+    "self-heal": {"task": "apps.core.tasks.self_heal", "schedule": 120.0},
     "ops-watch": {"task": "apps.core.tasks.ops_watch", "schedule": 300.0},
     "daily-report": {"task": "apps.core.tasks.daily_report", "schedule": 3600.0},
     "sync-hotspot-usage": {"task": "apps.hotspot.tasks.sync_hotspot_usage", "schedule": 180.0},

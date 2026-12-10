@@ -31,6 +31,9 @@ class HotspotLocation(TimeStampedModel):
     max_devices_per_voucher = models.PositiveSmallIntegerField(default=1)
     commission_percent = models.DecimalField(max_digits=5, decimal_places=2, default=20)
     login_url = models.CharField(max_length=255, blank=True, help_text="MikroTik hotspot login URL, e.g. http://10.5.50.1/login")
+    allowed_free_devices = models.TextField(blank=True, help_text="MAC addresses allowed online without paying (the venue's "
+                                            "own till, camera or access point), one per line. Anything else that gets free "
+                                            "access on the router is flagged.")
 
     def __str__(self):
         return self.name
@@ -44,6 +47,10 @@ class VoucherBatch(TimeStampedModel):
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True)
     valid_until = models.DateTimeField(null=True, blank=True)
     price_override = models.DecimalField(max_digits=8, decimal_places=2, null=True, blank=True)
+    # Codes only work once released by the owner or finance (never by the person who made them), so nobody can
+    # print free internet for themselves or friends.
+    approved_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    approved_at = models.DateTimeField(null=True, blank=True)
 
 
 class Voucher(TimeStampedModel):

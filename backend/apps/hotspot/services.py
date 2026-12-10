@@ -34,7 +34,29 @@ def bytes_left(voucher):
     return max(1024 * 1024, cap - bytes_used(voucher))
 
 
-def provision_voucher(voucher, location, seconds=None):
+OWNER_ROLES = ("super_admin", "isp_owner")
+
+
+def is_free_code(voucher):
+    """A code handed out as free guest time (never paid for)."""
+    return voucher.sessions.filter(is_free_access=True).exists()
+
+
+def batch_released(voucher):
+    return not voucher.batch_id or voucher.batch.approved_at is not None
+
+
+def access_deadline(voucher):
+    """The latest moment this code may ever be online: its time-up moment once started, otherwise the last day it
+    may be started plus its package time. RADIUS refuses logins after it and cuts live sessions there."""
+    if voucher.expires_at:
+        return voucher.expires_at
+    if voucher.valid_until:
+        return voucher.valid_until + timedelta(minutes=voucher.product.service_minutes)
+    return None
+
+
+def provision_voucher(voucher, location, seconds=None, devices=None):
     """Create the hotspot user on the location's router (or RADIUS) — username=code.
 
     seconds: time left on the voucher. RADIUS logins get exactly that as their session timeout, so reconnecting
@@ -47,17 +69,23 @@ def provision_voucher(voucher, location, seconds=None):
         return {"skipped": "no router/profile"}
     router = location.router
     minutes = voucher.product.service_minutes
-    shared = pkg.max_devices or location.max_devices_per_voucher
+    if devices is None and voucher.pk and is_free_code(voucher):
+        devices = 1  # free guest time is for one device only, whatever the package allows
+    package_devices = pkg.max_devices or location.max_devices_per_voucher
+    shared = devices or package_devices
     if router.provisioning_method == "radius":
         radius.upsert_user(voucher.code, voucher.password, pkg.profile_name, pkg.rate_limit(), service="hotspot",
                            session_timeout=max(60, int(seconds if seconds is not None else minutes * 60)),
                            total_bytes=bytes_left(voucher), simultaneous_use=shared,
-                           nas_identifier=router.identity or "")
+                           nas_identifier=router.identity or "", access_until=access_deadline(voucher))
         result = {"radius": True}
     else:
-        mikrotik.call(router, "ensure_hotspot_profile", pkg.profile_name, pkg.rate_limit(), shared)
+        profile = pkg.profile_name
+        if shared != package_devices:
+            profile = f"{pkg.profile_name}-{shared}dev"  # own profile so the package's device count isn't changed
+        mikrotik.call(router, "ensure_hotspot_profile", profile, pkg.rate_limit(), shared)
         limit_minutes = max(1, (int(seconds) + 59) // 60) if seconds is not None else minutes
-        result = mikrotik.call(router, "upsert_hotspot_user", voucher.code, voucher.password, pkg.profile_name,
+        result = mikrotik.call(router, "upsert_hotspot_user", voucher.code, voucher.password, profile,
                                _limit_uptime(limit_minutes), f"NetPilot voucher {voucher.code}", limit_bytes=bytes_left(voucher))
     voucher.provisioned = True
     voucher.applied_rate = pkg.rate_limit()
@@ -124,9 +152,12 @@ def generate_batch(product, quantity, created_by, location=None, valid_days=90, 
         raise ValidationError("Vouchers can only be generated for hotspot products.")
     if not 1 <= quantity <= 5000:
         raise ValidationError("Quantity must be 1–5000.")
+    owner = created_by is None or getattr(created_by, "role", "") in OWNER_ROLES
     batch = VoucherBatch.objects.create(name=name or f"{product.name} ×{quantity}", product=product, location=location,
                                         quantity=quantity, created_by=created_by,
-                                        valid_until=timezone.now() + timedelta(days=valid_days))
+                                        valid_until=timezone.now() + timedelta(days=valid_days),
+                                        approved_by=created_by if owner else None,
+                                        approved_at=timezone.now() if owner else None)
     codes = set()
     while len(codes) < quantity:
         c = Voucher.new_code()
@@ -135,7 +166,30 @@ def generate_batch(product, quantity, created_by, location=None, valid_days=90, 
     Voucher.objects.bulk_create([Voucher(code=c, password=Voucher.new_code()[:6], product=product, batch=batch, location=location,
                                          valid_until=batch.valid_until) for c in codes])
     audit("hotspot.voucher_batch", target=batch, actor=created_by,
-          metadata={"quantity": quantity, "package": product.name, "value": str(product.price * quantity)})
+          metadata={"quantity": quantity, "package": product.name, "value": str(product.price * quantity),
+                    "released": owner})
+    if not owner:
+        from apps.notifications.services import notify_staff
+
+        notify_staff("finance.vouchers", "generic", {
+            "title": "Wi-Fi codes waiting for release",
+            "body": f"{created_by} made {quantity} × {product.name} codes (worth KES {product.price * quantity:,.0f}). "
+                    "They don't work until you release them in Hotspot → Vouchers."})
+    return batch
+
+
+def release_batch(batch, by):
+    """Owner/finance releases printed codes for sale. The person who made them can't release them."""
+    if batch.approved_at:
+        return batch
+    if not by.has_code("finance.vouchers"):
+        raise ValidationError("Only the owner or finance can release voucher codes.")
+    if batch.created_by_id == by.pk and by.role not in OWNER_ROLES:
+        raise ValidationError("Someone else must release codes you made.")
+    batch.approved_by, batch.approved_at = by, timezone.now()
+    batch.save(update_fields=["approved_by", "approved_at"])
+    audit("hotspot.voucher_batch_released", target=batch, actor=by,
+          metadata={"quantity": batch.quantity, "value": str(batch.product.price * batch.quantity)})
     return batch
 
 
@@ -174,6 +228,8 @@ def voucher_login(code, location, mac="", ip=None, phone=""):
         raise ValidationError({"code": "Invalid or expired voucher."})
     if v.location_id and v.location_id != location.id:
         raise ValidationError({"code": "This voucher is for a different location."})
+    if not batch_released(v):
+        raise ValidationError({"code": "This voucher hasn't been released for sale yet. Ask the seller."})
     if v.valid_until and not v.first_used_at and now > v.valid_until:
         v.status = "expired"
         v.save(update_fields=["status"])
@@ -184,6 +240,9 @@ def voucher_login(code, location, mac="", ip=None, phone=""):
         raise ValidationError({"code": "Voucher time is used up."})
     pkg = getattr(v.product, "internet", None)
     max_dev = (pkg.max_devices if pkg and pkg.max_devices else location.max_devices_per_voucher)
+    free = is_free_code(v)
+    if free:
+        max_dev = 1  # free guest time can't be shared with other phones
     active = HotspotSession.objects.filter(voucher=v, status="active").exclude(mac_address=mac)
     if active.count() >= max_dev:
         raise ValidationError({"code": f"Device limit reached ({max_dev})."})
@@ -197,7 +256,8 @@ def voucher_login(code, location, mac="", ip=None, phone=""):
         provision_voucher(v, location, seconds=remaining)  # RADIUS: session limited to the time actually left
     session, _ = HotspotSession.objects.update_or_create(
         voucher=v, mac_address=mac, status="active",
-        defaults={"location": location, "phone": phone or v.phone, "ip_address": ip, "started_at": now, "expires_at": v.expires_at})
+        defaults={"location": location, "phone": phone or v.phone, "ip_address": ip, "started_at": now,
+                  "expires_at": v.expires_at, "is_free_access": free})
     return {"username": v.code, "password": v.password, "expires_at": v.expires_at, "session_id": session.id,
             "login_url": location.login_url, "remaining_seconds": int((v.expires_at - now).total_seconds())}
 

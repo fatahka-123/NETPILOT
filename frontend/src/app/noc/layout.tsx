@@ -1,5 +1,5 @@
 "use client";
-import { Activity, AlertTriangle, Gauge, House, Wifi, HeartPulse, FileBarChart, GitBranch, LayoutDashboard, ListChecks, Network, Radio, Router, Satellite, Settings2, Users } from "lucide-react";
+import { Activity, AlertTriangle, Sparkles, Gauge, House, Wifi, HeartPulse, FileBarChart, GitBranch, LayoutDashboard, ListChecks, Network, Radio, Router, Satellite, Settings2, Users } from "lucide-react";
 import AppShell from "@/components/AppShell";
 
 const NAV = [
@@ -9,7 +9,7 @@ const NAV = [
     { href: "/noc/inventory", label: "Nodes, APs & VLANs", icon: Network }, { href: "/noc/subscribers", label: "Subscribers (PPPoE/RADIUS)", icon: Users }, { href: "/noc/speedtests", label: "Customer speeds", icon: Gauge, code: "quality.view" },
   ] },
   { title: "Operations", items: [
-    { href: "/noc/alerts", label: "Alerts", icon: AlertTriangle }, { href: "/noc/incidents", label: "Incidents & maintenance", icon: Radio },
+    { href: "/noc/alerts", label: "Alerts", icon: AlertTriangle }, { href: "/noc/self-healing", label: "Self-healing", icon: Sparkles }, { href: "/noc/incidents", label: "Incidents & maintenance", icon: Radio },
     { href: "/noc/changes", label: "Config changes", icon: Settings2, code: "network.manage" }, { href: "/noc/provisioning", label: "Provisioning jobs", icon: ListChecks },
     { href: "/noc/reports", label: "Reports", icon: FileBarChart }, { href: "/ai?assistant=network", label: "AI network assistant", icon: Activity, code: "ai.network" },
   ] },

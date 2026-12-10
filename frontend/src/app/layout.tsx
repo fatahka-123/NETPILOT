@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { ToastProvider } from "@/components/ui";
 import { DialogHost } from "@/components/Dialogs";
+import { PwaInit } from "@/components/AppInstall";
 import { AuthProvider } from "@/lib/auth";
 import { appearanceScript } from "@/lib/theme-script";
 import "./globals.css";
@@ -10,6 +11,10 @@ export const metadata: Metadata = {
   title: { default: "NetPilot — Intelligent Connectivity. Smarter Living.", template: "%s · NetPilot" },
   description: "Fast, reliable home and business internet in Kenya, with M-Pesa payments, smart home, security, cloud and learning — all in one place.",
   manifest: "/manifest.webmanifest",
+  applicationName: "NetPilot",
+  appleWebApp: { capable: true, title: "NetPilot", statusBarStyle: "black-translucent" },
+  icons: { icon: [{ url: "/icon.svg", type: "image/svg+xml" }, { url: "/icons/icon-192.png", sizes: "192x192" }],
+           apple: [{ url: "/icons/apple-touch-icon.png", sizes: "180x180" }] },
   metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || "https://netpilot.co.ke"),
   openGraph: { type: "website", siteName: "NetPilot", locale: "en_KE" },
 };
@@ -22,7 +27,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <head><script dangerouslySetInnerHTML={{ __html: appearanceScript }} /></head>
       <body>
         <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-lg focus:bg-white focus:px-4 focus:py-2">Skip to content</a>
-        <AuthProvider><ToastProvider>{children}<DialogHost /></ToastProvider></AuthProvider>
+        <AuthProvider><ToastProvider>{children}<DialogHost /><PwaInit /></ToastProvider></AuthProvider>
       </body>
     </html>
   );

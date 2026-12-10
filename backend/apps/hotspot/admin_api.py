@@ -568,7 +568,32 @@ def router_script(loc):
         "",
         "# 3. Walled garden: what guests can reach BEFORE paying (the NetPilot portal and Safaricom M-Pesa)",
         *[f"/ip hotspot walled-garden add dst-host={h} comment=NetPilot" for h in garden],
-        *[f"/ip hotspot walled-garden ip add action=accept dst-host={h} comment=NetPilot" for h in (site, api)],
+        "#    Web traffic only (ports 80/443): the NetPilot site shares its addresses with other websites, so other",
+        "#    kinds of traffic to those addresses must not get through for free.",
+        *[f"/ip hotspot walled-garden ip add action=accept dst-host={h} protocol=tcp dst-port=80,443 comment=NetPilot"
+          for h in sorted({site, api})],
+        "",
+        "# 3b. Stop free-internet tricks before payment:",
+        "#     - guests who haven't paid share 1 Mbit/s in total, so the sign-in/M-Pesa pages work but nothing else is usable;",
+        "/ip firewall mangle add chain=prerouting in-interface=bridge-hotspot hotspot=!auth connection-state=new "
+        "action=mark-connection new-connection-mark=np-unpaid comment=\"NetPilot: started before paying\"",
+        "/ip firewall mangle add chain=forward connection-mark=np-unpaid action=mark-packet new-packet-mark=np-unpaid "
+        "passthrough=no comment=\"NetPilot: started before paying\"",
+        "/queue simple add name=np-unpaid target=10.5.50.0/24 packet-marks=np-unpaid max-limit=1M/1M "
+        "comment=\"NetPilot: guests who haven't paid\"",
+        "#     - name lookups (DNS) before payment are rate-limited, so internet can't be tunnelled through DNS;",
+        *[f":do {{ {rule} place-before=0 }} on-error={{ {rule} }}" for rule in (
+            "/ip firewall filter add chain=input in-interface=bridge-hotspot hotspot=!auth protocol=udp dst-port=53,64872 "
+            "action=drop comment=\"NetPilot: DNS flood before payment\"",
+            "/ip firewall filter add chain=input in-interface=bridge-hotspot hotspot=!auth protocol=udp dst-port=53,64872 "
+            "limit=20,40:packet action=accept comment=\"NetPilot: normal DNS before payment\"")],
+        "#     - no IPv6 for guests (the hotspot only checks IPv4, IPv6 would skip it);",
+        ":do { /ipv6 firewall filter add chain=forward in-interface=bridge-hotspot action=drop comment=\"NetPilot: no IPv6 bypass\" } on-error={}",
+        "#     - guests can't reach the router's own settings pages.",
+        "/ip firewall filter add chain=input in-interface=bridge-hotspot protocol=tcp dst-port=8291,8728,8729,22,23,21 "
+        "action=drop comment=\"NetPilot: guests can't manage the router\"",
+        "#     Devices that must be online without paying (venue till, camera, access point): add them in NetPilot",
+        "#     (Hotspot → Locations → Free devices allowed) BEFORE adding an IP binding here, or NetPilot flags them.",
         "",
     ]
     if use_radius:

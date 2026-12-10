@@ -33,4 +33,5 @@ urlpatterns = [
     path("customer-routers/install/", views.TechRouterInstallView.as_view()),
     path("cpe/setup/", views.CPESetupView.as_view()),
     path("cpe/checkin/", views.CPECheckinView.as_view()),
+    path("self-heal/", views.SelfHealView.as_view()),
 ] + router.urls

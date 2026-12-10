@@ -89,15 +89,58 @@ class DeliveryViewSet(NetPilotViewSet):
 
 
 class PushSubscriptionViewSet(NetPilotViewSet):
+    """This device's app notifications: turn on (subscribe), off (unsubscribe), test."""
+
     queryset = PushSubscription.objects.all()
     serializer_class = PushSubscriptionSerializer
     module = "notifications"
     owner_field = "user"
     owner_create = True
-    owner_actions = {"list", "create", "destroy"}
+    owner_actions = {"list", "destroy", "subscribe", "unsubscribe", "test", "key"}
+    http_method_names = ["get", "post", "delete"]
 
-    def set_owner(self, serializer):
-        return {"user": self.request.user}
+    def staff_queryset(self, qs, user):
+        return qs.filter(user=user)  # nobody needs to see other people's devices
+
+    def create(self, request, *args, **kwargs):
+        return self.subscribe(request)
+
+    @decorators.action(detail=False, methods=["get"])
+    def key(self, request):
+        from .webpush import keys
+
+        return response.Response({"public_key": keys()[0]})
+
+    @decorators.action(detail=False, methods=["post"])
+    def subscribe(self, request):
+        data = request.data.get("subscription") or request.data
+        endpoint = str(data.get("endpoint") or "")
+        k = data.get("keys") or {}
+        p256dh, auth = str(k.get("p256dh") or data.get("p256dh") or ""), str(k.get("auth") or data.get("auth") or "")
+        if not endpoint.startswith("https://") or len(endpoint) > 500 or not p256dh or not auth:
+            raise ValidationError("This browser didn't give a valid notification address.")
+        # One device = one owner: if this phone was used by someone else before, it now belongs to whoever is signed in.
+        sub, _ = PushSubscription.objects.update_or_create(endpoint=endpoint, defaults={
+            "user": request.user, "p256dh": p256dh[:255], "auth": auth[:255],
+            "user_agent": request.META.get("HTTP_USER_AGENT", "")[:255]})
+        pref, _ = NotificationPreference.objects.get_or_create(user=request.user)
+        if not pref.push_enabled:
+            pref.push_enabled = True
+            pref.save(update_fields=["push_enabled"])
+        return response.Response({"id": sub.id, "devices": request.user.push_subscriptions.count()}, status=201)
+
+    @decorators.action(detail=False, methods=["post"])
+    def unsubscribe(self, request):
+        n, _ = PushSubscription.objects.filter(user=request.user, endpoint=str(request.data.get("endpoint") or "")).delete()
+        return response.Response({"removed": n, "devices": request.user.push_subscriptions.count()})
+
+    @decorators.action(detail=False, methods=["post"])
+    def test(self, request):
+        from .webpush import send
+
+        r = send(request.user, "NetPilot notifications are on",
+                 "You'll get alerts here: plan reminders, payments and outages in your area.")
+        return response.Response(r, status=200 if r.get("status") == "sent" else 400)
 
 
 class BroadcastViewSet(NetPilotViewSet):

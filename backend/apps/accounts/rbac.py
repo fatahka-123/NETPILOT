@@ -54,6 +54,7 @@ PERMISSIONS = {
     "payments.view": "View payment transactions",
     "payments.manage": "Initiate payments, reconcile transactions",
     "finance.view": "View financial reports",
+    "finance.vouchers": "Release Wi-Fi voucher batches (printed codes for cash sales)",
     "finance.manage": "Manage expenses, suppliers, invoices",
     "finance.adjust": "Refunds, balance and credit adjustments",
     "staff.view": "View employees",

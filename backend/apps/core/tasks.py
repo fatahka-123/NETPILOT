@@ -41,3 +41,11 @@ def watch_access_points():
     from apps.network.ap_monitor import poll_all
 
     return poll_all()
+
+
+@shared_task
+def self_heal():
+    """Fix quiet routers and access points of paying customers (restarts and messages only)."""
+    from apps.network.self_heal import run
+
+    return run()

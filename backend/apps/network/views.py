@@ -833,3 +833,68 @@ class CPECheckinView(views.APIView):
         except cpe.Refused:
             return _text(':log warning "NetPilot: check-in refused"\n', status=403)
         return _text(script)
+
+
+# ------------------------------------------------------------------------------------------------ self-healing
+class SelfHealView(views.APIView):
+    """What the network fixed by itself, what it's working on, and the on/off switch."""
+
+    def initial(self, request, *args, **kwargs):
+        super().initial(request, *args, **kwargs)
+        if not request.user.is_authenticated or not request.user.has_code("network.view"):
+            raise PermissionDenied()
+
+    @staticmethod
+    def _row(c):
+        target = c.customer_router or c.access_point
+        who = ""
+        if c.customer_router_id:
+            who = str(c.customer_router.customer or "")
+        elif c.access_point_id and c.access_point.location_id:
+            who = c.access_point.location.name
+        return {"id": c.id, "kind": c.kind, "kind_label": c.get_kind_display(), "state": c.state,
+                "state_label": c.get_state_display(), "target": str(target), "who": who,
+                "customer_router": c.customer_router_id, "access_point": c.access_point_id,
+                "attempts": c.attempts, "steps": c.steps, "customers_notified": len(c.customers_notified or []),
+                "work_order": c.work_order.number if c.work_order_id else "",
+                "work_order_id": c.work_order_id, "outcome": c.outcome, "created_at": c.created_at, "ended_at": c.ended_at}
+
+    def get(self, request):
+        from django.db.models import Count
+
+        from apps.core.models import SystemSetting
+
+        from . import self_heal
+        from .models import SelfHealCase
+
+        since = timezone.now() - timedelta(days=30)
+        qs = SelfHealCase.objects.select_related("customer_router__customer", "access_point__location", "work_order")
+        state = request.query_params.get("state")
+        if state:
+            qs = qs.filter(state=state)
+        counts = dict(SelfHealCase.objects.filter(created_at__gte=since).values_list("state").annotate(n=Count("id")))
+        return response.Response({
+            "enabled": self_heal.enabled(),
+            "job_after_minutes": int(SystemSetting.get("selfheal.job_after_minutes", 60) or 60),
+            "last_30_days": {"fixed": counts.get("fixed", 0), "escalated": counts.get("escalated", 0) + counts.get("resolved", 0),
+                             "working": SelfHealCase.objects.filter(state="working").count(),
+                             "stopped": counts.get("stopped", 0)},
+            "results": [self._row(c) for c in qs[:200]],
+        })
+
+    def post(self, request):
+        from apps.core.models import SystemSetting
+
+        if not request.user.has_code("network.manage"):
+            raise PermissionDenied()
+        changed = {}
+        if "enabled" in request.data:
+            on = request.data.get("enabled") in (True, "true", "1", 1, "on")
+            SystemSetting.objects.update_or_create(key="selfheal.enabled", defaults={"value": on, "category": "network"})
+            changed["enabled"] = on
+        if "job_after_minutes" in request.data:
+            mins = max(15, min(1440, to_int(request.data.get("job_after_minutes"), 60)))
+            SystemSetting.objects.update_or_create(key="selfheal.job_after_minutes", defaults={"value": mins, "category": "network"})
+            changed["job_after_minutes"] = mins
+        audit("network.self_heal_settings", category="network", metadata=changed)
+        return self.get(request)

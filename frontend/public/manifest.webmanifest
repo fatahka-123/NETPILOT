@@ -1,10 +1,24 @@
 {
+  "id": "/app",
   "name": "NetPilot",
   "short_name": "NetPilot",
-  "description": "Intelligent Connectivity. Smarter Living.",
-  "start_url": "/portal",
+  "description": "Your NetPilot internet: pay with M-Pesa, check your plan, get alerts about outages and renewals.",
+  "start_url": "/app?source=installed",
+  "scope": "/",
   "display": "standalone",
+  "orientation": "portrait",
   "background_color": "#071533",
   "theme_color": "#0B1F4D",
-  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+  "categories": ["utilities", "business"],
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ],
+  "shortcuts": [
+    { "name": "Pay / renew", "url": "/portal/payments", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Get help", "url": "/portal/support", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] }
+  ]
 }

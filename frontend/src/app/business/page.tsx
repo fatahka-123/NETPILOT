@@ -7,6 +7,7 @@ import { download } from "@/lib/api";
 import { dt, kes } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 import { Activity, Building2, Receipt, ShieldCheck } from "lucide-react";
+import { AppNudge } from "@/components/AppInstall";
 
 function Overview() {
   const { data, error, loading } = useApi<any>("/business/accounts/dashboard/");
@@ -16,6 +17,7 @@ function Overview() {
   const id = acct.data?.results?.[0]?.id;
   return (
     <div className="space-y-6">
+      <AppNudge />
       <div className="grid gap-4 sm:grid-cols-4">
         <Stat icon={Building2} label="Branches" value={data.branches.length} hint={`Support tier: ${data.support_tier}`} />
         <Stat icon={ShieldCheck} label={`Uptime (${data.sla.period_days}d)`} value={data.sla.uptime_percent != null ? `${data.sla.uptime_percent}%` : "—"} hint={`Target ${data.sla.target}% · ${data.sla.met ? "met" : "not met"}`} tone={data.sla.met ? "green" : "amber"} />

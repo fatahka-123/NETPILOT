@@ -12,6 +12,7 @@ import { useAuth } from "@/lib/auth";
 import { dt, kes, remaining } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 import PaybillCard from "@/components/PaybillCard";
+import { AppNudge } from "@/components/AppInstall";
 
 export default function PortalDashboard() {
   const { user } = useAuth();
@@ -33,6 +34,7 @@ export default function PortalDashboard() {
   return (
     <div>
       <PageHeader title={`Hi ${user?.first_name || "there"} 👋`} subtitle={`Account ${overview.account_number}`} actions={<DemoBadge show={overview.is_demo} />} />
+      <AppNudge />
       <UnpaidOrders subs={subs.data?.results} onChange={() => { subs.reload(); pays.reload(); }} />
       {incidents.data?.active?.length > 0 && <Alert tone="warning" className="mb-6">Service notice: {incidents.data.active[0].title}. <Link href="/status" className="underline">Details</Link></Alert>}
 

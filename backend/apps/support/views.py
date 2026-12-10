@@ -388,7 +388,7 @@ class WorkOrderViewSet(NetPilotViewSet):
             tech = wo.technician.get_full_name() if wo.technician else "Our technician"
             notify(wo.customer.user, "generic", {"title": "Your technician is on the way",
                                                  "body": f"{tech} is on the way for {wo.title}. Please make sure someone is available."},
-                   channels=["in_app", "sms"])
+                   channels=["in_app", "sms", "push"])
         return response.Response(WorkOrderSerializer(wo).data)
 
     @decorators.action(detail=True, methods=["post"])
@@ -448,7 +448,7 @@ class WorkOrderViewSet(NetPilotViewSet):
         wo.save()
         from apps.notifications.services import notify
 
-        notify(wo.technician, "generic", {"title": f"Job assigned {wo.number}", "body": wo.title}, channels=["in_app", "sms"])
+        notify(wo.technician, "generic", {"title": f"Job assigned {wo.number}", "body": wo.title}, channels=["in_app", "sms", "push"])
         if wo.customer and wo.scheduled_start:
             notify(wo.customer.user, "technician_appointment", {"technician": wo.technician.get_full_name(), "job": wo.title,
                                                                 "when": timezone.localtime(wo.scheduled_start).strftime("%a %d %b %H:%M")})

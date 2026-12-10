@@ -31,7 +31,7 @@ function LoginForm() {
       const u = await login(email, password, needMfa ? mfa : undefined);
       const next = sp.get("next");
       // Only go back to the page that asked for sign-in if this account may open it; otherwise its own portal.
-      router.push(next && next.startsWith("/") && canOpen(next, u) ? next : homeFor(u));
+      router.push(next && next.startsWith("/") && !next.startsWith("//") && canOpen(next, u) ? next : homeFor(u));
     } catch (e: any) {
       if (e instanceof ApiError && e.data?.error === "mfa_required") { setNeedMfa(true); setErr(""); }
       else setErr(e.message);

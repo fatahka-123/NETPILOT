@@ -75,28 +75,86 @@ def audit_router_sessions():
                        "They were signed out and their login blocked again.", target=acct.subscription)
                 acct.is_enabled = True  # make enforce_cutoffs re-apply the block
                 acct.save(update_fields=["is_enabled"])
-        # Wi-Fi: anyone signed in with something that isn't a NetPilot code
+    wifi = audit_hotspot_routers()
+    kicked += wifi["kicked"]
+    unknown += wifi["unknown"]
+    return {"kicked": kicked, "unknown": unknown, "at": now.isoformat()}
+
+
+def _macs(text):
+    import re
+
+    return {m.upper().replace("-", ":") for m in re.findall(r"[0-9A-Fa-f]{2}(?:[:-][0-9A-Fa-f]{2}){5}", text or "")}
+
+
+def audit_hotspot_routers():
+    """Every venue router (router API or RADIUS): no Wi-Fi without a NetPilot code.
+
+    - devices signed in with a login that isn't a NetPilot code are signed out and the login removed;
+    - logins made on the router by hand (not by NetPilot) are removed even before anyone uses them;
+    - devices set to "bypassed" (free internet without signing in) are flagged unless the owner listed them as the
+      venue's own equipment. They aren't removed automatically: an access point or till may need it."""
+    from apps.hotspot.models import HotspotLocation, Voucher
+    from apps.network import mikrotik
+    from apps.network.models import Router
+
+    kicked = unknown = 0
+    flagged = []
+    for router in Router.objects.filter(is_managed=True, hotspotlocation__isnull=False).distinct():
+        locs = list(HotspotLocation.objects.filter(router=router))
+        allowed = set().union(*(_macs(l.allowed_free_devices) for l in locs)) if locs else set()
         try:
             hs = mikrotik.call(router, "active_hotspot")
+        except Exception:  # noqa: BLE001 — router offline / no API: RADIUS still refuses unknown logins
+            hs = None
+        if hs is not None:
+            users = {r.get("user") for r in hs if r.get("user")}
+            known = set(Voucher.objects.filter(code__in=users).values_list("code", flat=True))
+            for r in hs:
+                u, mac = r.get("user"), str(r.get("mac") or "").upper()
+                if not u or u in known or not mac or mac in allowed:
+                    continue
+                try:
+                    mikrotik.call(router, "kick_hotspot_device", mac)
+                    mikrotik.call(router, "remove_hotspot_user", u)
+                    kicked += 1
+                    unknown += 1
+                    _alert("ops.unknown_wifi_login", "critical", "Unknown Wi-Fi login used on a venue router",
+                           f"Wi-Fi login '{u}' on {router.name} isn't a NetPilot code. The device was signed out and the "
+                           "login removed.", target=router)
+                except Exception:  # noqa: BLE001
+                    pass
+        try:
+            free = mikrotik.call(router, "hotspot_free_access") or {}
         except Exception:  # noqa: BLE001
             continue
-        users = {r.get("user") for r in hs if r.get("user")}
-        known = set(Voucher.objects.filter(code__in=users).values_list("code", flat=True))
-        for r in hs:
-            u = r.get("user")
-            if not u or u in known or not r.get("mac"):
+        for name in free.get("local_users") or []:
+            if Voucher.objects.filter(code=name).exists():
                 continue
             try:
-                mikrotik.call(router, "kick_hotspot_device", r["mac"])
-                mikrotik.call(router, "remove_hotspot_user", u)
-                kicked += 1
+                mikrotik.call(router, "remove_hotspot_user", name)
                 unknown += 1
-                _alert("ops.unknown_wifi_login", "critical", "Unknown Wi-Fi login used on a venue router",
-                       f"Wi-Fi login '{u}' on {router.name} isn't a NetPilot code. The device was signed out and the login "
-                       "removed.", target=router)
+                _alert("ops.unknown_wifi_login", "critical", "Wi-Fi login made by hand on a venue router",
+                       f"Login '{name}' was created directly on {router.name}, not by NetPilot. It was removed. Sell "
+                       "Wi-Fi through NetPilot codes so every shilling is recorded.", target=router)
             except Exception:  # noqa: BLE001
                 pass
-    return {"kicked": kicked, "unknown": unknown, "at": now.isoformat()}
+        for b in free.get("bypassed") or []:
+            if b.get("mac") and b["mac"] in allowed:
+                continue
+            flagged.append(f"{router.name}: {b.get('mac') or b.get('address') or '?'}"
+                           + (f" ({b['comment']})" if b.get("comment") else ""))
+    from .models import SecurityAlert
+
+    if flagged:
+        _alert("ops.wifi_bypassed", "critical", f"{len(flagged)} device(s) get free Wi-Fi on venue routers",
+               "Set to 'bypassed' on the router, so they use the internet without paying: " + "; ".join(flagged[:20])
+               + (" …" if len(flagged) > 20 else "") + ". If one is the venue's own till, camera or access point, add its "
+               "MAC under Hotspot → Locations → Free devices allowed; otherwise remove it on the router (IP → Hotspot → "
+               "IP Bindings).")
+    else:
+        SecurityAlert.objects.filter(code="ops.wifi_bypassed", acknowledged_at__isnull=True).update(acknowledged_at=timezone.now())
+    return {"kicked": kicked, "unknown": unknown, "bypassed": len(flagged)}
 
 
 # ------------------------------------------------------------------------------------------------ paid-access guard
@@ -156,7 +214,7 @@ def audit_paid_access():
         return out
     names = list(allowed)
     accts = {a.username: a for a in PPPoEAccount.objects.filter(username__in=names).select_related("subscription")}
-    codes = {v.code: v for v in Voucher.objects.filter(code__in=names).only("code", "status")}
+    codes = {v.code: v for v in Voucher.objects.filter(code__in=names).only("code", "status", "expires_at")}
     from apps.network.cpe import plan_paid
     from apps.network.models import CustomerRouter
 
@@ -181,7 +239,8 @@ def audit_paid_access():
             _alert("ops.radius_reenabled", "critical", "A blocked login was switched back on outside NetPilot",
                    f"{acct.subscription.customer}'s login '{name}' was allowed in RADIUS although the plan is "
                    f"{acct.subscription.status}. It was blocked again.", target=acct.subscription)
-        elif code is not None and code.status in ("expired", "revoked"):
+        elif code is not None and (code.status in ("expired", "revoked")
+                                   or (code.expires_at and code.expires_at <= timezone.now())):
             radius.set_enabled(name, False)
             out["dead_codes_blocked"] += 1
     return out

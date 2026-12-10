@@ -19,7 +19,6 @@ export default function PublicLayout({ children }: { children: React.ReactNode }
   const [open, setOpen] = useState(false);
   const path = usePathname();
   useEffect(() => { setOpen(false); }, [path]);
-  useEffect(() => { if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {}); }, []);
   return (
     <div className="flex min-h-screen flex-col bg-white dark:bg-navy-950">
       <header className="sticky top-0 z-30 bg-navy-800/95 backdrop-blur">

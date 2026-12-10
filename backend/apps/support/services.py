@@ -62,7 +62,7 @@ def open_ticket(*, customer, subject, description, category="other", priority="n
 
         notify(customer.user, "ticket_update", {"number": t.number, "status": "received",
                                                 "message": f"Linked to ongoing incident {incident.reference}." if incident else ""},
-               channels=["in_app", "sms"])
+               channels=["in_app", "sms", "push"])
     audit("support.ticket_opened", target=t, actor=author)
     return t
 
@@ -97,7 +97,7 @@ def add_message(ticket, author, body, internal=False, is_ai=False):
         from apps.notifications.services import notify
 
         notify(ticket.customer.user, "ticket_update", {"number": ticket.number, "status": ticket.get_status_display(),
-                                                       "message": body[:120]}, channels=["in_app", "sms"])
+                                                       "message": body[:120]}, channels=["in_app", "sms", "push"])
     return msg
 
 
@@ -139,7 +139,7 @@ def create_work_order(*, work_type, title, customer=None, location=None, ticket=
 
         notify(customer.user, "technician_appointment", {"technician": technician.get_full_name(), "job": title,
                                                          "when": timezone.localtime(scheduled_start).strftime("%a %d %b %H:%M")})
-        notify(technician, "generic", {"title": f"New job {wo.number}", "body": title}, channels=["in_app", "sms"])
+        notify(technician, "generic", {"title": f"New job {wo.number}", "body": title}, channels=["in_app", "sms", "push"])
     return wo
 
 
@@ -155,9 +155,9 @@ def installation_closed(req, reason, by=None):
         wo.save(update_fields=["status"])
         if wo.technician_id:
             notify(wo.technician, "generic", {"title": f"Job cancelled {wo.number}", "body": f"{wo.title}: {reason}"},
-                   channels=["in_app", "sms"])
+                   channels=["in_app", "sms", "push"])
     if req.customer_id and getattr(by, "pk", None) != req.customer.user_id:
-        notify(req.customer.user, "generic", {"title": f"Installation {req.number}", "body": reason}, channels=["in_app", "sms"])
+        notify(req.customer.user, "generic", {"title": f"Installation {req.number}", "body": reason}, channels=["in_app", "sms", "push"])
     sub = req.subscription
     if sub is not None:
         from apps.payments.models import Payment

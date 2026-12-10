@@ -77,20 +77,7 @@ def send_email(to, subject, text):
 
 
 def send_push(user, title, body):
-    """Web push requires VAPID keys + pywebpush; without them the in-app notification is the delivery."""
-    vapid = getattr(settings, "WEBPUSH_VAPID_PRIVATE_KEY", "")
-    if not vapid:
-        return {"status": "skipped", "error": "Web push not configured (VAPID keys missing)"}
-    try:
-        from pywebpush import webpush
-    except ImportError:
-        return {"status": "skipped", "error": "pywebpush not installed"}
-    import json
+    """Notification on the user's phone/computer through the installed NetPilot app (free, unlike SMS)."""
+    from .webpush import send
 
-    sent = 0
-    for sub in user.push_subscriptions.all():
-        webpush(subscription_info={"endpoint": sub.endpoint, "keys": {"p256dh": sub.p256dh, "auth": sub.auth}},
-                data=json.dumps({"title": title, "body": body}), vapid_private_key=vapid,
-                vapid_claims={"sub": f"mailto:{settings.DEFAULT_FROM_EMAIL}"})
-        sent += 1
-    return {"status": "sent" if sent else "skipped"}
+    return send(user, title, body)

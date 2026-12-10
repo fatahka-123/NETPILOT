@@ -151,13 +151,14 @@ export default function AppShell({ nav, children, portal, allow }: { nav: NavGro
     );
   }
 
-  const visible = nav.map((g) => ({ ...g, items: g.items.filter((i) => !i.code || can(i.code)) })).filter((g) => g.items.length);
+  const allowed = (code?: string) => !code || code.split("|").some((c) => can(c));  // "a|b" = either permission
+  const visible = nav.map((g) => ({ ...g, items: g.items.filter((i) => allowed(i.code)) })).filter((g) => g.items.length);
   // A page this account's role doesn't cover (typed address, old bookmark): say so clearly instead of showing errors.
   const all = nav.flatMap((g) => g.items);
   const root = all.reduce((r, i) => (i.href.length < r.length ? i.href : r), all[0]?.href ?? "/");
   const page = all.filter((i) => path === i.href || (i.href !== root && path.startsWith(i.href + "/")))
     .sort((a, b) => b.href.length - a.href.length)[0];
-  const blocked = !!page?.code && !can(page.code);
+  const blocked = !!page?.code && !allowed(page.code);
   const firstAllowed = visible[0]?.items[0];
   const Sidebar = (
     <nav aria-label={`${portal} navigation`} className="flex h-full flex-col">

@@ -1,5 +1,5 @@
 "use client";
-import { Activity, Award, BarChart3, Boxes, Briefcase, Building2, ClipboardList, Cpu, FileText, Gauge, Handshake, HeartPulse, Inbox, LayoutDashboard, Map, MapPin, MessageCircle, MonitorDot, Package, RadioTower, Rocket, Router as RouterIcon, Settings, ShieldAlert, ShieldCheck, Smartphone, Ticket, TicketCheck, TimerOff, TrendingUp, Users, Wallet, Wifi, Wrench } from "lucide-react";
+import { Activity, Award, BarChart3, Boxes, Briefcase, Building2, ClipboardList, Cpu, FileText, Gauge, Handshake, HeartPulse, Inbox, LayoutDashboard, Map, MapPin, MessageCircle, MonitorDot, Package, RadioTower, Rocket, Router as RouterIcon, Settings, ShieldAlert, ShieldCheck, Smartphone, Sparkles, Ticket, TicketCheck, TimerOff, TrendingUp, Users, Wallet, Wifi, Wrench } from "lucide-react";
 import AppShell from "@/components/AppShell";
 import { STAFF_ROLES } from "@/lib/auth";
 
@@ -23,7 +23,7 @@ const NAV = [
     { href: "/admin/hotspot/sessions", label: "Live sessions", icon: Activity, code: "hotspot.view" },
     { href: "/admin/hotspot/payments", label: "M-Pesa payments", icon: Smartphone, code: "hotspot.view" },
     { href: "/admin/hotspot/revenue", label: "Revenue analytics", icon: TrendingUp, code: "hotspot.view" },
-    { href: "/admin/hotspot/vouchers", label: "Vouchers", icon: TicketCheck, code: "hotspot.view" },
+    { href: "/admin/hotspot/vouchers", label: "Vouchers", icon: TicketCheck, code: "hotspot.view|finance.vouchers" },
     { href: "/admin/hotspot/bandwidth", label: "Bandwidth management", icon: Gauge, code: "hotspot.view" },
     { href: "/admin/hotspot/expired", label: "Expired subscriptions", icon: TimerOff, code: "hotspot.view" },
     { href: "/admin/hotspot/monitoring", label: "Network monitoring", icon: MonitorDot, code: "hotspot.view" },
@@ -48,6 +48,7 @@ const NAV = [
     { href: "/admin/speedtests", label: "Speed test", icon: Gauge, code: "quality.view" },
     { href: "/admin/network-health", label: "Network health (live)", icon: HeartPulse, code: "network.view" },
     { href: "/admin/customer-routers", label: "Customer routers", icon: RouterIcon, code: "network.view" },
+    { href: "/admin/self-healing", label: "Self-healing network", icon: Sparkles, code: "network.view" },
     { href: "/admin/audit", label: "Audit trail", icon: ShieldCheck, code: "audit.view" },
     { href: "/admin/network", label: "Network overview", icon: FileText, code: "network.view" },
   ] },

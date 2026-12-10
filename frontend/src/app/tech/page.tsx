@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Badge, Card, Empty, Loading, PageHeader } from "@/components/ui";
 import { dt } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
+import { AppNudge } from "@/components/AppInstall";
 
 export default function MyJobs() {
   const { data, loading } = useApi<any>("/support/work-orders/?ordering=scheduled_start");
@@ -12,6 +13,7 @@ export default function MyJobs() {
   const done = (data?.results ?? []).filter((j: any) => j.status === "completed");
   return (
     <div>
+      <AppNudge text="Get a phone alert the moment a new job is assigned to you." />
       <PageHeader title="My jobs" subtitle={`${jobs.length} open · ${done.length} completed`} />
       {!jobs.length && <Empty title="No open jobs">New assignments appear here and by SMS.</Empty>}
       <div className="grid gap-4 md:grid-cols-2">{jobs.map((j: any) => (

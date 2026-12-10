@@ -71,7 +71,7 @@ def collect_starlink():
     return [{"terminal_id": int(terminal), "metrics": {k: v for k, v in metrics.items() if v is not None}}]
 
 
-VERSION = "2.1"
+VERSION = "2.2"
 ALLOWED = {"upsert_ppp_secret", "set_ppp_secret_disabled", "remove_ppp_secret", "kick_active_session", "ensure_ppp_profile",
            "ensure_hotspot_profile", "upsert_hotspot_user", "remove_hotspot_user", "kick_hotspot_device",
            "replace_policy_rules", "poe_cycle"}
@@ -139,6 +139,7 @@ class Router:
                                             "disabled": str(s.get("disabled")).lower() in ("true", "yes")}
                             for s in self.p("ppp", "secret")},
             "hotspot_active": self._hotspot_active(),
+            "hotspot_free": self._hotspot_free(),
             "wifi_clients": self._wifi_clients(),
             "pings": self._pings(WATCH.get(str(self.cfg["id"]), [])),
         }
@@ -174,6 +175,21 @@ class Router:
                     for a in self.p("ip", "hotspot", "active")]
         except Exception:  # noqa: BLE001 — router without a hotspot
             return []
+
+    def _hotspot_free(self):
+        """Devices bypassed on the hotspot and logins NetPilot didn't make: NetPilot flags anything not approved."""
+        out = {"bypassed": [], "local_users": []}
+        try:
+            out["bypassed"] = [{"mac": str(b.get("mac-address") or "").upper(), "address": b.get("address") or "",
+                                "comment": b.get("comment") or ""}
+                               for b in self.p("ip", "hotspot", "ip-binding") if b.get("type") == "bypassed"
+                               and str(b.get("disabled")).lower() not in ("true", "yes")]
+            out["local_users"] = [u.get("name") for u in self.p("ip", "hotspot", "user")
+                                  if u.get("name") and u.get("name") != "default-trial"
+                                  and not str(u.get("comment") or "").startswith("NetPilot")]
+        except Exception:  # noqa: BLE001 — router without a hotspot
+            pass
+        return out
 
     def usage(self, rid, last, now):
         out = []
