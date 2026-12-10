@@ -2,8 +2,8 @@
 import clsx from "clsx";
 import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, Eye, EyeOff, Info, Loader2, X } from "lucide-react";
 import Link from "next/link";
-import { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { title as titleCase } from "@/lib/format";
+import { createContext, isValidElement, useCallback, useContext, useEffect, useState } from "react";
+import { MoneyText, title as titleCase } from "@/lib/format";
 import { useHideMoney } from "@/lib/hideMoney";
 
 /* ---------------------------------------------------------------- Button */
@@ -75,7 +75,7 @@ export function PageHeader({ title, subtitle, actions, back }: { title: React.Re
 /** A figure on a tile. Money figures (shown as "KES …") get an eye: it hides or shows every amount on every page. */
 export function Stat({ label, value, hint, icon: Icon, tone = "blue", eye }: { label: string; value: React.ReactNode; hint?: React.ReactNode; icon?: any; tone?: "blue" | "green" | "amber" | "red" | "slate"; eye?: boolean }) {
   const tones = { blue: "bg-electric-50 text-electric-600 dark:bg-electric-500/10", green: "bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10", amber: "bg-amber-50 text-amber-600 dark:bg-amber-500/10", red: "bg-red-50 text-red-600 dark:bg-red-500/10", slate: "bg-slate-100 text-slate-600 dark:bg-white/5" };
-  const isMoney = eye ?? (typeof value === "string" && value.startsWith("KES"));
+  const isMoney = eye ?? ((typeof value === "string" && value.startsWith("KES")) || (isValidElement(value) && value.type === MoneyText));
   const { hidden, toggle } = useHideMoney();
   return (
     <div className="card relative flex items-start gap-4 p-5">

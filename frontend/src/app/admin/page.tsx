@@ -218,9 +218,9 @@ function Executive() {
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Stat icon={Users} label="Registered customers" value={num(d.customers.total)} hint={`${d.customers.new_30d} new in 30 days`} />
         <Stat icon={ClipboardList} label="Active subscriptions" value={num(d.subscriptions.active)} hint={`${d.subscriptions.grace} in grace · ${d.subscriptions.suspended} suspended · ${d.subscriptions.expired} expired`} tone="green" />
-        <Stat icon={Wallet} label="Monthly recurring revenue" value={money(r.mrr)} hint={`Today ${money(r.daily)} · 7d ${money(r.weekly)}`} tone="blue" />
+        <Stat icon={Wallet} label="Monthly recurring revenue" value={money(r.mrr)} hint={<>Today {money(r.daily)} · 7d {money(r.weekly)}</>} tone="blue" />
         <Stat icon={TrendingDown} label="Churn (30 days)" value={d.churn.rate_percent != null ? `${d.churn.rate_percent}%` : "—"} hint={`${d.churn.churned_30d} subscriptions lost`} tone="amber" />
-        <Stat icon={Wallet} label="Revenue (30 days)" value={money(r.monthly)} hint={`Expenses ${money(r.expenses)}`} />
+        <Stat icon={Wallet} label="Revenue (30 days)" value={money(r.monthly)} hint={<>Expenses {money(r.expenses)}</>} />
         <Stat icon={Wallet} label="Net operating income" value={money(r.net_operating_income)} tone={Number(r.net_operating_income) >= 0 ? "green" : "red"} />
         <Stat icon={AlertTriangle} label="Outstanding balances" value={money(r.outstanding)} tone="amber" />
         <Stat icon={UserPlus} label="Suspended customers" value={num(d.customers.suspended)} tone="red" />

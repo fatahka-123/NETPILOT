@@ -43,9 +43,9 @@ export default function MpesaDashboard() {
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Stat icon={Coins} label="Collected today" value={money(ov.collected.today)} hint={`This week ${money(ov.collected.this_week)}`} tone="green" />
-        <Stat icon={Coins} label="Collected this month" value={money(ov.collected.this_month)} hint={`Average payment ${money(ov.average_payment)}`} />
-        <Stat icon={CheckCircle2} label="Successful" value={ov.counts.successful} hint={`Refunds ${money(ov.refunds_total)}`} tone="green" />
+        <Stat icon={Coins} label="Collected today" value={money(ov.collected.today)} hint={<>This week {money(ov.collected.this_week)}</>} tone="green" />
+        <Stat icon={Coins} label="Collected this month" value={money(ov.collected.this_month)} hint={<>Average payment {money(ov.average_payment)}</>} />
+        <Stat icon={CheckCircle2} label="Successful" value={ov.counts.successful} hint={<>Refunds {money(ov.refunds_total)}</>} tone="green" />
         <Stat icon={Clock} label="Pending" value={ov.counts.pending} hint={`Failed ${ov.counts.failed} · Cancelled ${ov.counts.cancelled} · Timed out ${ov.counts.timed_out}`} tone={ov.counts.pending ? "amber" : "slate"} />
       </div>
 

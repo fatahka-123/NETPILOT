@@ -11,7 +11,7 @@ import { Alert, Badge, Button, Card, ErrorState, Field, Input, Loading, Modal, P
 import { api, post } from "@/lib/api";
 import { BindingTools, ImportCsv } from "./Favorites";
 import { useAuth } from "@/lib/auth";
-import { dt, kes, num, money } from "@/lib/format";
+import { dt, kes, num, money, moneyText } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 
 const CoverageMap = dynamic(() => import("@/components/CoverageMap"), { ssr: false });
@@ -144,7 +144,7 @@ export function Agents() {
             <Field label="M-Pesa code or receipt"><Input value={form.reference || ""} onChange={(e) => setForm({ ...form, reference: e.target.value })} /></Field>
             <Button onClick={() => run(() => post(`/ops/agents/${top.id}/topup/`, form), "Float recorded")}>Save</Button></div>
         </Modal>
-        <Modal open={!!gen} onClose={() => setGen(null)} title={`Codes for ${gen?.name} (float ${money(gen?.float_balance)})`}>
+        <Modal open={!!gen} onClose={() => setGen(null)} title={`Codes for ${gen?.name} (float ${moneyText(gen?.float_balance)})`}>
           <div className="space-y-3"><Field label="Package"><Select value={form.product || ""} onChange={(e) => setForm({ ...form, product: e.target.value })} placeholder="Choose…"
             options={(pkgs.data?.results || []).map((p: any) => ({ value: p.id, label: `${p.name} — ${kes(p.price)}` }))} /></Field>
             <Field label="How many"><Input type="number" value={form.quantity || ""} onChange={(e) => setForm({ ...form, quantity: e.target.value })} /></Field>

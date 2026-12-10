@@ -4,7 +4,7 @@ import clsx from "clsx";
 import { Bell, ChevronDown, Eye, EyeOff, PanelLeftClose, PanelLeftOpen, ChevronRight, ExternalLink, LogOut, Menu, RefreshCw, Search, Settings2, Star, X, Zap } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Fragment, createContext, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { useHideMoney } from "@/lib/hideMoney";
 import { api } from "@/lib/api";
 import { useAutoRefresh } from "@/lib/hooks";
@@ -264,7 +264,6 @@ export default function AppShell({ nav, children, portal, allow, favourites = []
   const [quickHrefs, setQuickHrefs] = useStored<string[]>(`np-quick-${portal}`, quickActions.slice(0, MAX_QUICK));
   const [managing, setManaging] = useState(false);
   const [panelHidden, setPanelHidden] = useStored<boolean>("np-panel-hidden", false);
-  const { hidden: moneyHidden } = useHideMoney();
 
   useEffect(() => { if (!loading && !user) router.replace(`/login?next=${encodeURIComponent(path)}`); }, [loading, user, router, path]);
   useEffect(() => { setOpen(false); }, [path]);
@@ -439,7 +438,7 @@ export default function AppShell({ nav, children, portal, allow, favourites = []
               <h1 className="text-xl font-bold">{page!.label} isn't part of your role</h1>
               <p className="mt-2 text-sm text-slate-500">You're signed in as <b>{user.full_name || user.email}</b> ({user.role_label}). Ask an administrator if you need access.</p>
               {firstAllowed && <Button className="mt-6" href={firstAllowed.href}>Go to {firstAllowed.label}</Button>}
-            </div>) : <Fragment key={moneyHidden ? "money-hidden" : "money-shown"}>{children}</Fragment>}</main>
+            </div>) : children}</main>
     </div>
     </QuickContext.Provider>
   );

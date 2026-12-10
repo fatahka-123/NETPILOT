@@ -21,10 +21,10 @@ function Overview() {
     <div className="space-y-6">
       <div className="flex justify-end gap-2"><DemoBadge show={s.has_demo_data} /><Button variant="outline" onClick={() => download("/payments/statement/?export=1", "income-statement.csv")}>Income statement CSV</Button><Button variant="outline" onClick={() => download("/payments/statement/?export=pdf&format_type=pdf", "income-statement.pdf")}>PDF</Button></div>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Stat icon={Wallet} label="Revenue (30d)" value={money(s.revenue)} hint={`Today ${money(s.daily_collections)}`} />
+        <Stat icon={Wallet} label="Revenue (30d)" value={money(s.revenue)} hint={<>Today {money(s.daily_collections)}</>} />
         <Stat icon={TrendingUp} label="MRR" value={money(s.monthly_recurring_revenue)} tone="green" />
         <Stat icon={Percent} label="Payment success rate" value={s.payment_success_rate != null ? `${s.payment_success_rate}%` : "—"} hint={`Failed ${s.failed_payment_rate ?? "—"}%`} />
-        <Stat icon={XCircle} label="Net operating income" value={money(s.net_operating_income)} hint={`Expenses ${money(s.expenses)} · Refunds ${money(s.refunds)}`} tone={Number(s.net_operating_income) >= 0 ? "green" : "red"} />
+        <Stat icon={XCircle} label="Net operating income" value={money(s.net_operating_income)} hint={<>Expenses {money(s.expenses)} · Refunds {money(s.refunds)}</>} tone={Number(s.net_operating_income) >= 0 ? "green" : "red"} />
       </div>
       <div className="grid gap-6 lg:grid-cols-2">
         {can("finance.view") && <Card title="Cash flow (12 months)"><MoneyChart><Lines data={(cf ?? []).map((r: any) => ({ ...r, inflow: Number(r.inflow), outflow: Number(r.outflow) }))} x="month" ys={[{ key: "inflow", color: "#10B981", name: "Inflow" }, { key: "outflow", color: "#EF4444", name: "Outflow" }]} format={(v) => `${(v / 1000).toFixed(0)}k`} /></MoneyChart></Card>}

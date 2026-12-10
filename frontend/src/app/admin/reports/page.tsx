@@ -25,7 +25,7 @@ function BI() {
   return (
     <div className="space-y-6">
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Stat icon={UserPlus} label="Customer acquisition cost" value={money(d.customer_acquisition_cost)} hint={`${d.new_customers} new · ${money(d.marketing_spend)} marketing`} />
+        <Stat icon={UserPlus} label="Customer acquisition cost" value={money(d.customer_acquisition_cost)} hint={<>{d.new_customers} new · {money(d.marketing_spend)} marketing</>} />
         <Stat icon={Users} label="Lifetime value (est.)" value={money(d.customer_lifetime_value_estimate)} hint={d.ltv_method} tone="green" />
         <Stat icon={DollarSign} label="Revenue per subscriber / month" value={money(d.revenue_per_subscriber_monthly)} />
         <Stat icon={TrendingDown} label="Monthly churn" value={d.monthly_churn_rate_percent != null ? `${d.monthly_churn_rate_percent}%` : "—"} tone="amber" />

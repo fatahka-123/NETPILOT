@@ -9,7 +9,7 @@ import { ask, confirmAction } from "@/components/Dialogs";
 import { Alert, Badge, Button, Card, ErrorState, Field, Input, Loading, Modal, PageHeader, Select, Stat, Table, Textarea, useToast } from "@/components/ui";
 import { api, download, post, tokens } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { dt, kes, num, money } from "@/lib/format";
+import { dt, kes, num, money, moneyText } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 
 const CoverageMap = dynamic(() => import("@/components/CoverageMap"), { ssr: false });
@@ -25,7 +25,7 @@ function Income() {
     <div className="flex flex-wrap gap-2">{["daily", "weekly", "monthly"].map((x) => <Button key={x} size="sm" variant={g === x ? "primary" : "outline"} onClick={() => setG(x)}>{x}</Button>)}
       <div className="w-44"><Select value={svc} onChange={(e) => setSvc(e.target.value)} options={[{ value: "", label: "All services" }, { value: "hotspot", label: "Hotspot" }, { value: "pppoe", label: "PPPoE" }, { value: "static", label: "Static" }]} /></div></div>
     {loading || !data ? <Loading /> : <>
-      <Card title={`Average ${money(data.average)} per ${g.replace("ly", "").replace("dai", "day")}`}><MoneyChart><Bars data={data.results.map((r: any) => ({ p: r.period.slice(5), income: Number(r.income) }))} x="p" y="income" format={(v) => `${(v / 1000).toFixed(1)}k`} /></MoneyChart></Card>
+      <Card title={<>Average {money(data.average)} per {g.replace("ly", "").replace("dai", "day")}</>}><MoneyChart><Bars data={data.results.map((r: any) => ({ p: r.period.slice(5), income: Number(r.income) }))} x="p" y="income" format={(v) => `${(v / 1000).toFixed(1)}k`} /></MoneyChart></Card>
       <Card><Table rows={data.results.map((r: any, i: number) => ({ id: i, ...r }))} columns={[{ key: "period", label: "Period" }, { key: "income", label: "Income", render: (r: any) => money(r.income) }, { key: "count", label: "Payments" },
         { key: "progress", label: "vs best", render: (r: any) => <div className="h-2 w-32 rounded bg-slate-100 dark:bg-white/10"><div className="h-2 rounded bg-electric-500" style={{ width: `${r.progress}%` }} /></div> },
         { key: "vs_average", label: "vs average", render: (r: any) => <span className={r.vs_average >= 0 ? "text-emerald-600" : "text-red-500"}>{r.vs_average >= 0 ? "+" : ""}{r.vs_average.toFixed(0)}%</span> }]} /></Card></>}
@@ -277,7 +277,7 @@ function ZReport({ z, onDone }: { z: any; onDone: () => void }) {
         <div className="grid grid-cols-2 gap-3"><Field label="Opening cash (float)"><Input type="number" value={f.opening_cash} onChange={(e) => setF({ ...f, opening_cash: e.target.value })} /></Field>
           <Field label="Counted cash now"><Input type="number" value={f.counted_cash} onChange={(e) => setF({ ...f, counted_cash: e.target.value })} /></Field></div>
         <Field label="Notes"><Input value={f.notes || ""} onChange={(e) => setF({ ...f, notes: e.target.value })} /></Field>
-        <Button onClick={async () => { try { const d = await post("/ops/shop-sales/close_day/", f); toast(Number(d.difference) === 0 ? "Drawer balances" : `Difference: ${money(d.difference)}`, Number(d.difference) === 0 ? "success" : "error"); onDone(); } catch (e) { toast(err(e), "error"); } }}>Save reconciliation</Button>
+        <Button onClick={async () => { try { const d = await post("/ops/shop-sales/close_day/", f); toast(Number(d.difference) === 0 ? "Drawer balances" : `Difference: ${moneyText(d.difference)}`, Number(d.difference) === 0 ? "success" : "error"); onDone(); } catch (e) { toast(err(e), "error"); } }}>Save reconciliation</Button>
         {z.drawer && <p className="mt-3 text-sm">Expected {money(z.drawer.expected_cash)} · counted {money(z.drawer.counted_cash)} · <b className={Number(z.drawer.difference) === 0 ? "text-emerald-600" : "text-red-600"}>difference {money(z.drawer.difference)}</b></p>}
       </Card></div>
     <Button variant="outline" onClick={() => window.print()}>Print</Button>
