@@ -167,7 +167,7 @@ def test_router_tools(seeded):
         res = owner.get(f"{O}/routers/{r.id}/{path}/" + (f"?{qs}" if qs else ""))
         assert res.status_code == 200 and "error" not in res.json(), (tool, res.content[:200])
     assert owner.get(f"{O}/routers/{r.id}/explore/?path=system/script").json().get("error")  # not readable
-    assert owner.post(f"{O}/routers/{r.id}/hotspot/", {"enabled": False}, format="json").status_code == 200
+    assert owner.post(f"{O}/routers/{r.id}/hotspot/", {"enabled": False, "minutes": 20, "reason": "M-Pesa STK down"}, format="json").status_code == 200
     assert owner.post(f"{O}/routers/{r.id}/auto-reboot/", {"time": "03:30"}, format="json").json()["auto_reboot_at"] == "03:30"
     b = owner.post(f"{O}/router-backups/", {"router": r.id}, format="json")
     assert b.status_code == 201 and b.json()["sections"] > 0

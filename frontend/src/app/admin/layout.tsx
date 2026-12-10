@@ -35,6 +35,7 @@ const NAV = [
     { href: `${O}/import`, label: "Import users (router / CSV)", icon: Upload, code: "customers.create" },
   ] },
   { title: "Activation", icon: UserCheck, items: [
+    { href: `${O}/users/all`, label: "Prepaid users (all)", icon: Users, code: "subscriptions.view" },
     { href: `${O}/users/active`, label: "Active users", icon: UserCheck, code: "subscriptions.view" },
     { href: `${O}/users/expired`, label: "Expired users", icon: TimerOff, code: "subscriptions.view" },
     { href: `${O}/users/online`, label: "Online users", icon: Wifi, code: "subscriptions.view" },
@@ -42,6 +43,7 @@ const NAV = [
     { href: `${O}/users/roaming`, label: "Roaming users", icon: Navigation, code: "subscriptions.view" },
     { href: `${O}/users/fup`, label: "Fair-usage (FUP) users", icon: Gauge, code: "subscriptions.view" },
     { href: `${O}/users/grace`, label: "Grace period users", icon: CalendarClock, code: "subscriptions.view" },
+    { href: `${O}/hotspot-server`, label: "Disable hotspot server", icon: WifiOff, code: "network.view" },
     { href: `${O}/compensate`, label: "Compensate users", icon: Gift, code: "subscriptions.manage" },
     { href: `${O}/blocked`, label: "Block list", icon: Ban, code: "hotspot.view" },
   ] },

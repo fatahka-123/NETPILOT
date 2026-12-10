@@ -1,0 +1,315 @@
+"""Activation lists (all prepaid users, active, expired, online, offline, FUP, grace) with the details an ISP needs
+at a glance — how they paid, last seen, today's data, whether they ever connected, why they're disconnected and
+their fair-usage state — plus Sync all, Disconnect now, reconnection SMS and the safe hotspot pause.
+
+Nothing here turns internet on for someone who hasn't paid: Sync only re-adds paid customers (and switches the
+unpaid off), Disconnect drops a session (paid users simply reconnect), and the hotspot pause is owner-only with a
+reason and a timer that always ends."""
+from datetime import timedelta
+
+from django.db.models import Max, Sum
+from django.utils import timezone
+from rest_framework.exceptions import PermissionDenied, ValidationError
+
+from apps.core.audit import audit
+
+from .services import is_owner, online_logins
+
+METHOD = {"mpesa": "M-Pesa", "cash": "Cash", "bank": "Bank", "card": "Card", "wallet": "Credit", "paybill": "M-Pesa Paybill"}
+EVENT_METHOD = {"installation_day": "Installation day", "renewed_from_account_balance": "Account balance",
+                "auto_renewed_from_credit": "Credit", "outage_credit": "Outage compensation", "manual_activate": "Manual (owner)"}
+
+
+def _need(user, *codes):
+    if not (is_owner(user) or any(user.has_code(c) for c in codes)):
+        raise PermissionDenied("This isn't part of your role.")
+
+
+def _today():
+    return timezone.localtime(timezone.now()).replace(hour=0, minute=0, second=0, microsecond=0)
+
+
+def _paid_by(sub, last_pay):
+    if last_pay:
+        return METHOD.get(last_pay.method, last_pay.get_method_display())
+    ev = sub.events.filter(event__in=list(EVENT_METHOD) + ["activated", "extended"]).order_by("-created_at").first()
+    if not ev:
+        return "—"
+    if ev.event in EVENT_METHOD:
+        return EVENT_METHOD[ev.event]
+    return "By staff" if ev.actor_id else "—"
+
+
+def _reason_home(sub, acct, is_on, router):
+    if is_on:
+        return ""
+    if sub.status == "expired":
+        return f"Plan ended {timezone.localtime(sub.expires_at):%d %b %H:%M}" if sub.expires_at else "Plan ended"
+    if sub.status == "suspended":
+        ev = sub.events.filter(event__in=("suspended", "suspend")).order_by("-created_at").first()
+        why = (ev.detail or {}).get("reason") if ev else ""
+        return f"Suspended{': ' + why if why else ''}"
+    if sub.status in ("pending", "awaiting_payment"):
+        return "Waiting for payment"
+    if router is not None and router.status != "online":
+        return f"Router {router.name} is {router.status}"
+    if acct is not None and not acct.is_enabled:
+        return "Not switched on at the router yet — press Sync"
+    if acct is not None and acct.sync_status == "failed":
+        return f"Router update failed: {acct.last_sync_error[:60]}" if acct.last_sync_error else "Router update failed"
+    return "Not connected — customer's router may be off"
+
+
+def _reason_hotspot(h):
+    if h.status == "active":
+        return ""
+    return dict(h.END_REASONS).get(h.end_reason, "") or ("Time used up" if h.status == "expired" else "Disconnected")
+
+
+def lists(view, *, stype="", router=None, q="", fup_source="", status=""):
+    from apps.hotspot.models import HotspotSession
+    from apps.network.models import UsageRecord
+    from apps.payments.models import Payment
+    from apps.subscriptions.models import Subscription
+
+    from . import fup as fupmod
+    from .models import CustomerFup
+
+    now = timezone.now()
+    today = _today()
+    online = online_logins() if view in ("online", "offline", "all", "active", "expired", "fup") else {}
+    subs = (Subscription.objects.filter(package__category="internet")
+            .select_related("customer__user", "package__internet", "pppoe__router", "router"))
+    if stype in ("pppoe", "static"):
+        subs = subs.filter(package__internet__service_type=stype)
+    if router:
+        subs = subs.filter(pppoe__router=router)
+    if view in ("online", "offline", "active"):
+        subs = subs.filter(status__in=("active", "grace"))
+    elif view == "expired":
+        subs = subs.filter(status__in=("expired", "suspended"))
+    elif view == "grace":
+        subs = subs.filter(status="grace")
+    elif view == "fup":
+        subs = subs.filter(fup_applied=True)
+        if status == "active":
+            subs = subs.filter(status__in=("active", "grace"))
+        elif status == "expired":
+            subs = subs.exclude(status__in=("active", "grace"))
+    elif view == "all":
+        subs = subs.exclude(status="cancelled")
+    if q:
+        from django.db.models import Q
+
+        subs = subs.filter(Q(pppoe__username__icontains=q) | Q(customer__user__first_name__icontains=q) | Q(customer__user__last_name__icontains=q)
+                           | Q(customer__user__phone__icontains=q) | Q(customer__account_number__icontains=q))
+    subs = list(subs.order_by("-created_at")[:2000])
+    ids = [s.id for s in subs]
+    usage_today = {r["subscription"]: int(r["d"] or 0) + int(r["u"] or 0)
+                   for r in UsageRecord.objects.filter(subscription__in=ids, period_start__gte=today).values("subscription").annotate(d=Sum("bytes_in"), u=Sum("bytes_out"))}
+    last_seen = {r["subscription"]: r["t"] for r in UsageRecord.objects.filter(subscription__in=ids).values("subscription").annotate(t=Max("period_end"))}
+    last_pay = {}
+    for p in Payment.objects.filter(subscription__in=ids, status="completed").order_by("subscription", "-created_at"):
+        last_pay.setdefault(p.subscription_id, p)
+    custom_fup = {c.customer_id: c.mode for c in CustomerFup.objects.filter(customer__in=[s.customer_id for s in subs]).exclude(mode="follow")}
+    rows = []
+    for s in subs:
+        acct = getattr(s, "pppoe", None)
+        is_on = bool(acct and acct.username in online)
+        if view == "online" and not is_on or view == "offline" and is_on:
+            continue
+        src = ("Per user" if s.customer_id in custom_fup else "Plan") if s.fup_applied else ""
+        if fup_source == "user" and src != "Per user" or fup_source == "plan" and src != "Plan":
+            continue
+        router_obj = getattr(acct, "router", None) or s.router
+        seen = now if is_on else last_seen.get(s.id)
+        rows.append({
+            "id": s.id, "kind": "plan", "customer_id": s.customer_id, "username": acct.username if acct else "",
+            "customer": s.customer.user.get_full_name() or str(s.customer), "phone": s.customer.user.phone,
+            "plan": s.package.name, "type": getattr(getattr(s.package, "internet", None), "service_type", "pppoe"),
+            "created_at": s.created_at, "expires_at": s.expires_at, "status": s.status, "method": _paid_by(s, last_pay.get(s.id)),
+            "router": (online.get(acct.username, {}).get("router") if is_on else str(router_obj or "")) or "—",
+            "router_id": getattr(router_obj, "id", None), "online": is_on, "last_seen": seen,
+            "ip": online.get(acct.username, {}).get("address") if is_on else None,
+            "data_today": usage_today.get(s.id, 0),
+            "was_connected": bool(is_on or (s.starts_at and last_seen.get(s.id) and last_seen[s.id] >= s.starts_at)),
+            "reason": _reason_home(s, acct, is_on, router_obj),
+            "fup": s.fup_applied, "fup_source": src,
+            "original_profile": s.package.internet.profile_name if s.fup_applied and getattr(s.package, "internet", None) else "",
+            "fup_label": (fupmod.policy(s) or {}).get("label", "") if s.fup_applied else "",
+            "grace_until": s.grace_until,
+        })
+    if stype in ("", "hotspot") and view in ("online", "active", "expired", "offline", "all"):
+        hs = HotspotSession.objects.select_related("voucher__product", "location__router")
+        if router:
+            hs = hs.filter(location__router=router)
+        if q:
+            from django.db.models import Q
+
+            hs = hs.filter(Q(phone__icontains=q) | Q(voucher__code__icontains=q) | Q(mac_address__icontains=q))
+        if view in ("online", "active"):
+            hs = hs.filter(status="active", expires_at__gt=now)
+        elif view == "expired":
+            hs = hs.filter(status__in=("expired", "terminated"), ended_at__gte=now - timedelta(days=7))
+        elif view == "all":
+            hs = hs.filter(started_at__gte=now - timedelta(days=7))
+        else:
+            hs = hs.none()
+        for h in hs.order_by("-started_at")[:2000]:
+            v = h.voucher
+            rows.append({
+                "id": f"h{h.id}", "kind": "wifi", "customer_id": None, "username": v.code if v else "free time",
+                "customer": h.phone or h.mac_address, "phone": h.phone, "plan": v.product.name if v else "Free access", "type": "hotspot",
+                "created_at": h.started_at, "expires_at": h.expires_at, "status": h.status,
+                "method": "Free time" if h.is_free_access else ("Voucher" if v and v.batch_id else "M-Pesa" if v else "—"),
+                "router": str(getattr(h.location, "router", "") or h.location.name), "router_id": getattr(h.location, "router_id", None),
+                "online": h.status == "active" and h.expires_at > now, "last_seen": now if h.status == "active" else (h.ended_at or h.usage_synced_at),
+                "ip": h.ip_address, "mac": h.mac_address,
+                "data_today": int(h.bytes_in + h.bytes_out) if h.started_at >= today else 0,
+                "was_connected": True, "reason": _reason_hotspot(h), "fup": False, "fup_source": "", "original_profile": "", "fup_label": "",
+            })
+    counts = {"total": len(rows)}
+    for t in ("hotspot", "pppoe", "static"):
+        counts[t] = sum(1 for r in rows if r["type"] == t)
+    return {"count": len(rows), "counts": counts, "results": rows}
+
+
+# ------------------------------------------------------------------------------------------------ actions
+def sync_all(by, router=None):
+    """Re-add every paid customer's login, speed and access to the routers, and switch the unpaid off.
+    Useful after a router was reset or replaced, or changes were made directly on a router."""
+    from apps.network import provisioning
+    from apps.subscriptions.models import Subscription
+
+    _need(by, "network.manage", "customers.manage")
+    qs = Subscription.objects.filter(package__category="internet").exclude(pppoe=None).select_related("pppoe__router", "package__internet")
+    if router:
+        qs = qs.filter(pppoe__router=router)
+    added = off = failed = 0
+    errors = []
+    for s in qs.exclude(status="cancelled")[:3000]:
+        try:
+            if s.status in ("active", "grace"):
+                provisioning.provision(s)
+                added += 1
+            elif s.pppoe.is_enabled or s.status in ("expired", "suspended"):
+                provisioning.set_access(s, False, "suspend")
+                off += 1
+        except Exception as exc:  # noqa: BLE001 — one router down must not stop the rest
+            failed += 1
+            if len(errors) < 10:
+                errors.append(f"{s.pppoe.username}: {str(exc)[:80]}")
+    audit("ops.sync_all", category="network", actor=by, metadata={"router": getattr(router, "id", None), "added": added, "off": off, "failed": failed})
+    return {"added": added, "switched_off": off, "failed": failed, "errors": errors}
+
+
+def disconnect(row_id, by):
+    """Drop the live session now (a paid customer reconnects straight away; an unpaid one stays off)."""
+    from apps.hotspot.models import HotspotSession
+    from apps.network import mikrotik
+    from apps.subscriptions.models import Subscription
+
+    _need(by, "network.change", "network.manage", "customers.manage")
+    rid = str(row_id)
+    if rid.startswith("h"):
+        h = HotspotSession.objects.select_related("location__router").filter(pk=rid[1:]).first()
+        if not h or not h.location.router:
+            raise ValidationError("That Wi-Fi session isn't on a router.")
+        mikrotik.call(h.location.router, "kick_hotspot_device", h.mac_address)
+        audit("ops.session_disconnected", category="network", actor=by, metadata={"session": h.id, "mac": h.mac_address})
+        return {"message": "Device disconnected. If their code still has time it can sign in again."}
+    s = Subscription.objects.select_related("pppoe__router").filter(pk=rid).first()
+    acct = getattr(s, "pppoe", None) if s else None
+    if not acct or not acct.router:
+        raise ValidationError("This customer has no login on a router.")
+    mikrotik.call(acct.router, "kick_active_session", acct.username)
+    audit("ops.session_disconnected", category="network", target=s, actor=by, metadata={"login": acct.username})
+    return {"message": "Disconnected. A paid customer reconnects by itself within a minute; an unpaid one stays off."}
+
+
+def reconnection_sms(row_ids, by):
+    """Text expired customers a one-tap renew link (no login needed)."""
+    from apps.notifications.providers import send_sms
+    from apps.subscriptions.models import Subscription
+
+    from .extras import renew_link
+
+    _need(by, "customers.manage", "notifications.manage")
+    sent, skipped = 0, 0
+    for s in Subscription.objects.filter(pk__in=[i for i in row_ids if str(i).isdigit()]).select_related("customer__user", "package"):
+        phone = s.customer.user.phone
+        if not phone or s.status in ("active", "grace"):
+            skipped += 1
+            continue
+        name = s.customer.user.first_name or "there"
+        try:
+            send_sms(phone, f"Hi {name}, your {s.package.name} internet has ended. Reconnect in one tap: {renew_link(s)}")
+            sent += 1
+        except Exception:  # noqa: BLE001
+            skipped += 1
+    audit("ops.reconnection_sms", category="notification", actor=by, metadata={"sent": sent})
+    return {"sent": sent, "skipped": skipped}
+
+
+# ------------------------------------------------------------------------------------------------ hotspot pause
+MAX_PAUSE_MINUTES = 180
+
+
+def pause_hotspot(router, minutes, reason, by):
+    """Owner only: switch the Wi-Fi login page off on a router for a set time (everyone there gets internet
+    without paying — for example while M-Pesa is down). It always comes back on by itself."""
+    from apps.network import mikrotik
+
+    from .models import HotspotPause
+
+    if not is_owner(by):
+        raise PermissionDenied("Only the owner can switch the Wi-Fi login page off — everyone on that router gets free internet while it's off.")
+    try:
+        minutes = int(minutes)
+    except (TypeError, ValueError):
+        raise ValidationError({"minutes": "Choose how long."})
+    if not 5 <= minutes <= MAX_PAUSE_MINUTES:
+        raise ValidationError({"minutes": f"Between 5 minutes and {MAX_PAUSE_MINUTES // 60} hours."})
+    if len((reason or "").strip()) < 5:
+        raise ValidationError({"reason": "Say why (it's recorded), e.g. 'M-Pesa STK down'."})
+    mikrotik.call(router, "set_hotspot_enabled", False)
+    until = timezone.now() + timedelta(minutes=minutes)
+    HotspotPause.objects.update_or_create(router=router, defaults={"until": until, "reason": reason.strip()[:255], "paused_by": by})
+    audit("network.hotspot_server_off", category="network", target=router, actor=by, metadata={"minutes": minutes, "reason": reason})
+    return {"paused_until": until}
+
+
+def resume_hotspot(router, by=None, auto=False):
+    from apps.network import mikrotik
+
+    from .models import HotspotPause
+
+    if by is not None:
+        _need(by, "network.change", "network.manage")  # anyone allowed on routers may turn the login page back ON
+    mikrotik.call(router, "set_hotspot_enabled", True)
+    HotspotPause.objects.filter(router=router).delete()
+    audit("network.hotspot_server_on", category="network", target=router, actor=by, metadata={"automatic": auto})
+    return {"hotspot_enabled": True}
+
+
+def restore_expired_pauses():
+    """Every minute: the login page comes back on when a pause's time is over (retried until the router answers)."""
+    from .models import HotspotPause
+
+    n = 0
+    for p in HotspotPause.objects.filter(until__lte=timezone.now()).select_related("router"):
+        try:
+            resume_hotspot(p.router, auto=True)
+            n += 1
+        except Exception:  # noqa: BLE001 — router unreachable: try again next minute
+            pass
+    return n
+
+
+def paused_list():
+    from .models import HotspotPause
+
+    now = timezone.now()
+    return [{"router_id": p.router_id, "router": p.router.name, "until": p.until, "minutes_left": max(0, int((p.until - now).total_seconds() // 60)),
+             "reason": p.reason, "by": (p.paused_by.get_full_name() or p.paused_by.email) if p.paused_by else ""}
+            for p in HotspotPause.objects.select_related("router", "paused_by")]

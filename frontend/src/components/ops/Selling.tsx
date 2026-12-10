@@ -18,48 +18,8 @@ const CoverageMap = dynamic(() => import("@/components/CoverageMap"), { ssr: fal
 export const bytes = (n: number) => { if (!n) return "0 B"; const u = ["B", "KB", "MB", "GB", "TB"]; const i = Math.min(4, Math.floor(Math.log(n) / Math.log(1024))); return `${(n / 1024 ** i).toFixed(i ? 1 : 0)} ${u[i]}`; };
 const err = (e: any) => e?.message || "Something went wrong";
 
-/* ------------------------------------------------------------------ activation lists */
-const VIEWS: Record<string, [string, string]> = {
-  active: ["Active users", "Everyone with a running plan or Wi-Fi code."],
-  expired: ["Expired users", "Plans that ran out or were suspended, and Wi-Fi codes that ended this week."],
-  online: ["Online users", "Signed in right now (home logins seen on routers, and Wi-Fi sessions)."],
-  offline: ["Offline users", "Paying customers whose login isn't connected right now — worth a call if it lasts."],
-  roaming: ["Roaming users", "Home customers online through a different router than their own."],
-  fup: ["Fair-usage (FUP) users", "Customers who passed their data threshold and are on the slower speed until renewal."],
-  grace: ["Grace period users", "Plan ended but still online during the grace time."],
-};
-
-export function UsersList({ view }: { view: string }) {
-  return <Suspense><UsersInner view={view} /></Suspense>;
-}
-function UsersInner({ view }: { view: string }) {
-  const sp = useSearchParams();
-  const [type, setType] = useState(sp.get("type") || "");
-  const [q, setQ] = useState("");
-  const { data, loading, error, reload } = useApi<any>(`/ops/lists/${view}/${type ? `?type=${type}` : ""}`, [type]);
-  const [title, sub] = VIEWS[view] || ["Users", ""];
-  const rows = (data?.results || []).filter((r: any) => !q || `${r.username} ${r.customer}`.toLowerCase().includes(q.toLowerCase()));
-  return (
-    <div>
-      <PageHeader title={title} subtitle={sub} actions={<Button variant="outline" onClick={reload}>Refresh</Button>} />
-      <div className="mb-4 flex flex-wrap gap-2">
-        {[["", "All"], ["hotspot", "Hotspot"], ["pppoe", "PPPoE"], ["static", "Static IP"]].map(([v, l]) => (
-          <Button key={v} size="sm" variant={type === v ? "primary" : "outline"} onClick={() => setType(v)}>{l}</Button>))}
-        <div className="ml-auto w-64"><Input placeholder="Search name or login…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
-      </div>
-      {loading && !data ? <Loading /> : error ? <ErrorState error={error} retry={reload} /> : (
-        <Card title={`${num(rows.length)} ${title.toLowerCase()}`}>
-          <Table rows={rows} empty="Nobody in this list right now." columns={view === "roaming" ? [
-            { key: "username", label: "Login" }, { key: "customer", label: "Customer" }, { key: "home_router", label: "Home router" },
-            { key: "now_on", label: "Now on" }, { key: "plan", label: "Plan" }, statusCol()] : [
-            { key: "username", label: "Login / code", render: (r: any) => <span className="font-mono text-xs">{r.username || "—"}</span> },
-            { key: "customer", label: "Customer" }, { key: "plan", label: "Plan" }, { key: "type", label: "Type", render: (r: any) => <Badge>{r.type}</Badge> },
-            dateCol("expires_at", "Expires"), { key: "router", label: "Router" },
-            { key: "online", label: "Now", render: (r: any) => r.online ? <Badge tone="green">online</Badge> : <Badge>offline</Badge> }, statusCol()]} />
-        </Card>)}
-    </div>
-  );
-}
+/* ------------------------------------------------------------------ activation lists (now in ./Activation) */
+export { UsersList } from "./Activation";
 
 /* ------------------------------------------------------------------ data usage */
 export function DataUsage() { return <Suspense><DataUsageInner /></Suspense>; }
@@ -264,7 +224,12 @@ export function Compensate() {
           <Field label="Who"><Select value={f.service_type} onChange={(e) => setF({ ...f, service_type: e.target.value })} options={[{ value: "all", label: "Everyone" }, { value: "pppoe", label: "Home (PPPoE)" }, { value: "static", label: "Static IP" }, { value: "hotspot", label: "Hotspot codes" }]} /></Field>
           <Field label="Router (optional)"><Select value={f.router || ""} onChange={(e) => setF({ ...f, router: e.target.value })} placeholder="All routers" options={(routers.data?.results || []).map((r: any) => ({ value: r.id, label: r.name }))} /></Field>
           <Field label="Reason (recorded)"><Input value={f.reason || ""} onChange={(e) => setF({ ...f, reason: e.target.value })} placeholder="e.g. Starlink down at Kitengela" /></Field>
+          <Field label="Skip routers offline for more than" hint="Their customers had no internet to lose. 0 = don't skip."><div className="flex items-center gap-2"><Input type="number" min="0" className="w-24" value={f.skip_offline_days ?? 0} onChange={(e) => setF({ ...f, skip_offline_days: e.target.value })} /><span className="text-sm">day(s)</span></div></Field>
+          <label className="flex items-center gap-2 pt-6 text-sm"><input type="checkbox" checked={!!f.notify} onChange={(e) => setF({ ...f, notify: e.target.checked })} />SMS each affected customer their new end time</label>
         </div>
+        <div className="mt-3 flex flex-wrap items-center gap-1.5 text-sm"><span className="text-slate-500">Add:</span>
+          {[["30", "30 min"], ["60", "1 hr"], ["180", "3 hrs"], ["360", "6 hrs"], ["720", "12 hrs"], ["1440", "1 day"]].map(([m, l]) => <button key={m} type="button" className={`rounded-full px-2.5 py-1 text-xs ${String(f.minutes) === m ? "bg-electric-500 text-white" : "bg-slate-100 dark:bg-white/10"}`} onClick={() => setF({ ...f, minutes: +m })}>{l}</button>)}
+          <button type="button" className="rounded-full bg-slate-100 px-2.5 py-1 text-xs dark:bg-white/10" onClick={() => { if (f.outage_start && f.outage_end) setF({ ...f, minutes: Math.max(1, Math.round((new Date(f.outage_end).getTime() - new Date(f.outage_start).getTime()) / 60000)) }); }}>Match outage</button></div>
         <div className="mt-3 flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={() => quick(1)}>Last 1 hour</Button><Button size="sm" variant="outline" onClick={() => quick(3)}>Last 3 hours</Button>
           <Button size="sm" variant="outline" onClick={() => quick(24)}>Last 24 hours</Button><Button onClick={preview}>Preview who's affected</Button></div>
       </Card>
@@ -272,6 +237,7 @@ export function Compensate() {
         if (!(await confirmAction(`Add ${run.minutes} minutes to ${run.affected_count} plans/codes?`))) return;
         try { setRun(await post(`/ops/compensations/${run.id}/apply/`)); toast("Time added", "success"); setK(k + 1); } catch (e) { toast(err(e), "error"); } }}>Add the time</Button>}>
         {run.status === "applied" && <Alert tone="success" className="mb-3">Done — {run.affected_count} customers got {run.minutes} minutes.</Alert>}
+        {run.skipped?.length > 0 && <Alert tone="info" className="mb-3">Skipped routers offline for more than {run.skip_offline_days} day(s): {run.skipped.join(", ")}.</Alert>}
         <Table rows={run.affected.map((a: any, i: number) => ({ ...a, id: i }))} empty="Nobody was affected." columns={[{ key: "who", label: "Customer / code" }, { key: "type", label: "Type" }, { key: "plan", label: "Plan" }, { key: "router", label: "Router" }, dateCol("expires_at", "Currently ends")]} />
       </Card>}
       <ResourcePage key={k} title="Past compensations" endpoint="/ops/compensations/" columns={[dateCol("created_at", "When"), { key: "reason", label: "Reason" }, { key: "minutes", label: "Minutes" }, { key: "affected_count", label: "Customers" }, statusCol()]} />

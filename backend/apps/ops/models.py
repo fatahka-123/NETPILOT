@@ -106,6 +106,9 @@ class CompensationRun(TimeStampedModel):
     status = models.CharField(max_length=8, choices=STATUS_CHOICES, default="preview")
     applied_by = models.ForeignKey(USER, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     applied_at = models.DateTimeField(null=True, blank=True)
+    notify = models.BooleanField(default=False, help_text="SMS each affected customer their new end time")
+    skip_offline_days = models.PositiveSmallIntegerField(default=0, help_text="Skip routers not seen for this many days (0 = don't skip)")
+    skipped = models.JSONField(default=list, blank=True)
 
     class Meta:
         ordering = ["-created_at"]
@@ -502,3 +505,13 @@ class CustomerFup(TimeStampedModel):
     period = models.CharField(max_length=3, choices=FUP_PERIODS, default="day")
     switch_plan = models.ForeignKey("catalog.Product", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+
+
+class HotspotPause(TimeStampedModel):
+    """The hotspot login page switched off on a router (everyone there gets internet without paying). Owner only,
+    always with a reason and a timer: it comes back on by itself, and a red notice shows until it does."""
+
+    router = models.OneToOneField("network.Router", on_delete=models.CASCADE, related_name="hotspot_pause")
+    until = models.DateTimeField()
+    reason = models.CharField(max_length=255)
+    paused_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+")

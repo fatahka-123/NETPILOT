@@ -6,6 +6,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { useHideMoney } from "@/lib/hideMoney";
+import { HotspotPauseBanner } from "./ops/Activation";
 import { api } from "@/lib/api";
 import { useAutoRefresh } from "@/lib/hooks";
 import { STAFF_ROLES, homeFor, useAuth } from "@/lib/auth";
@@ -433,7 +434,7 @@ export default function AppShell({ nav, children, portal, allow, favourites = []
         if (!a || a.target === "_blank" || !href.startsWith("/") || href.startsWith("//")) return;
         const to = areaOf(href);
         if (to && to !== areaOf(path)) { e.preventDefault(); e.stopPropagation(); window.open(href, "_blank", "noopener"); }
-      }}>{blocked ? (
+      }}>{STAFF_ROLES.includes(user.role) && <HotspotPauseBanner />}{blocked ? (
             <div className="mx-auto max-w-md py-16 text-center">
               <h1 className="text-xl font-bold">{page!.label} isn't part of your role</h1>
               <p className="mt-2 text-sm text-slate-500">You're signed in as <b>{user.full_name || user.email}</b> ({user.role_label}). Ask an administrator if you need access.</p>

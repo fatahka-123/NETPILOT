@@ -174,7 +174,7 @@ class LoyaltyView(views.APIView):
 # ------------------------------------------------------------------------------------------------ compensation & bulk
 class CompensationRunViewSet(NetPilotViewSet):
     queryset = CompensationRun.objects.select_related("router", "product", "applied_by")
-    serializer_class = S(CompensationRun, ("affected", "status", "applied_by", "applied_at"),
+    serializer_class = S(CompensationRun, ("affected", "status", "applied_by", "applied_at", "skipped"),
                          affected_count=serializers.SerializerMethodField())
     module = "subscriptions"
     http_method_names = ["get", "post"]
@@ -770,11 +770,11 @@ class RouterToolsView(views.APIView):
             audit("network.router_reboot", category="network", target=router)
             return response.Response(r)
         if tool == "hotspot":
-            need(request.user, "network.change", "network.manage")
-            on = request.data.get("enabled") in (True, "true", 1, "1")
-            r = mikrotik.call(router, "set_hotspot_enabled", on)
-            audit("network.hotspot_server_on" if on else "network.hotspot_server_off", category="network", target=router)
-            return response.Response(r)
+            from . import activations
+
+            if request.data.get("enabled") in (True, "true", 1, "1"):
+                return response.Response(activations.resume_hotspot(router, request.user))
+            return response.Response(activations.pause_hotspot(router, request.data.get("minutes"), request.data.get("reason", ""), request.user))
         if tool == "auto-reboot":
             need(request.user, "network.manage")
             t = request.data.get("time")
@@ -800,50 +800,43 @@ class CustomerListsView(views.APIView):
 
     def get(self, request, view):
         need(request.user, "subscriptions.view")
-        from apps.hotspot.models import HotspotSession
-        from apps.subscriptions.models import Subscription
+        from . import activations
 
-        now = timezone.now()
-        stype = request.query_params.get("type", "")
+        qp = request.query_params
         if view == "roaming":
-            return response.Response({"results": services.roaming_users()})
-        subs = Subscription.objects.filter(package__category="internet").select_related("customer__user", "package__internet", "pppoe__router")
-        if stype in ("pppoe", "static"):
-            subs = subs.filter(package__internet__service_type=stype)
-        online = services.online_logins() if view in ("online", "offline") else {}
-        rows = []
-        if view in ("online", "offline", "active"):
-            subs = subs.filter(status__in=("active", "grace"))
-        elif view == "expired":
-            subs = subs.filter(status__in=("expired", "suspended"))
-        elif view == "grace":
-            subs = subs.filter(status="grace")
-        elif view == "fup":
-            subs = subs.filter(fup_applied=True, status__in=("active", "grace"))
-        for s in subs[:3000]:
-            acct = getattr(s, "pppoe", None)
-            is_on = bool(acct and acct.username in online)
-            if view == "online" and not is_on or view == "offline" and is_on:
-                continue
-            rows.append({"id": s.id, "username": acct.username if acct else "", "customer": str(s.customer),
-                         "plan": s.package.name, "type": getattr(getattr(s.package, "internet", None), "service_type", "pppoe"),
-                         "created_at": s.created_at, "expires_at": s.expires_at, "status": s.status,
-                         "router": (online.get(acct.username, {}).get("router") if acct and is_on else str(getattr(acct, "router", "") or "")),
-                         "online": is_on, "grace_until": getattr(s, "grace_until", None)})
-        if stype in ("", "hotspot") and view in ("online", "active", "expired", "offline"):
-            hs = HotspotSession.objects.select_related("voucher__product", "location__router")
-            if view in ("online", "active"):
-                hs = hs.filter(status="active", expires_at__gt=now)
-            elif view == "expired":
-                hs = hs.filter(status__in=("expired", "terminated"), ended_at__gte=now - timedelta(days=7))
-            else:
-                hs = hs.none()
-            for h in hs[:2000]:
-                rows.append({"id": f"h{h.id}", "username": h.voucher.code if h.voucher else "free time", "customer": h.phone or h.mac_address,
-                             "plan": h.voucher.product.name if h.voucher else "Free access", "type": "hotspot",
-                             "created_at": h.started_at, "expires_at": h.expires_at, "status": h.status,
-                             "router": str(getattr(h.location, "router", "") or h.location.name), "online": h.status == "active"})
-        return response.Response({"count": len(rows), "results": rows})
+            rows = services.roaming_users()
+            if qp.get("status") == "active":
+                rows = [r for r in rows if r.get("status") in ("active", "grace")]
+            elif qp.get("status") == "expired":
+                rows = [r for r in rows if r.get("status") not in ("active", "grace")]
+            if qp.get("router"):
+                rows = [r for r in rows if str(r.get("now_on_id")) == qp["router"]]
+            return response.Response({"count": len(rows), "results": rows})
+        router = _router(qp["router"]) if qp.get("router") else None
+        return response.Response(activations.lists(view, stype=qp.get("type", ""), router=router, q=qp.get("q", "").strip(),
+                                                   fup_source=qp.get("fup_source", ""), status=qp.get("status", "")))
+
+    def post(self, request, view):
+        """/ops/lists/sync/ · /ops/lists/disconnect/ · /ops/lists/reconnect-sms/"""
+        from . import activations
+
+        d = request.data
+        if view == "sync":
+            return response.Response(activations.sync_all(request.user, _router(d["router"]) if d.get("router") else None))
+        if view == "disconnect":
+            return response.Response(activations.disconnect(d.get("id"), request.user))
+        if view == "reconnect-sms":
+            return response.Response(activations.reconnection_sms(d.get("ids") or [], request.user))
+        raise ValidationError("Unknown action.")
+
+
+class HotspotPausesView(views.APIView):
+    """Routers whose Wi-Fi login page is switched off (free internet there) — shown as a red notice."""
+
+    def get(self, request):
+        from . import activations
+
+        return response.Response({"results": activations.paused_list()})
 
 
 class RadiusLogView(views.APIView):

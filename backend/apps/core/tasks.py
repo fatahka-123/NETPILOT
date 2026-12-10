@@ -58,7 +58,10 @@ def ops_minutely():
 
     from apps.ops import extras
 
-    return {"messages": services.send_due_messages(), "passes": services.sync_bindings(), "reminders": extras.run_reminders()}
+    from apps.ops import activations
+
+    return {"messages": services.send_due_messages(), "passes": services.sync_bindings(), "reminders": extras.run_reminders(),
+            "hotspot_back_on": activations.restore_expired_pauses()}
 
 
 @shared_task

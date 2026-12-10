@@ -65,8 +65,8 @@ function RouterToolsInner() {
       actions={<div className="w-64"><Select value={id} onChange={(e) => setRid(e.target.value)} options={list.map((x: any) => ({ value: String(x.id), label: `${x.name} (${x.status})` }))} /></div>} />
     {can("network.change") || can("network.manage") ? <Card title="Actions"><div className="flex flex-wrap gap-2">
       <Button variant="outline" onClick={() => act("reboot", {}, "Restart sent", `Restart ${r?.name} now? Everyone on it drops for about a minute.`)}>Restart router</Button>
-      <Button variant="outline" onClick={() => act("hotspot", { enabled: true }, "Hotspot switched on")}>Hotspot on</Button>
-      <Button variant="outline" onClick={() => act("hotspot", { enabled: false }, "Hotspot switched off", "Switch the hotspot off? Nobody can sign in to Wi-Fi until it's on again.")}>Hotspot off</Button>
+      <Button variant="outline" onClick={() => act("hotspot", { enabled: true }, "Wi-Fi login page is on")}>Hotspot login page on</Button>
+      <Button variant="outline" href="/admin/ops/hotspot-server">Disable hotspot server…</Button>
       <div className="flex items-center gap-2"><span className="text-sm">Restart daily at</span><Input type="time" className="w-28" defaultValue={r?.auto_reboot_at?.slice(0, 5) || ""} onBlur={(e) => act("auto-reboot", { time: e.target.value }, e.target.value ? `Will restart daily at ${e.target.value}` : "Daily restart off")} /></div>
       <Button variant="outline" onClick={async () => { try { await post("/ops/router-backups/", { router: id }); toast("Backup saved", "success"); } catch (e) { toast(err(e), "error"); } }}>Back up now</Button>
     </div></Card> : null}

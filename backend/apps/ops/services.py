@@ -277,10 +277,23 @@ def add_loyalty(phone, amount, location=None):
 
 
 # ------------------------------------------------------------------------------------------------ compensation
+def _offline_routers(run):
+    """Routers not seen for run.skip_offline_days days (or never): their customers had no service to lose."""
+    from apps.network.models import Router
+
+    if not run.skip_offline_days:
+        return {}
+    cutoff = timezone.now() - timedelta(days=run.skip_offline_days)
+    from django.db.models import Q
+
+    return {r.id: r.name for r in Router.objects.filter(Q(last_seen_at__lt=cutoff) | Q(last_seen_at=None))}
+
+
 def _comp_targets(run):
     from apps.hotspot.models import Voucher
     from apps.subscriptions.models import Subscription
 
+    skip = _offline_routers(run)
     rows = []
     if run.service_type in ("all", "pppoe", "static"):
         qs = (Subscription.objects.filter(status__in=("active", "grace"), expires_at__gt=run.outage_start,
@@ -291,6 +304,8 @@ def _comp_targets(run):
             qs = qs.filter(pppoe__router=run.router_id)
         if run.product_id:
             qs = qs.filter(package=run.product_id)
+        if skip:
+            qs = qs.exclude(pppoe__router__in=list(skip))
         for s in qs[:5000]:
             rows.append({"type": "plan", "id": s.pk, "who": str(s.customer), "plan": s.package.name,
                          "router": str(getattr(getattr(s, "pppoe", None), "router", "") or ""), "expires_at": s.expires_at.isoformat()})
@@ -301,6 +316,8 @@ def _comp_targets(run):
             qs = qs.filter(location__router=run.router_id)
         if run.product_id:
             qs = qs.filter(product=run.product_id)
+        if skip:
+            qs = qs.exclude(location__router__in=list(skip))
         for v in qs[:5000]:
             rows.append({"type": "code", "id": v.pk, "who": v.phone or v.code, "plan": v.product.name,
                          "router": str(getattr(v.location, "router", "") or ""), "expires_at": v.expires_at.isoformat()})
@@ -311,7 +328,8 @@ def preview_compensation(run):
     if run.outage_end <= run.outage_start:
         raise ValidationError("The outage must end after it starts.")
     run.affected = _comp_targets(run)
-    run.save(update_fields=["affected", "updated_at"])
+    run.skipped = sorted(_offline_routers(run).values())
+    run.save(update_fields=["affected", "skipped", "updated_at"])
     return run
 
 
@@ -366,10 +384,29 @@ def apply_compensation(run, by):
                 except Exception:  # noqa: BLE001
                     pass
         done.append(r)
+    sms = 0
+    if run.notify:
+        from apps.notifications.providers import send_sms
+
+        for r in done:
+            try:
+                if r["type"] == "plan":
+                    s = Subscription.objects.select_related("customer__user").get(pk=r["id"])
+                    phone, end = s.customer.user.phone, s.expires_at
+                else:
+                    v = Voucher.objects.get(pk=r["id"])
+                    phone, end = v.phone, v.expires_at
+                if phone and end:
+                    send_sms(phone, f"Sorry for the internet outage. We added {run.minutes} minutes to your plan — "
+                                    f"it now runs until {timezone.localtime(end):%d %b %H:%M}.")
+                    sms += 1
+            except Exception:  # noqa: BLE001 — one failed SMS doesn't stop the rest
+                continue
+    run.skipped = sorted(_offline_routers(run).values())
     run.affected, run.status, run.applied_by, run.applied_at = done, "applied", by, now
     run.save()
     audit("ops.compensation_applied", category="subscription", target=run, actor=by,
-          metadata={"count": len(done), "minutes": run.minutes, "reason": run.reason})
+          metadata={"count": len(done), "minutes": run.minutes, "reason": run.reason, "sms": sms, "skipped_routers": run.skipped})
     return run
 
 
@@ -775,8 +812,11 @@ def roaming_users():
             continue
         names = [a.get("name") for a in active if a.get("name")]
         for acct in PPPoEAccount.objects.filter(username__in=names).exclude(router=r).select_related("subscription__customer", "router"):
-            out.append({"username": acct.username, "customer": str(acct.subscription.customer), "home_router": str(acct.router or "—"),
-                        "now_on": r.name, "plan": acct.subscription.package.name, "status": acct.subscription.status})
+            sub = acct.subscription
+            out.append({"id": sub.id, "customer_id": sub.customer_id, "username": acct.username, "customer": str(sub.customer),
+                        "home_router": str(acct.router or "—"), "now_on": r.name, "now_on_id": r.id, "plan": sub.package.name,
+                        "type": getattr(getattr(sub.package, "internet", None), "service_type", "pppoe"),
+                        "created_at": sub.created_at, "expires_at": sub.expires_at, "status": sub.status, "online": True})
     return out
 
 
