@@ -271,7 +271,7 @@ def hotspot_activation_text(voucher, location=None):
 
 
 # ------------------------------------------------------------------------------------------------ vouchers: bulk & print
-def voucher_bulk(ids, action, by):
+def voucher_bulk(ids, action, by, filters=None):
     from apps.hotspot.models import Voucher
     from apps.hotspot.services import _router_for, cut_off
 
@@ -284,11 +284,19 @@ def voucher_bulk(ids, action, by):
             w.writerow([v.code, v.password, v.product.name, v.product.price, v.status, getattr(v.location, "name", "Any"), v.valid_until])
         audit("hotspot.vouchers_exported", category="hotspot", actor=by, metadata={"count": qs.count()})
         return buf.getvalue()
-    if action == "delete":
+    if action in ("delete", "delete_all_unused"):
         if not by.has_code("hotspot.manage"):
             raise PermissionDenied()
+        if action == "delete_all_unused":  # every unused printed code (optionally one package / location)
+            qs = Voucher.objects.filter(batch__isnull=False).select_related("product", "location", "batch")
+            f = filters or {}
+            if f.get("product"):
+                qs = qs.filter(product=f["product"])
+            if f.get("location"):
+                qs = qs.filter(location=f["location"])
         # Only codes nobody has used: a used or running code is history (payments, sessions) and stays.
-        unused = qs.filter(first_used_at__isnull=True, status__in=("available", "sold", "expired", "revoked"))
+        # Agents' codes stay too: the agent paid for them from their float.
+        unused = qs.filter(first_used_at__isnull=True, status__in=("available", "sold", "expired", "revoked")).exclude(batch__agent__isnull=False)
         n = 0
         for v in unused:
             if v.provisioned:
@@ -302,7 +310,21 @@ def voucher_bulk(ids, action, by):
                 continue  # paid for by someone: keep it
             v.delete()
             n += 1
-        audit("hotspot.vouchers_deleted", category="hotspot", actor=by, metadata={"count": n})
+        audit("hotspot.vouchers_deleted", category="hotspot", actor=by, metadata={"count": n, "all_unused": action == "delete_all_unused"})
+        return n
+    if action == "delete_old_used":
+        # Owner only. Used printed codes whose time ended over 90 days ago and that nobody paid for online; recent
+        # history and anything tied to a payment stays for the books.
+        from .services import is_owner
+
+        if not is_owner(by):
+            raise PermissionDenied("Only the owner can clear old used codes.")
+        cutoff = timezone.now() - timedelta(days=90)
+        old = (Voucher.objects.filter(batch__isnull=False, first_used_at__isnull=False, expires_at__lt=cutoff)
+               .exclude(status="active").exclude(hotspotpurchase__isnull=False))
+        n = old.count()
+        old.delete()
+        audit("hotspot.vouchers_deleted", category="hotspot", actor=by, metadata={"count": n, "old_used": True})
         return n
     raise ValidationError("Unknown action.")
 

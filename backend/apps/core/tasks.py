@@ -77,3 +77,11 @@ def ops_auto_reboot():
     from apps.ops import services
 
     return services.auto_reboots()
+
+
+@shared_task
+def voucher_stock():
+    """Every 5 minutes: keep printed Wi-Fi code stock topped up with new random codes, following demand."""
+    from apps.hotspot.stock import run_all
+
+    return {"rules": run_all()}

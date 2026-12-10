@@ -147,37 +147,55 @@ def sync_failed_purchases(payment=None):
 
 
 @transaction.atomic
-def generate_batch(product, quantity, created_by, location=None, valid_days=90, name="", prefix="", length=8):
+def generate_batch(product, quantity, created_by, location=None, valid_days=90, name="", prefix="", length=8,
+                   code_format="upper", release=None, auto_rule=None):
+    """Make printed codes. Codes come from the secure random generator in the chosen format and are at least as long
+    as the format needs to be unguessable. Unless the owner makes them (or an owner-approved auto-refill rule),
+    they don't work until finance releases them."""
     if product.category != "hotspot":
         raise ValidationError("Vouchers can only be generated for hotspot products.")
     if not 1 <= quantity <= 5000:
         raise ValidationError("Quantity must be 1–5000.")
     import re as _re
 
-    prefix = _re.sub(r"[^A-Z0-9]", "", str(prefix or "").upper())[:6]
-    length = max(6, min(12, int(length or 8)))
+    if code_format not in Voucher.ALPHABETS:
+        code_format = "upper"
+    keep = "0-9" if code_format == "numbers" else "A-Za-z0-9"
+    prefix = _re.sub(rf"[^{keep}]", "", str(prefix or ""))[:6]
+    if code_format == "upper":
+        prefix = prefix.upper()
+    elif code_format == "lower":
+        prefix = prefix.lower()
+    length = max(Voucher.MIN_LENGTH[code_format], min(16 - len(prefix), int(length or 8)))
     owner = created_by is None or getattr(created_by, "role", "") in OWNER_ROLES
+    released = owner if release is None else bool(release)
     batch = VoucherBatch.objects.create(name=name or f"{product.name} ×{quantity}", product=product, location=location,
                                         quantity=quantity, created_by=created_by,
                                         valid_until=timezone.now() + timedelta(days=valid_days),
-                                        approved_by=created_by if owner else None,
-                                        approved_at=timezone.now() if owner else None, prefix=prefix)
-    codes = set()
+                                        approved_by=created_by if released else None,
+                                        approved_at=timezone.now() if released else None, prefix=prefix,
+                                        code_format=code_format, auto_rule=auto_rule)
+    codes, lowered = [], set()
     while len(codes) < quantity:
-        c = (prefix + Voucher.new_code() + Voucher.new_code())[:len(prefix) + length]
-        if c not in codes and not Voucher.objects.filter(code=c).exists():
-            codes.add(c)
-    Voucher.objects.bulk_create([Voucher(code=c, password=Voucher.new_code()[:6], product=product, batch=batch, location=location,
+        c = prefix + Voucher.new_code(code_format, length)
+        if c.lower() in lowered:
+            continue
+        if Voucher.objects.filter(code__iexact=c).exists():  # unique even ignoring upper/lower case
+            continue
+        lowered.add(c.lower())
+        codes.append(c)
+    Voucher.objects.bulk_create([Voucher(code=c, password=Voucher.new_code("upper", 6), product=product, batch=batch, location=location,
                                          valid_until=batch.valid_until) for c in codes])
     audit("hotspot.voucher_batch", target=batch, actor=created_by,
           metadata={"quantity": quantity, "package": product.name, "value": str(product.price * quantity),
-                    "released": owner})
-    if not owner:
+                    "released": released, "format": code_format, "length": len(prefix) + length, "automatic": bool(auto_rule)})
+    if not released:
         from apps.notifications.services import notify_staff
 
+        who = f"Automatic refill ({auto_rule})" if auto_rule else str(created_by)
         notify_staff("finance.vouchers", "generic", {
             "title": "Wi-Fi codes waiting for release",
-            "body": f"{created_by} made {quantity} × {product.name} codes (worth KES {product.price * quantity:,.0f}). "
+            "body": f"{who} made {quantity} × {product.name} codes (worth KES {product.price * quantity:,.0f}). "
                     "They don't work until you release them in Hotspot → Vouchers."})
     return batch
 
@@ -226,12 +244,67 @@ def fulfil_purchase(purchase: HotspotPurchase, payment):
     return v
 
 
+class WrongCode(ValidationError):
+    """A code that doesn't exist (or no longer works): counted against the device trying it."""
+
+
+GUESS_LIMIT = 5            # wrong codes in a row from one device…
+GUESS_LOCK_SECONDS = 900   # …locks it out for 15 minutes
+VENUE_ALERT_AT = 30        # wrong codes at one venue in an hour → staff are told someone may be guessing
+
+
+def _guess_keys(location, mac, ip):
+    keys = []
+    if mac:
+        keys.append(f"np-vguess:mac:{mac.upper()}")
+    if ip:
+        keys.append(f"np-vguess:ip:{location.id}:{ip}")
+    return keys
+
+
+def guess_locked(location, mac="", ip=None):
+    from django.core.cache import cache
+
+    return any((cache.get(k) or 0) >= GUESS_LIMIT for k in _guess_keys(location, mac, ip))
+
+
+def record_wrong_code(location, mac, ip):
+    from django.core.cache import cache
+
+    for k in _guess_keys(location, mac, ip):
+        cache.add(k, 0, GUESS_LOCK_SECONDS)
+        try:
+            n = cache.incr(k)
+        except ValueError:
+            cache.set(k, 1, GUESS_LOCK_SECONDS)
+            n = 1
+        if n == GUESS_LIMIT:
+            audit("hotspot.code_guessing_locked", target=location, metadata={"device": k.split(":", 2)[-1]})
+    vk = f"np-vguess:venue:{location.id}"
+    cache.add(vk, 0, 3600)
+    try:
+        venue = cache.incr(vk)
+    except ValueError:
+        cache.set(vk, 1, 3600)
+        venue = 1
+    if venue == VENUE_ALERT_AT:
+        from apps.notifications.services import notify_staff
+
+        notify_staff("hotspot.view", "generic", {"title": f"Many wrong Wi-Fi codes at {location.name}",
+                                                  "body": f"{VENUE_ALERT_AT} wrong codes were typed there in the last hour — someone may be guessing. "
+                                                          "Guessing devices are locked out automatically; check the Block list."})
+
+
 @transaction.atomic
 def voucher_login(code, location, mac="", ip=None, phone=""):
-    v = Voucher.objects.select_for_update().filter(code=code.strip().upper()).first()
+    if guess_locked(location, mac, ip):
+        raise ValidationError({"code": "Too many wrong codes from this device. Wait 15 minutes and try again."})
+    typed = (code or "").strip()
+    v = (Voucher.objects.select_for_update().filter(code=typed).first()
+         or Voucher.objects.select_for_update().filter(code__iexact=typed).first())  # codes can be typed in any case
     now = timezone.now()
     if not v or v.status in ("revoked", "expired"):
-        raise ValidationError({"code": "Invalid or expired voucher."})
+        raise WrongCode({"code": "Invalid or expired voucher."})
     if v.location_id and v.location_id != location.id:
         raise ValidationError({"code": "This voucher is for a different location."})
     if not batch_released(v):

@@ -143,6 +143,64 @@ def agent_report(agent=None, since=None):
     return list(rows.values())
 
 
+def agent_sales(by, agent=None, status="", date_kind="issued", start=None, end=None, product=None, batch=None, q=""):
+    """Every agent code: who it was issued to, when, whether it sold (someone signed in with it) and to whom."""
+    from apps.hotspot.models import HotspotSession, Voucher
+
+    from .models import VoucherAgent
+
+    qs = Voucher.objects.filter(batch__agent__isnull=False).select_related("batch__agent", "batch__created_by", "product", "location__router", "batch")
+    if agent:
+        qs = qs.filter(batch__agent=agent)
+    if status == "sold":
+        qs = qs.filter(first_used_at__isnull=False)
+    elif status == "unsold":
+        qs = qs.filter(first_used_at__isnull=True)
+    field = "first_used_at" if date_kind == "sold" else "created_at"
+    if start:
+        qs = qs.filter(**{f"{field}__date__gte": start})
+    if end:
+        qs = qs.filter(**{f"{field}__date__lte": end})
+    if product:
+        qs = qs.filter(product=product)
+    if batch:
+        qs = qs.filter(batch=batch)
+    if q:
+        qs = qs.filter(Q(code__icontains=q) | Q(phone__icontains=q) | Q(batch__agent__name__icontains=q))
+    qs = list(qs.order_by("-created_at")[:5000])
+    first_session = {}
+    for h in HotspotSession.objects.filter(voucher__in=[v.id for v in qs]).order_by("started_at").values("voucher_id", "phone", "mac_address"):
+        first_session.setdefault(h["voucher_id"], h)
+    rows, issued_v, sold_v, unsold_v, spent, commission = [], Decimal(0), Decimal(0), Decimal(0), Decimal(0), Decimal(0)
+    for v in qs:
+        a = v.batch.agent
+        price = Decimal(v.product.price)
+        pct = Decimal(a.commission_percent or 0)
+        issued_v += price
+        spent += price * (100 - pct) / 100
+        commission += price * pct / 100
+        sold = bool(v.first_used_at)
+        if sold:
+            sold_v += price
+        else:
+            unsold_v += price
+        s = first_session.get(v.id) or {}
+        rows.append({"id": v.id, "agent": a.name, "agent_id": a.id, "code": v.code, "plan": v.product.name, "price": price,
+                     "status": "sold" if sold else ("expired" if v.status == "expired" else "unsold"),
+                     "customer": v.phone or s.get("phone") or s.get("mac_address") or "", "issued_at": v.created_at, "sold_at": v.first_used_at,
+                     "router": str(getattr(getattr(v.location, "router", None), "name", "") or (v.location.name if v.location else "Any")),
+                     "batch": v.batch.name, "batch_id": v.batch_id,
+                     "issued_by": (v.batch.created_by.get_full_name() or v.batch.created_by.email) if v.batch.created_by else ""})
+    agents = VoucherAgent.objects.filter(pk=agent) if agent else VoucherAgent.objects.all()
+    float_balance = sum((Decimal(x.float_balance) for x in agents), Decimal(0))
+    n_sold = sum(1 for r in rows if r["status"] == "sold")
+    return {"tiles": {"issued": len(rows), "issued_value": issued_v, "sold": n_sold, "sold_value": sold_v, "unsold": len(rows) - n_sold,
+                      "unsold_value": unsold_v, "float_balance": float_balance, "float_spent": spent.quantize(Decimal("0.01")),
+                      "commission": commission.quantize(Decimal("0.01"))},
+            "results": rows,
+            "batches": sorted({(r["batch_id"], r["batch"]) for r in rows}, key=lambda x: -x[0])}
+
+
 # ------------------------------------------------------------------------------------------------ device passes
 def start_binding(binding, by=None):
     from apps.network import mikrotik

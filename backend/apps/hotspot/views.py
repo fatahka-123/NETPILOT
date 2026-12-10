@@ -144,7 +144,8 @@ class VoucherBatchViewSet(NetPilotViewSet):
         loc = HotspotLocation.objects.filter(pk=request.data.get("location")).first()
         batch = services.generate_batch(product, to_int(request.data.get("quantity"), 0), request.user, loc,
                                         to_int(request.data.get("valid_days"), 90), request.data.get("name", ""),
-                                        prefix=request.data.get("prefix", ""), length=to_int(request.data.get("length"), 8))
+                                        prefix=request.data.get("prefix", ""), length=to_int(request.data.get("length"), 8),
+                                        code_format=request.data.get("code_format") or "upper")
         return response.Response(VoucherBatchSerializer(batch).data, status=201)
 
     @decorators.action(detail=True, methods=["post"])
@@ -170,6 +171,17 @@ class VoucherViewSet(NetPilotViewSet):
 
     def create(self, request, *args, **kwargs):
         raise ValidationError("Use voucher batches.")
+
+    def filter_queryset(self, qs):
+        qs = super().filter_queryset(qs)
+        used = self.request.query_params.get("used")
+        if used == "1":  # used = someone signed in with it
+            qs = qs.filter(first_used_at__isnull=False).order_by("-first_used_at")
+        elif used == "0":  # unused = printed/issued codes nobody has used yet
+            qs = qs.filter(first_used_at__isnull=True, status="available", batch__isnull=False)
+        if self.request.query_params.get("router"):
+            qs = qs.filter(location__router=self.request.query_params["router"])
+        return qs
 
     @decorators.action(detail=True, methods=["post"])
     def revoke(self, request, pk=None):
@@ -362,8 +374,12 @@ class PortalLoginView(views.APIView):
         from apps.ops.services import refuse_if_blocked
 
         refuse_if_blocked(None, request.data.get("mac"))
-        return response.Response(services.voucher_login(request.data.get("code", ""), loc, request.data.get("mac", "")[:17],
-                                                        client_ip(request)))
+        mac, ip = request.data.get("mac", "")[:17], client_ip(request)
+        try:
+            return response.Response(services.voucher_login(request.data.get("code", ""), loc, mac, ip))
+        except services.WrongCode:
+            services.record_wrong_code(loc, mac, ip)  # outside the sign-in transaction, so it's kept
+            raise
 
 
 class PortalFreeAccessView(views.APIView):
@@ -470,3 +486,73 @@ class PortalDevicePassView(views.APIView):
             b.refresh_from_db()
         return response.Response({"status": b.status, "expires_at": b.expires_at,
                                   "payment_status": b.payment.status if b.payment else None})
+
+
+class VoucherStockRuleViewSet(NetPilotViewSet):
+    """Automatic voucher stock rules (see apps/hotspot/stock.py)."""
+
+    from .models import VoucherStockRule as _M
+
+    queryset = _M.objects.select_related("product", "location")
+    module = "hotspot"
+    view_code = "hotspot.view"
+    manage_code = "hotspot.manage"
+
+    def get_serializer_class(self):
+        from rest_framework import serializers as drf
+
+        from .models import VoucherStockRule
+
+        class Ser(drf.ModelSerializer):
+            product_name = drf.CharField(source="product.name", read_only=True)
+            location_name = drf.SerializerMethodField()
+
+            class Meta:
+                model = VoucherStockRule
+                fields = "__all__"
+                read_only_fields = ("created_by", "last_run_at", "last_result")
+
+            def get_location_name(self, o):
+                return o.location.name if o.location_id else "Any location"
+
+            def validate(self, d):
+                from .models import Voucher
+
+                product = d.get("product") or getattr(self.instance, "product", None)
+                if product is not None and product.category != "hotspot":
+                    raise ValidationError({"product": "Choose a Wi-Fi (hotspot) package."})
+                fmt = d.get("code_format") or getattr(self.instance, "code_format", "upper")
+                length = d.get("length") or getattr(self.instance, "length", 10)
+                if length < Voucher.MIN_LENGTH.get(fmt, 8):
+                    raise ValidationError({"length": f"{dict(VoucherStockRule.FORMATS)[fmt]} codes need at least {Voucher.MIN_LENGTH[fmt]} characters so they can't be guessed."})
+                if length + len(d.get("prefix") or getattr(self.instance, "prefix", "") or "") > 16:
+                    raise ValidationError({"length": "Prefix + code can be at most 16 characters."})
+                lo = d.get("min_stock", getattr(self.instance, "min_stock", 20))
+                hi = d.get("max_stock", getattr(self.instance, "max_stock", 500))
+                if hi < lo or hi > 5000:
+                    raise ValidationError({"max_stock": "Maximum must be at least the minimum (and at most 5000)."})
+                user = self.context["request"].user
+                was = getattr(self.instance, "auto_release", False)
+                if d.get("auto_release", was) and not was and getattr(user, "role", "") not in ("super_admin", "isp_owner"):
+                    raise ValidationError({"auto_release": "Only the owner can let refills work without finance releasing them."})
+                return d
+
+        return Ser
+
+    def perform_create(self, serializer):
+        rule = self._save_safely(serializer, created_by=self.request.user)
+        audit("hotspot.voucher_stock_rule", target=rule, metadata={"auto_release": rule.auto_release})
+        return rule
+
+    @decorators.action(detail=True, methods=["get"])
+    def preview(self, request, pk=None):
+        from . import stock
+
+        return response.Response(stock.forecast(self.get_object()))
+
+    @decorators.action(detail=True, methods=["post"])
+    def run(self, request, pk=None):
+        self.require("hotspot.manage")
+        from . import stock
+
+        return response.Response(stock.run_rule(self.get_object()))

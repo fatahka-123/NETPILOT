@@ -313,4 +313,4 @@ def test_sessions_and_voucher_prefix(seeded):
     pkg = loc.packages.order_by("price").first()
     b = owner.post("/api/v1/hotspot/voucher-batches/", {"product": pkg.id, "quantity": 2, "prefix": "kt", "length": 6}, format="json").json()
     codes = list(Voucher.objects.filter(batch_id=b["id"]).values_list("code", flat=True))
-    assert all(c.startswith("KT") and len(c) == 8 for c in codes)
+    assert all(c.startswith("KT") and len(c) == 10 for c in codes)  # 6 is raised to the safe minimum of 8 (+ prefix)

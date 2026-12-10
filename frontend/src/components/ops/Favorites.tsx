@@ -257,15 +257,22 @@ export function RouterTable({ title, paths }: { title: string; paths: [string, s
 }
 
 /* ------------------------------------------------------------------ all vouchers with bulk actions */
-export function VoucherCodes() {
+export function VoucherCodes({ mode = "all" }: { mode?: "all" | "unused" | "used" }) {
   const toast = useToast();
   const { user, can } = useAuth();
+  const routersList = useRouters();
+  const [router, setRouter] = useState("");
   const [status, setStatus] = useState("");
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
   const [size, setSize] = useState(25);
   const [sel, setSel] = useState<Record<number, boolean>>({});
-  const { data, loading, reload } = useApi<any>(`/hotspot/vouchers/?page=${page}&page_size=${size}${status ? `&status=${status}` : ""}${q ? `&search=${encodeURIComponent(q)}` : ""}`, [page, size, status, q]);
+  const usedQ = mode === "unused" ? "&used=0" : mode === "used" ? "&used=1" : "";
+  const { data, loading, reload } = useApi<any>(`/hotspot/vouchers/?page=${page}&page_size=${size}${usedQ}${router ? `&router=${router}` : ""}${status ? `&status=${status}` : ""}${q ? `&search=${encodeURIComponent(q)}` : ""}`, [page, size, status, q, router, mode]);
+  const wipe = async (action: string, text: string) => {
+    if (!(await confirmAction(text, { danger: true }))) return;
+    try { const r = await post("/ops/voucher-bulk/", { action }); toast(`${r.deleted} deleted`, "success"); reload(); } catch (e) { toast(err(e), "error"); }
+  };
   const rows = data?.results || [];
   const ids = Object.keys(sel).filter((k) => sel[+k]).map(Number);
   const bulk = async (action: string) => {
@@ -279,10 +286,17 @@ export function VoucherCodes() {
     try { const r = await post("/ops/voucher-bulk/", { ids, action }); toast(`${r.deleted} deleted`, "success"); setSel({}); reload(); } catch (e) { toast(err(e), "error"); }
   };
   const allOn = rows.length > 0 && rows.every((r: any) => sel[r.id]);
+  const TITLES = { all: ["All vouchers", "Every Wi-Fi code: printed batches, M-Pesa sales, agents and free time."],
+    unused: ["Unused vouchers", "Printed and agent codes nobody has signed in with yet — your stock for sale."],
+    used: ["Used vouchers", "Codes someone has signed in with, newest first."] } as const;
   return (<div className="space-y-4">
-    <PageHeader title="All vouchers" subtitle="Every Wi-Fi code: printed batches, M-Pesa sales, agents and free time." actions={<div className="flex gap-2"><Button variant="outline" href="/admin/ops/print-vouchers">Print vouchers</Button>{can("hotspot.manage") && <Button href="/admin/hotspot/vouchers">Add vouchers</Button>}</div>} />
+    <PageHeader title={TITLES[mode][0]} subtitle={TITLES[mode][1]} actions={<div className="flex gap-2">
+      {mode === "unused" && can("hotspot.manage") && <Button variant="danger" onClick={() => wipe("delete_all_unused", "Delete ALL unused printed codes? Agents' paid codes and anything already used are kept.")}>Delete all unused</Button>}
+      {mode === "used" && isOwner(user) && <Button variant="danger" onClick={() => wipe("delete_old_used", "Clear used codes whose time ended more than 90 days ago? Anything paid online or used recently is kept for your records.")}>Clear old used</Button>}
+      <Button variant="outline" href="/admin/ops/add-vouchers">Add vouchers</Button><Button variant="outline" href="/admin/ops/print-vouchers">Print vouchers</Button>{can("hotspot.manage") && <Button href="/admin/hotspot/vouchers">Add vouchers</Button>}</div>} />
     <div className="flex flex-wrap items-center gap-2">
-      <div className="w-40"><Select value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }} options={[{ value: "", label: "All statuses" }, ...["available", "sold", "active", "expired", "revoked"].map((s) => ({ value: s, label: s }))]} /></div>
+      <div className="w-40"><Select aria-label="Router" value={router} onChange={(e) => { setRouter(e.target.value); setPage(1); }} options={[{ value: "", label: "All routers" }, ...routersList.map((r) => ({ value: String(r.id), label: r.name }))]} /></div>
+      {mode === "all" && <div className="w-40"><Select value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }} options={[{ value: "", label: "All statuses" }, ...["available", "sold", "active", "expired", "revoked"].map((s) => ({ value: s, label: s }))]} /></div>}
       <div className="w-28"><Select value={String(size)} onChange={(e) => { setSize(+e.target.value); setPage(1); }} options={["10", "25", "50", "100", "250", "500", "1000"].map((n) => ({ value: n, label: `Show ${n}` }))} /></div>
       <span className="text-sm text-slate-500">{ids.length} selected</span>
       <Button size="sm" variant="outline" onClick={() => bulk("export")}>Export selected (CSV)</Button>
@@ -294,7 +308,7 @@ export function VoucherCodes() {
       <Table rows={rows} noDetails columns={[
         { key: "sel", label: <input type="checkbox" aria-label="Select all" checked={allOn} onChange={(e) => setSel({ ...sel, ...Object.fromEntries(rows.map((r: any) => [r.id, e.target.checked])) })} /> as any, render: (r: any) => <input type="checkbox" aria-label={`Select ${r.code}`} checked={!!sel[r.id]} onChange={(e) => setSel({ ...sel, [r.id]: e.target.checked })} /> },
         { key: "id", label: "ID" }, { key: "location_name", label: "Location" }, { key: "product_name", label: "Plan" }, { key: "code", label: "Code", render: (r: any) => <span className="font-mono">{r.code}</span> },
-        statusCol(), { key: "phone", label: "Customer" }, { key: "generated_by", label: "Generated by" }, dateCol("expires_at", "Ends")]} />
+        statusCol(), { key: "phone", label: "Customer" }, ...(mode === "used" ? [dateCol("first_used_at", "Used on")] : []), { key: "generated_by", label: "Generated by" }, dateCol(mode === "unused" ? "valid_until" : "expires_at", mode === "unused" ? "Sell by" : "Ends")]} />
       <Pagination page={page} count={data?.count || 0} pageSize={size} onPage={setPage} /></Card>}
     {isOwner(user) && null}
   </div>);

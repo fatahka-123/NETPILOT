@@ -8,7 +8,7 @@ from .models import HotspotLocation, HotspotPurchase, HotspotSession, Voucher, V
 class HotspotLocationSerializer(model_serializer(HotspotLocation)):
     router_name = serializers.CharField(source="router.name", default="", read_only=True)
     router_status = serializers.CharField(source="router.status", default="", read_only=True)
-class VoucherBatchSerializer(model_serializer(VoucherBatch, read_only=("created_by", "approved_by", "approved_at"))):
+class VoucherBatchSerializer(model_serializer(VoucherBatch, read_only=("created_by", "approved_by", "approved_at", "auto_rule"))):
     released = serializers.SerializerMethodField()
     created_by_name = serializers.CharField(source="created_by.get_full_name", default="", read_only=True)
 
@@ -29,6 +29,8 @@ class VoucherSerializer(serializers.ModelSerializer):
             return "M-Pesa sale" if v.phone else "Free time"
         if b.agent_id:
             return f"Agent: {b.agent.name}"
+        if b.auto_rule_id:
+            return "Automatic stock"
         return b.created_by.get_full_name() if b.created_by else "System"
 
     class Meta:

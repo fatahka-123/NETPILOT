@@ -9,6 +9,7 @@ router.register("locations", views.HotspotLocationViewSet)
 router.register("voucher-batches", views.VoucherBatchViewSet)
 router.register("vouchers", views.VoucherViewSet)
 router.register("sessions", views.HotspotSessionViewSet)
+router.register("voucher-stock", views.VoucherStockRuleViewSet)
 urlpatterns = [
     path("portal/otp/", views.PortalOTPView.as_view()),
     path("portal/verify/", views.PortalVerifyView.as_view()),

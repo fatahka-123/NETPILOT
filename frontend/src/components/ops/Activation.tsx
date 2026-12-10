@@ -25,6 +25,7 @@ const VIEWS: Record<string, [string, string]> = {
   offline: ["Offline users", "Paying customers whose login isn't connected right now — the reason column says why."],
   roaming: ["Roaming users", "Customers who moved from their own MikroTik to another one: their session is tracked on the new router."],
   fup: ["FUP users", "Customers who used up their fair-usage data limit and are on the slower speed until the period starts afresh."],
+  vouchers: ["Voucher customers", "People who signed in with a printed or agent voucher in the last 30 days."],
   grace: ["Grace period users", "Plan ended but still online during the grace time (your grace time is set to 0 hours, so this list stays empty)."],
 };
 

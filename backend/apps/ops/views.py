@@ -1018,7 +1018,7 @@ class VoucherBulkView(views.APIView):
     def post(self, request):
         need(request.user, "hotspot.view")
         action = request.data.get("action")
-        out = extras.voucher_bulk(request.data.get("ids") or [], action, request.user)
+        out = extras.voucher_bulk(request.data.get("ids") or [], action, request.user, request.data.get("filters"))
         if action == "export":
             from django.http import HttpResponse
 
@@ -1306,3 +1306,14 @@ class CustomerActionView(views.APIView):
         if action == "delete":
             return response.Response(c360.delete_customer(c, request.user))
         raise ValidationError("Unknown action.")
+
+
+class AgentSalesView(views.APIView):
+    def get(self, request):
+        need(request.user, "hotspot.view", "finance.view")
+        qp = request.query_params
+        d = services.agent_sales(request.user, agent=qp.get("agent") or None, status=qp.get("status", ""), date_kind=qp.get("date", "issued"),
+                                 start=qp.get("from") or None, end=qp.get("to") or None, product=qp.get("plan") or None,
+                                 batch=qp.get("batch") or None, q=qp.get("q", "").strip())
+        d["batches"] = [{"id": i, "name": n} for i, n in d["batches"]]
+        return response.Response(d)

@@ -10,6 +10,7 @@ import { confirmAction } from "@/components/Dialogs";
 import { Alert, Badge, Button, Card, ErrorState, Field, Input, Loading, Modal, PageHeader, Select, Stat, Table, Textarea, useToast } from "@/components/ui";
 import { api, post } from "@/lib/api";
 import { BindingTools, ImportCsv } from "./Favorites";
+import { AgentSalesReport } from "./Vouchers";
 import { useAuth } from "@/lib/auth";
 import { dt, kes, num, money, moneyText } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
@@ -110,11 +111,7 @@ export function Agents() {
             <Field label="How many"><Input type="number" value={form.quantity || ""} onChange={(e) => setForm({ ...form, quantity: e.target.value })} /></Field>
             <Button onClick={() => run(() => post(`/ops/agents/${gen.id}/generate/`, form), "Codes made — print them from Vouchers")}>Make codes</Button></div>
         </Modal></>) },
-      { value: "sales", label: "Agent sales report", render: () => report.loading ? <Loading /> : (
-        <Card title="Last 30 days"><Table rows={(report.data || []).map((r: any) => ({ id: r.agent_id, ...r }))} empty="No agent codes yet." columns={[
-          { key: "agent", label: "Agent" }, { key: "issued", label: "Codes issued" }, { key: "face_value", label: "Face value", render: (r: any) => money(r.face_value) },
-          { key: "sold", label: "Used by buyers" }, { key: "sold_value", label: "Used value", render: (r: any) => money(r.sold_value) },
-          { key: "commission_earned", label: "Commission", render: (r: any) => money(r.commission_earned) }, { key: "float_balance", label: "Float left", render: (r: any) => money(r.float_balance) }]} /></Card>) },
+      { value: "sales", label: "Agent sales report", render: () => <AgentSalesReport /> },
     ]} />
   );
 }

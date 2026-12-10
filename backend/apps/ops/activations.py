@@ -98,6 +98,8 @@ def lists(view, *, stype="", router=None, q="", fup_source="", status=""):
             subs = subs.exclude(status__in=("active", "grace"))
     elif view == "all":
         subs = subs.exclude(status="cancelled")
+    elif view == "vouchers":
+        subs = subs.none()  # voucher customers are Wi-Fi code users
     if q:
         from django.db.models import Q
 
@@ -139,8 +141,8 @@ def lists(view, *, stype="", router=None, q="", fup_source="", status=""):
             "fup_label": (fupmod.policy(s) or {}).get("label", "") if s.fup_applied else "",
             "grace_until": s.grace_until,
         })
-    if stype in ("", "hotspot") and view in ("online", "active", "expired", "offline", "all"):
-        hs = HotspotSession.objects.select_related("voucher__product", "location__router")
+    if stype in ("", "hotspot") and view in ("online", "active", "expired", "offline", "all", "vouchers"):
+        hs = HotspotSession.objects.select_related("voucher__product", "voucher__batch", "location__router")
         if router:
             hs = hs.filter(location__router=router)
         if q:
@@ -153,6 +155,8 @@ def lists(view, *, stype="", router=None, q="", fup_source="", status=""):
             hs = hs.filter(status__in=("expired", "terminated"), ended_at__gte=now - timedelta(days=7))
         elif view == "all":
             hs = hs.filter(started_at__gte=now - timedelta(days=7))
+        elif view == "vouchers":  # people who signed in with a printed or agent code (last 30 days)
+            hs = hs.filter(voucher__batch__isnull=False, started_at__gte=now - timedelta(days=30))
         else:
             hs = hs.none()
         for h in hs.order_by("-started_at")[:2000]:
@@ -161,7 +165,7 @@ def lists(view, *, stype="", router=None, q="", fup_source="", status=""):
                 "id": f"h{h.id}", "kind": "wifi", "customer_id": None, "username": v.code if v else "free time",
                 "customer": h.phone or h.mac_address, "phone": h.phone, "plan": v.product.name if v else "Free access", "type": "hotspot",
                 "created_at": h.started_at, "expires_at": h.expires_at, "status": h.status,
-                "method": "Free time" if h.is_free_access else ("Voucher" if v and v.batch_id else "M-Pesa" if v else "—"),
+                "method": "Free time" if h.is_free_access else (("Agent voucher" if v.batch.agent_id else "Printed voucher") if v and v.batch_id else "M-Pesa" if v else "—"),
                 "router": str(getattr(h.location, "router", "") or h.location.name), "router_id": getattr(h.location, "router_id", None),
                 "online": h.status == "active" and h.expires_at > now, "last_seen": now if h.status == "active" else (h.ended_at or h.usage_synced_at),
                 "ip": h.ip_address, "mac": h.mac_address,

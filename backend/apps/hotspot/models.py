@@ -59,6 +59,9 @@ class VoucherBatch(TimeStampedModel):
     agent = models.ForeignKey("ops.VoucherAgent", on_delete=models.SET_NULL, null=True, blank=True, related_name="batches")
     prefix = models.CharField(max_length=6, blank=True)
     printed_at = models.DateTimeField(null=True, blank=True)
+    code_format = models.CharField(max_length=8, default="upper", help_text="numbers / upper / lower / mixed")
+    auto_rule = models.ForeignKey("hotspot.VoucherStockRule", on_delete=models.SET_NULL, null=True, blank=True, related_name="batches",
+                                  help_text="Made automatically by this stock rule")
 
 
 class Voucher(TimeStampedModel):
@@ -78,10 +81,18 @@ class Voucher(TimeStampedModel):
     valid_until = models.DateTimeField(null=True, blank=True, help_text="Must be first used before this")
     provisioned = models.BooleanField(default=False)
 
+    # Look-alike characters (0/O, 1/I/L) are left out so codes are easy to type and never mistaken.
+    ALPHABETS = {"numbers": "23456789", "upper": "ABCDEFGHJKMNPQRSTUVWXYZ23456789",
+                 "lower": "abcdefghjkmnpqrstuvwxyz23456789", "mixed": "ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789"}
+    # Shortest code allowed per format so a code can't be guessed (≈ 10^12 combinations or more).
+    MIN_LENGTH = {"numbers": 12, "upper": 8, "lower": 8, "mixed": 8}
+
     @staticmethod
-    def new_code():
-        alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-        return "".join(secrets.choice(alphabet) for _ in range(8))
+    def new_code(fmt="upper", length=8):
+        """A random code from the operating system's secure generator — no pattern, no sequence, nothing to guess
+        from codes seen before."""
+        alphabet = Voucher.ALPHABETS.get(fmt, Voucher.ALPHABETS["upper"])
+        return "".join(secrets.choice(alphabet) for _ in range(length))
 
     def __str__(self):
         return self.code
@@ -134,3 +145,31 @@ class HotspotGuest(TimeStampedModel):
     marketing_consent = models.BooleanField(default=False)
     token = models.CharField(max_length=64, unique=True)
     last_location = models.ForeignKey(HotspotLocation, on_delete=models.SET_NULL, null=True, blank=True)
+
+
+class VoucherStockRule(TimeStampedModel):
+    """Keeps enough unused printed codes for a package (at a location) all the time: when codes are used, or unsold
+    codes pass their sell-by date, new random codes are made automatically. How many to keep follows demand —
+    the average sold per day over the last 7 days × the days of stock wanted — between a minimum and a maximum."""
+
+    FORMATS = [("upper", "UPPERCASE"), ("numbers", "Numbers"), ("lower", "lowercase"), ("mixed", "RaNdoM")]
+    product = models.ForeignKey("catalog.Product", on_delete=models.CASCADE, related_name="voucher_stock_rules")
+    location = models.ForeignKey(HotspotLocation, on_delete=models.CASCADE, null=True, blank=True, help_text="Blank = any location")
+    min_stock = models.PositiveIntegerField(default=20, help_text="Never fewer unused codes than this")
+    max_stock = models.PositiveIntegerField(default=500, help_text="Never more unused codes than this")
+    cover_days = models.PositiveSmallIntegerField(default=3, help_text="Keep enough for this many days of sales (0 = just keep the minimum)")
+    sell_by_days = models.PositiveSmallIntegerField(default=30, help_text="Unused codes older than this are retired and replaced")
+    code_format = models.CharField(max_length=8, choices=FORMATS, default="upper")
+    length = models.PositiveSmallIntegerField(default=10)
+    prefix = models.CharField(max_length=6, blank=True)
+    auto_release = models.BooleanField(default=False, help_text="Owner only: new codes work straight away. Otherwise finance releases each refill.")
+    is_active = models.BooleanField(default=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+")
+    last_run_at = models.DateTimeField(null=True, blank=True)
+    last_result = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        unique_together = [("product", "location")]
+
+    def __str__(self):
+        return f"{self.product} @ {self.location or 'any location'}"

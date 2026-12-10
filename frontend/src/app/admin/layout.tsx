@@ -1,6 +1,6 @@
 "use client";
 import {
-  Activity, AlertOctagon, Award, BarChart3, Ban, BookOpen, Boxes, Briefcase, Building2, Calculator, CalendarClock, Cable, ClipboardList,
+  Activity, AlertOctagon, Award, BarChart3, Ban, Bot, Plus, BookOpen, Boxes, Briefcase, Building2, Calculator, CalendarClock, Cable, ClipboardList,
   Cpu, CreditCard, Database, FileText, Gauge, Gift, Handshake, HardDrive, HeartPulse, Inbox, LayoutDashboard, LifeBuoy, ListChecks,
   Map, MapPin, MessageCircle, MessageSquare, MonitorDot, Navigation, NotebookPen, Package, PackageOpen, Phone, Radio, RadioTower,
   Receipt, Recycle, Rocket, Router as RouterIcon, Search, Send, Server, Settings, ShieldAlert, ShieldCheck, ShoppingCart, Smartphone,
@@ -54,9 +54,15 @@ const NAV = [
   ] },
   { title: "Hotspot vouchers", icon: TicketCheck, items: [
     { href: `${O}/vouchers`, label: "All vouchers", icon: TicketCheck, code: "hotspot.view" },
-    { href: "/admin/hotspot/vouchers", label: "Make & release vouchers", icon: TicketCheck, code: "hotspot.view|finance.vouchers" },
+    { href: `${O}/add-vouchers`, label: "Add vouchers", icon: Plus, code: "hotspot.manage" },
+    { href: "/admin/hotspot/vouchers", label: "Release voucher batches", icon: TicketCheck, code: "hotspot.view|finance.vouchers" },
     { href: `${O}/print-vouchers`, label: "Print vouchers", icon: FileText, code: "hotspot.view" },
+    { href: `${O}/vouchers-unused`, label: "Unused vouchers", icon: Ticket, code: "hotspot.view" },
+    { href: `${O}/vouchers-used`, label: "Used vouchers", icon: TicketCheck, code: "hotspot.view" },
+    { href: `${O}/users/vouchers`, label: "Voucher customers", icon: Users, code: "hotspot.view|subscriptions.view" },
+    { href: `${O}/voucher-stock`, label: "Automatic voucher stock", icon: Bot, code: "hotspot.view" },
     { href: `${O}/agents`, label: "Voucher agents", icon: Handshake, code: "hotspot.view|finance.vouchers" },
+    { href: `${O}/agent-sales`, label: "Agent sales report", icon: BarChart3, code: "hotspot.view|finance.view" },
     { href: `${O}/loyalty`, label: "Loyalty points", icon: Award, code: "hotspot.view" },
   ] },
   { title: "Hotspot", icon: Wifi, items: [

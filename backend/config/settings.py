@@ -272,6 +272,7 @@ CELERY_BEAT_SCHEDULE = {
     "ops-hourly": {"task": "apps.core.tasks.ops_hourly", "schedule": 3600.0},
     "ops-auto-reboot": {"task": "apps.core.tasks.ops_auto_reboot", "schedule": 300.0},
     "ops-watch": {"task": "apps.core.tasks.ops_watch", "schedule": 300.0},
+    "voucher-stock": {"task": "apps.core.tasks.voucher_stock", "schedule": 300.0},
     "daily-report": {"task": "apps.core.tasks.daily_report", "schedule": 3600.0},
     "sync-hotspot-usage": {"task": "apps.hotspot.tasks.sync_hotspot_usage", "schedule": 180.0},
     "renewal-reminders": {"task": "apps.subscriptions.tasks.send_renewal_reminders", "schedule": 3600.0},
