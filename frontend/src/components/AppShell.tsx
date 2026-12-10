@@ -1,7 +1,7 @@
 "use client";
 import { accountHref, canOpen, portalFor } from "@/lib/portals";
 import clsx from "clsx";
-import { Bell, ChevronDown, ChevronRight, ExternalLink, LogOut, Menu, RefreshCw, Search, Settings2, Star, X, Zap } from "lucide-react";
+import { Bell, ChevronDown, PanelLeftClose, PanelLeftOpen, ChevronRight, ExternalLink, LogOut, Menu, RefreshCw, Search, Settings2, Star, X, Zap } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
@@ -250,6 +250,7 @@ export default function AppShell({ nav, children, portal, allow, favourites = []
   const [shut, setShut] = useStored<Record<string, boolean>>(`np-sections-${portal}`, {});
   const [quickHrefs, setQuickHrefs] = useStored<string[]>(`np-quick-${portal}`, quickActions.slice(0, MAX_QUICK));
   const [managing, setManaging] = useState(false);
+  const [panelHidden, setPanelHidden] = useStored<boolean>("np-panel-hidden", false);
 
   useEffect(() => { if (!loading && !user) router.replace(`/login?next=${encodeURIComponent(path)}`); }, [loading, user, router, path]);
   useEffect(() => { setOpen(false); }, [path]);
@@ -309,7 +310,9 @@ export default function AppShell({ nav, children, portal, allow, favourites = []
     : [...(visible[0] && !visible[0].title ? [visible[0]] : []), ...favGroup, ...visible.filter((g, gi) => !(gi === 0 && !g.title))];
   const Sidebar = (
     <nav aria-label={`${portal} navigation`} className="flex h-full flex-col">
-      <div className="flex h-16 items-center gap-2 px-5"><Link href="/" aria-label="NetPilot home"><Logo /></Link></div>
+      <div className="flex h-16 items-center gap-2 px-5"><Link href="/" aria-label="NetPilot home"><Logo /></Link>
+        <button type="button" onClick={() => setPanelHidden(true)} aria-label="Hide side panel" title="Hide side panel"
+          className="ml-auto hidden rounded-lg p-1.5 text-navy-200 hover:bg-white/10 hover:text-white lg:block"><PanelLeftClose className="h-4 w-4" /></button></div>
       <p className="px-5 pb-2 text-xs font-semibold uppercase tracking-wider text-navy-200/70">{portal}</p>
       <div className="relative min-h-0 flex-1">
       <div ref={navRef} onScroll={measure} className={clsx("np-sidebar-scroll h-full overflow-y-auto px-3 pb-6", collapsible ? "space-y-1" : "space-y-5")}>
@@ -323,7 +326,8 @@ export default function AppShell({ nav, children, portal, allow, favourites = []
         {shown.map((g, gi) => {
           const key = g.title || `g${gi}`;
           const hasActive = g.items.some((i) => isActive(i.href));
-          const folded = collapsible && !!g.title && !menuQ && (shut[key] ?? !hasActive) && g.title !== "Favourites";
+          // Favourites starts open; every section (Favourites included) folds and unfolds with its arrow.
+          const folded = collapsible && !!g.title && !menuQ && (shut[key] ?? (g.title === "Favourites" ? false : !hasActive));
           const GIcon = g.icon;
           return (
           <div key={key}>
@@ -377,8 +381,9 @@ export default function AppShell({ nav, children, portal, allow, favourites = []
     <QuickContext.Provider value={{ items: navItems, quick, manage: () => setManaging(true) }}>
     <QuickActionsManager open={managing} onClose={() => setManaging(false)} items={navItems} hrefs={quickHrefs.filter((h) => navItems.some((i) => i.href === h))}
       setHrefs={(v) => setQuickHrefs(v.slice(0, MAX_QUICK))} defaults={quickActions.filter((h) => navItems.some((i) => i.href === h)).slice(0, MAX_QUICK)} groups={visible} />
-    <div className="min-h-screen lg:pl-64">
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 bg-navy-800 lg:block dark:bg-navy-900">{Sidebar}</aside>
+    <div className={clsx("min-h-screen transition-[padding] duration-200", panelHidden ? "lg:pl-0" : "lg:pl-64")}>
+      <aside aria-hidden={panelHidden} className={clsx("fixed inset-y-0 left-0 z-30 hidden w-64 bg-navy-800 transition-transform duration-200 lg:block dark:bg-navy-900",
+        panelHidden && "-translate-x-full")} {...(panelHidden ? { inert: "" as any } : {})}>{Sidebar}</aside>
       {open && (
         <div className="fixed inset-0 z-40 lg:hidden">
           <div className="absolute inset-0 bg-navy-950/60" onClick={() => setOpen(false)} />
@@ -387,6 +392,10 @@ export default function AppShell({ nav, children, portal, allow, favourites = []
       )}
       <header className="sticky top-0 z-20 flex h-16 items-center gap-3 border-b border-slate-200 bg-white/85 px-4 backdrop-blur dark:border-white/10 dark:bg-navy-950/85 sm:px-6">
         <button aria-label="Open menu" className="rounded-lg p-2 lg:hidden" onClick={() => setOpen(true)}><Menu className="h-5 w-5" /></button>
+        <button type="button" onClick={() => setPanelHidden(!panelHidden)} aria-label={panelHidden ? "Show side panel" : "Hide side panel"} aria-pressed={!panelHidden}
+          title={panelHidden ? "Show side panel" : "Hide side panel"} data-testid="panel-toggle"
+          className="hidden rounded-lg p-2 text-slate-500 hover:bg-slate-100 lg:block dark:hover:bg-white/5">
+          {panelHidden ? <PanelLeftOpen className="h-5 w-5" /> : <PanelLeftClose className="h-5 w-5" />}</button>
         {user.permissions.length > 0 ? <GlobalSearch /> : <div className="flex-1" />}
         <div className="ml-auto flex items-center gap-1">
           {user.is_demo && <span className="mr-2 hidden rounded-full bg-violet-100 px-2.5 py-1 text-xs font-medium text-violet-700 sm:inline dark:bg-violet-500/15 dark:text-violet-300">Demo account</span>}
