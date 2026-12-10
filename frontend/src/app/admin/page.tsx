@@ -9,6 +9,7 @@ import { Button, Card, DemoBadge, ErrorState, Loading, PageHeader, Select, Stat,
 import { post } from "@/lib/api";
 import { dt, kes, mbps, num } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
+import { useHideMoney } from "@/lib/hideMoney";
 import { useAuth } from "@/lib/auth";
 
 function SecurityBanner() {
@@ -44,11 +45,28 @@ function SecurityBanner() {
 const bytes = (n: number) => { if (!n) return "0 B"; const u = ["B", "KB", "MB", "GB", "TB"]; const i = Math.min(4, Math.floor(Math.log(n) / Math.log(1024))); return `${(n / 1024 ** i).toFixed(i ? 1 : 0)} ${u[i]}`; };
 
 /** Day-to-day view, arranged like an ISP billing panel: routers, money, who's online, data, best sellers. */
-/** Remembered on this browser: hide an amount (e.g. income) from anyone looking over your shoulder. */
-function useHidden(key: string): [boolean, () => void] {
-  const [h, setH] = useState(false);
-  useEffect(() => { try { setH(localStorage.getItem(key) === "1"); } catch { /* private mode */ } }, [key]);
-  return [h, () => { const n = !h; setH(n); try { localStorage.setItem(key, n ? "1" : "0"); } catch { /* private mode */ } }];
+/** A money figure with its own eye. Every eye controls the same switch: hide one, all amounts hide. */
+function MoneyStat({ label, value, icon, tone, hint }: { label: string; value: any; icon: any; tone?: any; hint?: any }) {
+  const { hidden, toggle } = useHideMoney();
+  return (
+    <div className="relative">
+      <Stat label={label} value={value} icon={icon} tone={tone} hint={hint} />
+      <button onClick={toggle} aria-label={hidden ? `Show ${label.toLowerCase()}` : `Hide ${label.toLowerCase()}`} title={hidden ? "Show all amounts" : "Hide all amounts"}
+        className="absolute right-3 top-3 rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white">
+        {hidden ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button>
+    </div>
+  );
+}
+
+/** A money chart: while amounts are hidden, its figures (bars, axis, tooltips) are covered too. */
+function MoneyChart({ children }: { children: React.ReactNode }) {
+  const { hidden, toggle } = useHideMoney();
+  if (!hidden) return <>{children}</>;
+  return (
+    <div className="flex h-[240px] flex-col items-center justify-center gap-2 rounded-xl bg-slate-50 text-sm text-slate-500 dark:bg-white/5" data-testid="money-chart-hidden">
+      <EyeOff className="h-5 w-5" />Amounts hidden<button className="link text-xs" onClick={toggle}>Show amounts</button>
+    </div>
+  );
 }
 
 function QuickActions() {
@@ -103,8 +121,7 @@ function UsageCard({ title, total, series, href, chart }: { title: string; total
 function OperationsBoard() {
   const [router, setRouter] = useState("");
   const { data: d, loading, error, reload } = useApi<any>(`/ops/reports/dashboard/${router ? `?router=${router}` : ""}`, [router]);
-  const [hideToday, toggleToday] = useHidden("np-hide-income-today");
-  const [hideMonth, toggleMonth] = useHidden("np-hide-income-month");
+  const { hidden, toggle, money } = useHideMoney();
   const [refreshing, setRefreshing] = useState(false);
   const toast = useToast();
   const refreshOnline = async () => {
@@ -120,8 +137,8 @@ function OperationsBoard() {
   if (loading && !d) return <Loading />;
   if (error) return <ErrorState error={error} retry={reload} />;
   const tiles: [string, any, any, string, string, (() => void)?, boolean?][] = [
-    ["Income today", hideToday ? "KES ••••" : kes(d.income_today), Wallet, "/admin/ops/reports?tab=daily", "blue", toggleToday, hideToday],
-    ["Income this month", hideMonth ? "KES ••••" : kes(d.income_month), TrendingUp, "/admin/ops/reports?tab=period", "green", toggleMonth, hideMonth],
+    ["Income today", money(d.income_today), Wallet, "/admin/ops/reports?tab=daily", "blue", toggle, hidden],
+    ["Income this month", money(d.income_month), TrendingUp, "/admin/ops/reports?tab=period", "green", toggle, hidden],
     ["Active / expired", `${num(d.active)} / ${num(d.expired)}`, UserCheck, "/admin/ops/users/active", "amber"],
     ["Total users", num(d.total_users), Users, "/admin/customers", "slate"],
     ["Hotspot online", num(d.hotspot_online), Wifi, "/admin/ops/users/online?type=hotspot", "green"],
@@ -148,7 +165,7 @@ function OperationsBoard() {
         {tiles.map(([label, value, icon, href, tone, toggle, hidden]) => (
           <div key={label} className="relative">
             <Link href={href} className="block transition hover:-translate-y-0.5"><Stat label={label} value={value} icon={icon} tone={tone as any} hint="View all →" /></Link>
-            {toggle && <button onClick={toggle} aria-label={hidden ? `Show ${label.toLowerCase()}` : `Hide ${label.toLowerCase()}`} title={hidden ? "Show the amount" : "Hide the amount"}
+            {toggle && <button onClick={toggle} aria-label={hidden ? `Show ${label.toLowerCase()}` : `Hide ${label.toLowerCase()}`} title={hidden ? "Show all amounts" : "Hide all amounts"}
               className="absolute right-3 top-3 rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white">
               {hidden ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button>}
           </div>
@@ -183,8 +200,8 @@ function OperationsBoard() {
       <div className="grid gap-6 lg:grid-cols-2">
         <Card title="Best-selling packages this month">
           <Table rows={d.best_sellers.map((b: any, i: number) => ({ id: i, ...b }))} empty="No sales yet this month." columns={[
-            { key: "package", label: "Package" }, { key: "price", label: "Price", render: (b: any) => kes(b.price) },
-            { key: "sales", label: "Sales" }, { key: "revenue", label: "Revenue", render: (b: any) => kes(b.revenue) }]} />
+            { key: "package", label: "Package" }, { key: "price", label: "Price", render: (b: any) => money(b.price) },
+            { key: "sales", label: "Sales" }, { key: "revenue", label: "Revenue", render: (b: any) => money(b.revenue) }]} />
         </Card>
         <Card title="Top 5 data users today">
           <Table rows={d.top_users.map((b: any, i: number) => ({ id: i, ...b }))} empty="No usage recorded yet today." columns={[
@@ -199,7 +216,7 @@ export default function Dashboard() {
   return (
     <div>
       <SecurityBanner />
-      <PageHeader title="Dashboard" subtitle="Routers, money and who's online right now" />
+      <PageHeader title="Dashboard" subtitle="Routers, money and who's online right now" actions={<HideAmountsButton />} />
       <div className="mb-6"><QuickActions /></div>
       <OperationsBoard />
       <h2 className="mb-4 mt-10 text-lg font-bold">Business overview</h2>
@@ -208,8 +225,14 @@ export default function Dashboard() {
   );
 }
 
+function HideAmountsButton() {
+  const { hidden, toggle } = useHideMoney();
+  return <Button variant="outline" size="sm" onClick={toggle} data-testid="hide-amounts">{hidden ? <><Eye className="h-4 w-4" />Show amounts</> : <><EyeOff className="h-4 w-4" />Hide amounts</>}</Button>;
+}
+
 function Executive() {
   const { data: d, loading, error, reload } = useApi<any>("/analytics/executive/");
+  const { money } = useHideMoney();
   if (loading) return <Loading />;
   if (error) return <ErrorState error={error} retry={reload} />;
   const r = d.revenue;
@@ -219,15 +242,15 @@ function Executive() {
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Stat icon={Users} label="Registered customers" value={num(d.customers.total)} hint={`${d.customers.new_30d} new in 30 days`} />
         <Stat icon={ClipboardList} label="Active subscriptions" value={num(d.subscriptions.active)} hint={`${d.subscriptions.grace} in grace · ${d.subscriptions.suspended} suspended · ${d.subscriptions.expired} expired`} tone="green" />
-        <Stat icon={Wallet} label="Monthly recurring revenue" value={kes(r.mrr)} hint={`Today ${kes(r.daily)} · 7d ${kes(r.weekly)}`} tone="blue" />
+        <MoneyStat icon={Wallet} label="Monthly recurring revenue" value={money(r.mrr)} hint={`Today ${money(r.daily)} · 7d ${money(r.weekly)}`} tone="blue" />
         <Stat icon={TrendingDown} label="Churn (30 days)" value={d.churn.rate_percent != null ? `${d.churn.rate_percent}%` : "—"} hint={`${d.churn.churned_30d} subscriptions lost`} tone="amber" />
-        <Stat icon={Wallet} label="Revenue (30 days)" value={kes(r.monthly)} hint={`Expenses ${kes(r.expenses)}`} />
-        <Stat icon={Wallet} label="Net operating income" value={kes(r.net_operating_income)} tone={Number(r.net_operating_income) >= 0 ? "green" : "red"} />
-        <Stat icon={AlertTriangle} label="Outstanding balances" value={kes(r.outstanding)} tone="amber" />
+        <MoneyStat icon={Wallet} label="Revenue (30 days)" value={money(r.monthly)} hint={`Expenses ${money(r.expenses)}`} />
+        <MoneyStat icon={Wallet} label="Net operating income" value={money(r.net_operating_income)} tone={Number(r.net_operating_income) >= 0 ? "green" : "red"} />
+        <MoneyStat icon={AlertTriangle} label="Outstanding balances" value={money(r.outstanding)} tone="amber" />
         <Stat icon={UserPlus} label="Suspended customers" value={num(d.customers.suspended)} tone="red" />
       </div>
       <div className="mt-6 grid gap-6 lg:grid-cols-3">
-        <Card className="lg:col-span-2" title="Daily collections (30 days)"><AreaSeries data={(r.daily_series ?? []).map((x: any) => ({ date: String(x.date).slice(5), total: Number(x.total) }))} x="date" y="total" format={(v) => `${(v / 1000).toFixed(0)}k`} /></Card>
+        <Card className="lg:col-span-2" title="Daily collections (30 days)"><MoneyChart><AreaSeries data={(r.daily_series ?? []).map((x: any) => ({ date: String(x.date).slice(5), total: Number(x.total) }))} x="date" y="total" format={(v) => `${(v / 1000).toFixed(0)}k`} /></MoneyChart></Card>
         <Card title="Network" action={<Link href="/noc" className="link text-sm">NOC →</Link>}>
           <dl className="space-y-2 text-sm">
             <div className="flex justify-between"><dt className="text-slate-500">Routers online</dt><dd className="font-semibold">{d.network.routers_online}/{d.network.routers_total}</dd></div>
@@ -241,9 +264,9 @@ function Executive() {
         </Card>
       </div>
       <div className="mt-6 grid gap-6 lg:grid-cols-3">
-        <Card title="Revenue by package"><Bars data={r.by_package.map((x: any) => ({ name: x.product__name, total: Number(x.total) }))} x="name" y="total" format={(v) => `${(v / 1000).toFixed(0)}k`} /></Card>
-        <Card title="Revenue by location"><Bars data={r.by_location.map((x: any) => ({ name: x.customer__coverage_zone__name, total: Number(x.total) }))} x="name" y="total" color="var(--chart-2)" format={(v) => `${(v / 1000).toFixed(0)}k`} /></Card>
-        <Card title="Payment methods"><Bars data={r.by_method.map((x: any) => ({ name: x.method, total: Number(x.total) }))} x="name" y="total" color="#10B981" format={(v) => `${(v / 1000).toFixed(0)}k`} /></Card>
+        <Card title="Revenue by package"><MoneyChart><Bars data={r.by_package.map((x: any) => ({ name: x.product__name, total: Number(x.total) }))} x="name" y="total" format={(v) => `${(v / 1000).toFixed(0)}k`} /></MoneyChart></Card>
+        <Card title="Revenue by location"><MoneyChart><Bars data={r.by_location.map((x: any) => ({ name: x.customer__coverage_zone__name, total: Number(x.total) }))} x="name" y="total" color="var(--chart-2)" format={(v) => `${(v / 1000).toFixed(0)}k`} /></MoneyChart></Card>
+        <Card title="Payment methods"><MoneyChart><Bars data={r.by_method.map((x: any) => ({ name: x.method, total: Number(x.total) }))} x="name" y="total" color="#10B981" format={(v) => `${(v / 1000).toFixed(0)}k`} /></MoneyChart></Card>
       </div>
       <div className="mt-6 grid gap-6 lg:grid-cols-3">
         <Card title="Customer growth"><Bars data={d.growth} x="month" y="new_customers" /></Card>
