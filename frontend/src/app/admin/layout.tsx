@@ -4,7 +4,7 @@ import {
   Cpu, CreditCard, Database, FileText, Gauge, Gift, Handshake, HardDrive, HeartPulse, Inbox, LayoutDashboard, LifeBuoy, ListChecks,
   Map, MapPin, MessageCircle, MessageSquare, MonitorDot, Navigation, NotebookPen, Package, PackageOpen, Phone, Radio, RadioTower,
   Receipt, Recycle, Rocket, Router as RouterIcon, Search, Send, Server, Settings, ShieldAlert, ShieldCheck, ShoppingCart, Smartphone,
-  Sparkles, Ticket, TicketCheck, TimerOff, TrendingUp, Truck, Tv, Upload, UserCheck, UserX, Users, Wallet, Wifi, WifiOff, Wrench, Zap,
+  Sparkles, Ticket, TicketCheck, Download, TimerOff, TrendingUp, Truck, Tv, Upload, UserCheck, UserX, Users, Wallet, Wifi, WifiOff, Wrench, Zap,
 } from "lucide-react";
 import AppShell from "@/components/AppShell";
 import { STAFF_ROLES } from "@/lib/auth";
@@ -12,15 +12,22 @@ import { STAFF_ROLES } from "@/lib/auth";
 const O = "/admin/ops";
 
 // Arranged like a hotspot/ISP billing panel: one section per job, each folding open.
+// Pinned for everyone until they choose their own (star any page to change).
+const FAVOURITES = [`${O}/auto-notifications`, `${O}/acs`, `${O}/tutorials`, `${O}/sms-setup`, `${O}/pages`, `${O}/vouchers`, `${O}/users-directory`,
+  `${O}/routers`, `${O}/ip-addresses`, `${O}/customer-map`, `${O}/troubleshoot`, "/ai", `${O}/import`, "/admin/customer-routers", `${O}/ppp`,
+  `${O}/device-passes`, `${O}/cleanup`, `${O}/leads`, `${O}/expired-check`, `${O}/print-vouchers`, `${O}/self-install`, "/admin/hotspot/access-points"];
+
 const NAV = [
   { items: [{ href: "/admin", label: "Dashboard", icon: LayoutDashboard, code: "dashboard.view" }] },
   { title: "Customers", icon: Users, items: [
-    { href: "/admin/customers", label: "All customers", icon: Users, code: "customers.view" },
+    { href: `${O}/users-directory`, label: "All users", icon: Users, code: "customers.view" },
+    { href: "/admin/customers", label: "Customer accounts", icon: Users, code: "customers.view" },
+    { href: `${O}/leads`, label: "Leads", icon: TrendingUp, code: "sales.manage|coverage.view" },
     { href: "/admin/subscriptions", label: "Subscriptions & activation", icon: ClipboardList, code: "subscriptions.view" },
     { href: "/admin/business", label: "Business accounts", icon: Building2, code: "business.manage" },
     { href: "/admin/sales", label: "Leads, sales & coverage", icon: Map, code: "coverage.view" },
     { href: `${O}/customer-map`, label: "Customers' locations", icon: MapPin, code: "customers.view" },
-    { href: `${O}/import`, label: "Import from a router", icon: Upload, code: "customers.create" },
+    { href: `${O}/import`, label: "Import users (router / CSV)", icon: Upload, code: "customers.create" },
   ] },
   { title: "Activation", icon: UserCheck, items: [
     { href: `${O}/users/active`, label: "Active users", icon: UserCheck, code: "subscriptions.view" },
@@ -39,7 +46,9 @@ const NAV = [
     { href: `${O}/data-usage?period=monthly`, label: "Monthly usage", icon: Activity, code: "reports.view|network.view" },
   ] },
   { title: "Hotspot vouchers", icon: TicketCheck, items: [
-    { href: "/admin/hotspot/vouchers", label: "Vouchers & printing", icon: TicketCheck, code: "hotspot.view|finance.vouchers" },
+    { href: `${O}/vouchers`, label: "All vouchers", icon: TicketCheck, code: "hotspot.view" },
+    { href: "/admin/hotspot/vouchers", label: "Make & release vouchers", icon: TicketCheck, code: "hotspot.view|finance.vouchers" },
+    { href: `${O}/print-vouchers`, label: "Print vouchers", icon: FileText, code: "hotspot.view" },
     { href: `${O}/agents`, label: "Voucher agents", icon: Handshake, code: "hotspot.view|finance.vouchers" },
     { href: `${O}/loyalty`, label: "Loyalty points", icon: Award, code: "hotspot.view" },
   ] },
@@ -82,12 +91,19 @@ const NAV = [
   ] },
   { title: "Messages", icon: Send, items: [
     { href: `${O}/messages`, label: "Send & schedule SMS", icon: Send, code: "notifications.manage" },
+    { href: `${O}/auto-notifications`, label: "Automatic messages & reminders", icon: CalendarClock, code: "notifications.manage|settings.manage" },
+    { href: `${O}/sms-setup`, label: "SMS & WhatsApp setup", icon: MessageSquare, code: "notifications.manage|settings.manage" },
     { href: "/admin/communications", label: "Broadcasts & templates", icon: Inbox, code: "permissions.manage" },
   ] },
   { title: "Network", icon: Server, items: [
     { href: "/admin/network", label: "Network overview", icon: Radio, code: "network.view" },
     { href: "/admin/network-health", label: "Network health (live)", icon: HeartPulse, code: "network.view" },
+    { href: `${O}/routers`, label: "Routers", icon: RouterIcon, code: "network.view" },
+    { href: `${O}/self-install`, label: "Self install / replace router", icon: Download, code: "network.manage" },
     { href: `${O}/router-tools`, label: "Router tools", icon: Wrench, code: "network.view" },
+    { href: `${O}/ip-addresses`, label: "IP addresses", icon: MapPin, code: "network.view" },
+    { href: `${O}/ppp`, label: "PPP (PPPoE)", icon: Cable, code: "network.view" },
+    { href: `${O}/expired-check`, label: "Expired user getting internet", icon: AlertOctagon, code: "network.view" },
     { href: `${O}/backups`, label: "Router backups", icon: HardDrive, code: "network.view" },
     { href: "/admin/customer-routers", label: "Customer routers", icon: RouterIcon, code: "network.view" },
     { href: "/admin/self-healing", label: "Self-healing network", icon: Sparkles, code: "network.view" },
@@ -101,6 +117,7 @@ const NAV = [
   ] },
   { title: "Bulk actions", icon: Zap, items: [
     { href: `${O}/bulk`, label: "Bulk changes", icon: Zap, code: "subscriptions.manage|network.manage" },
+    { href: `${O}/cleanup`, label: "Clean up old accounts", icon: UserX, code: "audit.view" },
   ] },
   { title: "Inventory & expenses", icon: PackageOpen, items: [
     { href: `${O}/inventory`, label: "Stock & assets", icon: PackageOpen, code: "finance.view" },
@@ -126,10 +143,11 @@ const NAV = [
     { href: `${O}/recycle-bin`, label: "Recycle bin", icon: Recycle, code: "audit.view" },
   ] },
   { title: "Tools", icon: NotebookPen, items: [
+    { href: `${O}/tutorials`, label: "Tutorials", icon: BookOpen, code: "" },
     { href: `${O}/notebook`, label: "My notebook", icon: NotebookPen, code: "" },
   ] },
 ];
 
 export default function Layout({ children }: { children: React.ReactNode }) {
-  return <AppShell portal="Admin Command Centre" nav={NAV} allow={(_, role) => STAFF_ROLES.includes(role)}>{children}</AppShell>;
+  return <AppShell portal="Admin Command Centre" nav={NAV} favourites={FAVOURITES} allow={(_, role) => STAFF_ROLES.includes(role)}>{children}</AppShell>;
 }

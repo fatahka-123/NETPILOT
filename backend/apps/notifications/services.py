@@ -25,7 +25,7 @@ def render(code, channel, language, context):
         d = DEFAULTS.get(code) or DEFAULTS["generic"]
         subject, body = d.get(language) or d["en"]
         wa = ""
-    ctx = _SafeDict({k: ("" if v is None else v) for k, v in (context or {}).items()})
+    ctx = _SafeDict({"renew_link": "", "login_link": "", **{k: ("" if v is None else v) for k, v in (context or {}).items()}})
     fmt = string.Formatter()
     return fmt.vformat(subject, (), ctx), fmt.vformat(body, (), ctx), wa
 
@@ -35,6 +35,14 @@ def notify(user, code, context=None, channels=None):
     if user is None or not getattr(user, "pk", None):
         return []
     channels = list(channels or ["in_app", "sms", "email", "push"])
+    try:
+        from apps.ops.extras import apply_channel_policy, code_disabled
+
+        if code_disabled(code):
+            channels = [c for c in channels if c in ("in_app",)]  # switched off in Auto notifications: no SMS/WhatsApp/email
+        channels = apply_channel_policy(channels)
+    except Exception:  # noqa: BLE001 — settings unreadable: send as asked
+        pass
     prefs, _ = NotificationPreference.objects.get_or_create(user=user)
     category = CATEGORY.get(code, "account")
     lang = getattr(user, "language", "en") or "en"

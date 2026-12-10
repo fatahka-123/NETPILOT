@@ -9,6 +9,7 @@ import TabbedPage from "@/components/TabbedPage";
 import { confirmAction } from "@/components/Dialogs";
 import { Alert, Badge, Button, Card, ErrorState, Field, Input, Loading, Modal, PageHeader, Select, Stat, Table, Textarea, useToast } from "@/components/ui";
 import { api, post } from "@/lib/api";
+import { BindingTools, ImportCsv } from "./Favorites";
 import { useAuth } from "@/lib/auth";
 import { dt, kes, num } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
@@ -160,8 +161,11 @@ export function Agents() {
 
 /* ------------------------------------------------------------------ device passes */
 export function DevicePasses() {
-  const { user } = useAuth();
+  const { user, can } = useAuth();
   const owner = ["super_admin", "isp_owner"].includes(user?.role || "");
+  return <div className="space-y-6"><DevicePassList owner={owner} />{can("hotspot.manage") && <BindingTools />}</div>;
+}
+function DevicePassList({ owner }: { owner: boolean }) {
   return <ResourcePage title="TV & device passes" subtitle="Smart TVs and decoders can't use the sign-in page: customers pay by M-Pesa on the sign-in page (TV pass) and the device is let through until its time is up, then removed automatically. Turn passes on per location in Hotspot → Locations."
     endpoint="/ops/device-passes/" canCreate={owner} createLabel="Give a free pass (owner)"
     filters={[{ name: "status", label: "Status", options: ["pending", "active", "expired", "removed"] }]}
@@ -323,6 +327,10 @@ export function Bulk() {
 
 /* ------------------------------------------------------------------ import from router */
 export function ImportFromRouter() {
+  return <TabbedPage title="Import customers" subtitle="Bring existing customers into NetPilot from a MikroTik or a spreadsheet." tabs={[
+    { value: "router", label: "Import from router", render: () => <ImportRouterInner /> }, { value: "csv", label: "Import from CSV", render: () => <ImportCsv /> }]} />;
+}
+function ImportRouterInner() {
   const toast = useToast();
   const { user } = useAuth();
   const routers = useApi<any>("/network/routers/?page_size=200");
@@ -335,7 +343,7 @@ export function ImportFromRouter() {
   const owner = ["super_admin", "isp_owner"].includes(user?.role || "");
   return (
     <div className="space-y-6">
-      <PageHeader title="Import from a router" subtitle="Bring existing PPPoE customers into NetPilot. They wait for payment, unless the owner sets the date their current paid time ends." />
+      <Alert tone="info">Customers imported here wait for payment, unless the owner sets the date their current paid time ends.</Alert>
       <Card title="1. Scan a router"><div className="flex gap-2"><div className="w-72"><Select value={router} onChange={(e) => setRouter(e.target.value)} placeholder="Choose router…" options={(routers.data?.results || []).map((r: any) => ({ value: r.id, label: r.name }))} /></div><Button disabled={!router} onClick={scan}>Scan</Button></div></Card>
       {rows && <Card title={`2. ${rows.filter((r) => !r.known).length} new logins found`}>
         <Table rows={rows.map((r) => ({ ...r, id: r.username }))} noDetails columns={[

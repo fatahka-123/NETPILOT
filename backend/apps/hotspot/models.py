@@ -58,6 +58,7 @@ class VoucherBatch(TimeStampedModel):
     approved_at = models.DateTimeField(null=True, blank=True)
     agent = models.ForeignKey("ops.VoucherAgent", on_delete=models.SET_NULL, null=True, blank=True, related_name="batches")
     prefix = models.CharField(max_length=6, blank=True)
+    printed_at = models.DateTimeField(null=True, blank=True)
 
 
 class Voucher(TimeStampedModel):

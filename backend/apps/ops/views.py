@@ -956,3 +956,250 @@ class PlanOptionsView(views.APIView):
             changed["allowed_apps"] = apps
         audit("catalog.plan_options", category="catalog", target=p, changes={k: str(v) for k, v in changed.items()})
         return self.get(request)
+
+
+# ------------------------------------------------------------------------------------------------ "Favorites" batch
+from rest_framework import throttling  # noqa: E402
+
+from . import extras  # noqa: E402
+
+
+class PublicThrottle(throttling.AnonRateThrottle):
+    rate = "20/min"
+
+
+class AutoNotificationsView(views.APIView):
+    def get(self, request):
+        need(request.user, "notifications.manage", "settings.manage")
+        return response.Response({"messages": extras.auto_list(), "settings": extras.notify_settings()})
+
+    def post(self, request):
+        need(request.user, "notifications.manage", "settings.manage")
+        extras.save_auto(request.data, request.user)
+        return self.get(request)
+
+
+class RenewView(views.APIView):
+    """One-tap renew link from an SMS: see the plan and pay by M-Pesa without logging in."""
+
+    permission_classes = [permissions.AllowAny]
+    throttle_classes = [PublicThrottle]
+
+    def get(self, request, token):
+        sub = extras.sub_from_token(token)
+        u = sub.customer.user
+        phone = u.phone or ""
+        return response.Response({"first_name": u.first_name, "account": sub.customer.account_number, "plan": sub.package.name,
+                                  "price": sub.package.price, "status": sub.status, "expires_at": sub.expires_at,
+                                  "phone_hint": f"{phone[:4]}•••{phone[-3:]}" if len(phone) > 7 else ""})
+
+    def post(self, request, token):
+        pay = extras.renew_pay(token, request.data.get("phone"))
+        return response.Response({"payment_id": pay.id, "status": pay.status, "message": pay.result_description, "demo": pay.is_demo}, status=201)
+
+
+class RenewStatusView(views.APIView):
+    permission_classes = [permissions.AllowAny]
+    throttle_classes = [PublicThrottle]
+
+    def get(self, request, token, pk):
+        from apps.payments.models import Payment
+        from apps.payments.services import check_pending_now
+
+        sub = extras.sub_from_token(token)
+        pay = get_object_or_404(Payment, pk=pk, subscription=sub)
+        if pay.status in ("processing", "pending"):
+            check_pending_now(pay)
+            pay.refresh_from_db()
+        sub.refresh_from_db()
+        return response.Response({"status": pay.status, "reason": pay.result_description, "expires_at": sub.expires_at, "plan_status": sub.status})
+
+
+class VoucherBulkView(views.APIView):
+    def post(self, request):
+        need(request.user, "hotspot.view")
+        action = request.data.get("action")
+        out = extras.voucher_bulk(request.data.get("ids") or [], action, request.user)
+        if action == "export":
+            from django.http import HttpResponse
+
+            resp = HttpResponse(out, content_type="text/csv")
+            resp["Content-Disposition"] = 'attachment; filename="vouchers.csv"'
+            return resp
+        return response.Response({"deleted": out})
+
+
+class PrintVouchersView(views.APIView):
+    def get(self, request):
+        need(request.user, "hotspot.view")
+        return response.Response(extras.printable(request.query_params))
+
+    def post(self, request):
+        need(request.user, "hotspot.view")
+        from apps.hotspot.models import VoucherBatch
+
+        ids = [int(i) for i in request.data.get("batches") or [] if str(i).isdigit()]
+        n = VoucherBatch.objects.filter(pk__in=ids, printed_at__isnull=True).update(printed_at=timezone.now())
+        audit("hotspot.vouchers_printed", category="hotspot", metadata={"batches": ids})
+        return response.Response({"marked": n})
+
+
+class ImportCsvView(views.APIView):
+    def post(self, request):
+        need(request.user, "customers.create")
+        f = request.FILES.get("file")
+        if not f or not f.name.lower().endswith(".csv"):
+            raise ValidationError({"file": "Choose a .csv file (Excel: File → Save As → CSV)."})
+        router = _router(request.data.get("router"))
+        exp = _dt(f"{request.data.get('expiry_date')}T{request.data.get('expiry_time') or '23:59'}", "expiry_date") \
+            if request.data.get("expiry_mode") == "date" and request.data.get("expiry_date") else None
+        unit = {"months": 43200, "days": 1440, "hrs": 60, "mins": 1}.get(str(request.data.get("validity_unit", "months")).lower(), 43200)
+        res = extras.csv_import(f, router, request.data.get("service_type", "pppoe"), request.user,
+                                request.data.get("default_password", ""), max(1, to_int(request.data.get("default_validity"), 1)) * unit,
+                                request.data.get("expiry_mode", "validity"), exp, request.data.get("update_existing") in ("true", "1", True),
+                                commit=request.data.get("commit") in ("true", "1", True))
+        return response.Response(res)
+
+
+class SelfInstallView(views.APIView):
+    def post(self, request):
+        need(request.user, "network.manage")
+        from apps.network.models import Router
+
+        if request.data.get("router"):
+            router = _router(request.data.get("router"))
+        else:
+            name = str(request.data.get("name") or "").strip()[:100]
+            if not name:
+                raise ValidationError({"name": "Name the new router (e.g. the site's name)."})
+            router = Router.objects.create(name=name, host="0.0.0.0", role="distribution", management="agent",
+                                           provisioning_method="radius", is_managed=True)
+        return response.Response({"router": router.id, "name": router.name, **extras.install_command(router, request.user)})
+
+
+class InstallScriptView(views.APIView):
+    permission_classes = [permissions.AllowAny]
+    authentication_classes = []
+    throttle_classes = [PublicThrottle]
+
+    def get(self, request, token):
+        from django.http import HttpResponse
+
+        return HttpResponse(extras.install_script(token), content_type="text/plain; charset=utf-8")
+
+
+class ExpiredCheckView(views.APIView):
+    def get(self, request, pk):
+        need(request.user, "network.view")
+        router = _router(pk)
+        return response.Response({**extras.expired_check(router), "script": extras.expired_pool_script(router)})
+
+    def post(self, request, pk):
+        need(request.user, "network.provision", "network.manage")
+        return response.Response(extras.expired_fix(_router(pk), request.user))
+
+
+class RouterManagedView(views.APIView):
+    def post(self, request, pk):
+        need(request.user, "network.manage")
+        from apps.network.models import Router
+
+        on = request.data.get("enabled") in (True, "true", 1, "1")
+        Router.objects.filter(pk=pk).update(is_managed=on)
+        audit("network.router_enabled" if on else "network.router_disabled", category="network", target=_router(pk))
+        return response.Response({"is_managed": on})
+
+
+class LeadConvertView(views.APIView):
+    def post(self, request, pk):
+        need(request.user, "customers.create", "sales.manage")
+        from apps.coverage.models import Lead
+
+        c = extras.convert_lead(get_object_or_404(Lead, pk=pk), request.user)
+        return response.Response({"customer": c.id, "account": c.account_number})
+
+
+class LeadStatsView(views.APIView):
+    def get(self, request):
+        need(request.user, "sales.manage", "coverage.view")
+        from django.db.models import Count
+
+        from apps.coverage.models import Lead
+
+        by = dict(Lead.objects.values_list("stage").annotate(n=Count("id")))
+        due = Lead.objects.filter(appointment_at__lte=timezone.now(), stage__in=("new", "contacted", "survey", "quoted")).count()
+        return response.Response({"total": sum(by.values()), "new": by.get("new", 0), "follow_ups_due": due, "converted": by.get("won", 0),
+                                  "lost": by.get("lost", 0)})
+
+
+class CleanupView(views.APIView):
+    def post(self, request):
+        d = request.data
+        return response.Response(extras.cleanup_accounts(d.get("criteria", "expired"), d.get("service_type", ""),
+                                                         to_int(d.get("router"), 0) or None, to_int(d.get("older_days"), 90),
+                                                         request.user, commit=d.get("commit") in (True, "true", 1, "1")))
+
+
+class ApRefreshView(views.APIView):
+    def post(self, request):
+        need(request.user, "network.manage", "hotspot.manage")
+        return response.Response({"updated": extras.refresh_ap_ips()})
+
+
+class DevicePassToolsView(views.APIView):
+    def post(self, request, tool):
+        need(request.user, "hotspot.manage")
+        if tool == "correct":
+            b = extras.correct_binding(request.data.get("code_or_mac"), request.data.get("new_mac"), request.user)
+            return response.Response({"id": b.id, "mac_address": b.mac_address})
+        if tool == "sync":
+            from .models import DeviceBinding
+
+            q = DeviceBinding.objects.filter(status="active")
+            if request.data.get("router"):
+                q = q.filter(location__router=request.data.get("router"))
+            q.update(on_router=False)
+            return response.Response(services.sync_bindings())
+        raise ValidationError("Unknown tool.")
+
+
+class UsersDirectoryView(views.APIView):
+    """All customers with their plan, balance, IP/MAC and router — tabs like other ISP panels."""
+
+    def get(self, request):
+        need(request.user, "customers.view")
+        from django.db.models import Q
+
+        from apps.customers.models import Customer
+
+        q = request.query_params
+        tab, router, text = q.get("tab", "all"), to_int(q.get("router"), 0), (q.get("q") or "").strip()
+        qs = Customer.objects.select_related("user").prefetch_related("subscriptions__package__internet", "subscriptions__pppoe__router")
+        if tab == "active":
+            qs = qs.filter(subscriptions__status__in=("active", "grace"))
+        elif tab == "expired":
+            qs = qs.filter(subscriptions__status__in=("expired", "suspended")).exclude(subscriptions__status__in=("active", "grace"))
+        elif tab in ("hotspot", "pppoe", "static"):
+            qs = qs.filter(subscriptions__package__internet__service_type=tab)
+        elif tab == "new":
+            qs = qs.filter(created_at__gte=timezone.now() - timedelta(days=7))
+        if router:
+            qs = qs.filter(subscriptions__pppoe__router=router)
+        if text:
+            qs = qs.filter(Q(user__first_name__icontains=text) | Q(user__last_name__icontains=text) | Q(user__phone__icontains=text)
+                           | Q(user__email__icontains=text) | Q(account_number__icontains=text) | Q(subscriptions__pppoe__username__icontains=text))
+        qs = qs.distinct().order_by("-created_at")
+        page, size = max(1, to_int(q.get("page"), 1)), min(100, to_int(q.get("page_size"), 25))
+        total = qs.count()
+        online = services.online_logins() if q.get("online") == "1" else {}
+        rows = []
+        for c in qs[(page - 1) * size: page * size]:
+            sub = next(iter(sorted(c.subscriptions.all(), key=lambda s: (s.status not in ("active", "grace"), -s.pk))), None)
+            acct = getattr(sub, "pppoe", None) if sub else None
+            rows.append({"id": c.id, "username": acct.username if acct else c.account_number, "name": str(c), "balance": c.account_balance,
+                         "phone": c.user.phone, "email": c.user.email, "package": sub.package.name if sub else "",
+                         "service_type": getattr(getattr(sub.package, "internet", None), "service_type", "") if sub else "",
+                         "status": sub.status if sub else "no plan", "created_at": c.created_at,
+                         "ip": (online.get(acct.username, {}) or {}).get("address") if acct else None,
+                         "router": str(getattr(acct, "router", "") or "") if acct else "", "subscription": sub.id if sub else None})
+        return response.Response({"count": total, "results": rows})

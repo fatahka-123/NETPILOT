@@ -485,6 +485,16 @@ def fulfil_payment(payment_id):
         from apps.ops.services import on_payment_completed
 
         on_payment_completed(pay)  # device passes, shop sales, loyalty points
+        try:
+            from apps.notifications.services import notify_staff
+            from apps.ops.extras import code_disabled
+
+            if not code_disabled("payment_admin"):
+                notify_staff("payments.view", "payment_admin", {"amount": pay.amount, "name": str(pay.customer or pay.phone or ""),
+                                                                "purpose": pay.get_purpose_display(), "receipt": pay.mpesa_receipt or pay.reference},
+                             channels=("in_app", "sms"))
+        except Exception:  # noqa: BLE001
+            pass
         issue_receipt(pay)
         pay.fulfilled_at = timezone.now()
         pay.fulfilment_error = ""
@@ -594,6 +604,16 @@ def process_c2b(payload, *, source_ip=None, token_valid=False, ip_allowed=True, 
         cb.processed = True
         cb.save()
         audit("payment.c2b_received", category="payment", target=pay, metadata={"ref": ref, "matched": bool(customer)})
+        if pay.status == "unmatched" and pay.phone:
+            try:
+                from apps.notifications.providers import send_sms
+                from apps.notifications.services import render
+                from apps.ops.extras import code_disabled
+
+                if not code_disabled("unknown_payment"):
+                    send_sms(pay.phone, render("unknown_payment", "sms", "en", {"amount": amount, "receipt": receipt, "phone": pay.phone})[1])
+            except Exception:  # noqa: BLE001
+                pass
         if pay.status == "completed":
             transaction.on_commit(lambda: fulfil_payment(pay.pk))
     return {"ResultCode": "0", "ResultDesc": "Accepted"}

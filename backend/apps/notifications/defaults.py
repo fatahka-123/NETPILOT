@@ -34,7 +34,7 @@ DEFAULTS = {
         "sw": ("Malipo yamepokelewa", "Tumepokea KES {amount} kwa akaunti {account_number}. Salio KES {balance}; ongeza KES {needed} kulipia {package}."),
     },
     "renewal_reminder": {
-        "en": ("Renewal reminder", "Your {package} plan expires {expires_at} (in {hours}h). Renew KES {price} via M-Pesa in the NetPilot app."),
+        "en": ("Renewal reminder", "Your {package} plan expires {expires_at} (in {hours}h). Renew KES {price} via M-Pesa in the NetPilot app. {renew_link}"),
         "sw": ("Kikumbusho cha kulipia", "Kifurushi chako cha {package} kinaisha {expires_at} (saa {hours}). Lipia KES {price} kupitia M-Pesa."),
     },
     "subscription_expired_grace": {
@@ -42,7 +42,7 @@ DEFAULTS = {
         "sw": ("Usajili umeisha", "Kifurushi chako cha {package} kimeisha. Una saa {hours} za ziada — lipia sasa kuepuka kukatizwa."),
     },
     "subscription_expired": {
-        "en": ("Service paused", "Your {package} plan has expired and service is paused. Renew any time via M-Pesa to reconnect instantly."),
+        "en": ("Service paused", "Your {package} plan has expired and service is paused. Renew any time via M-Pesa to reconnect instantly. {renew_link}"),
         "sw": ("Huduma imesimamishwa", "Kifurushi chako cha {package} kimeisha. Lipia kupitia M-Pesa kuunganishwa tena mara moja."),
     },
     "payment_confirmation": {
@@ -134,9 +134,25 @@ DEFAULTS = {
         "sw": ("Ripoti ya kila siku ya NetPilot — {date}", "{body}"),
     },
     "generic": {"en": ("{title}", "{body}"), "sw": ("{title}", "{body}")},
+    "hotspot_expired": {"en": ("Wi-Fi ended", "Your NetPilot Wi-Fi {package} ({code}) has ended. Buy a new package on the Wi-Fi sign-in page."),
+                        "sw": ("Wi-Fi imeisha", "Wi-Fi yako ya NetPilot {package} ({code}) imeisha. Nunua kifurushi kipya kwenye ukurasa wa Wi-Fi.")},
+    "unpaid_reminder": {"en": ("Your internet is off", "Hello {name}, your {package} plan ended {days} days ago and your internet is off. Pay KES {price} to reconnect. {renew_link}"),
+                        "sw": ("Intaneti imezimwa", "Habari {name}, kifurushi chako cha {package} kiliisha siku {days} zilizopita. Lipia KES {price} kuunganishwa tena. {renew_link}")},
+    "payment_admin": {"en": ("Payment received", "Payment received: KES {amount} from {name} ({purpose}). Receipt {receipt}."),
+                      "sw": ("Malipo yamepokelewa", "Malipo: KES {amount} kutoka {name} ({purpose}). Risiti {receipt}.")},
+    "hotspot_reconnect": {"en": ("Connect to Wi-Fi", "You paid for NetPilot Wi-Fi but haven't connected yet. Open the Wi-Fi sign-in page and enter code {code}."),
+                          "sw": ("Unganisha Wi-Fi", "Umelipia Wi-Fi ya NetPilot lakini bado hujaunganishwa. Fungua ukurasa wa Wi-Fi uweke {code}.")},
+    "unknown_payment": {"en": ("Payment not matched", "We received KES {amount} ({receipt}) but couldn't match it to an account. Reply with your account number and we'll fix it."),
+                        "sw": ("Malipo hayajatambuliwa", "Tumepokea KES {amount} ({receipt}) lakini hatujaitambua akaunti. Tuma nambari ya akaunti yako.")},
+    "hotspot_data_70": {"en": ("Data 70% used", "NetPilot Wi-Fi {code}: 70% of your data is used, {left} left."),
+                        "sw": ("Data 70% imetumika", "Wi-Fi {code}: 70% ya data imetumika, imebaki {left}.")},
+    "hotspot_time_left": {"en": ("Time almost up", "NetPilot Wi-Fi {code}: about {minutes} minutes left. Buy more on the sign-in page to stay online."),
+                          "sw": ("Muda unakaribia kuisha", "Wi-Fi {code}: zimebaki dakika {minutes}. Nunua zaidi kubaki mtandaoni.")},
 }
 
 CATEGORY = {
+    "unpaid_reminder": "billing", "hotspot_expired": "billing", "payment_admin": "billing", "unknown_payment": "billing",
+    "hotspot_reconnect": "billing", "hotspot_data_70": "billing", "hotspot_time_left": "billing",
     "renewal_reminder": "billing", "payment_confirmation": "billing", "payment_failed": "billing", "invoice_issued": "billing",
     "package_changed": "billing", "balance_received": "billing", "provisioning_delayed": "service",
     "provisioning_delayed_customer": "billing", "payment_review": "billing", "whatsapp_handover": "support", "fraud_alert": "security",

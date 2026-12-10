@@ -56,7 +56,9 @@ def ops_minutely():
     """Scheduled messages and device passes (on/off on time)."""
     from apps.ops import services
 
-    return {"messages": services.send_due_messages(), "passes": services.sync_bindings()}
+    from apps.ops import extras
+
+    return {"messages": services.send_due_messages(), "passes": services.sync_bindings(), "reminders": extras.run_reminders()}
 
 
 @shared_task

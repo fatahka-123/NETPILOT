@@ -110,6 +110,7 @@ function Portal() {
           {err && <Alert tone="error" className="mb-4">{err}</Alert>}
 
           {step === "choose" && <div className="space-y-3">
+            {loc.announcement && <Alert tone="info">{loc.announcement}</Alert>}
             {loc.advert_text && <div className="rounded-xl p-3 text-sm font-medium text-white" style={{ background: color }}>{loc.advert_text}</div>}
             <h2 className="font-semibold">Choose a package</h2>
             {loc.packages.map((p: any) => (

@@ -12,6 +12,9 @@ logger = logging.getLogger("netpilot.notifications")
 
 
 def send_sms(to, text):
+    from apps.ops.extras import sms_clean
+
+    text = sms_clean(text)  # symbols/emojis would force costly Unicode SMS or be dropped by networks
     mode = integration_mode("sms")
     if mode == "demo":
         return {"status": "simulated"}

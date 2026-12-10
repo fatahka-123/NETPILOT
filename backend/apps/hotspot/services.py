@@ -213,8 +213,10 @@ def fulfil_purchase(purchase: HotspotPurchase, payment):
     from apps.notifications.providers import send_sms
 
     try:
-        mins = purchase.product.service_minutes
-        send_sms(purchase.phone, f"NetPilot Wi-Fi voucher: {v.code} (password {v.password}). Valid {mins // 60}h{mins % 60:02d}m once activated.")
+        from apps.ops.extras import code_disabled, hotspot_activation_text, notify_settings
+
+        if notify_settings()["hotspot"] and not code_disabled("hotspot_access"):
+            send_sms(purchase.phone, hotspot_activation_text(v, purchase.location))
     except Exception:  # noqa: BLE001
         pass
     if purchase.location.partner_id:
@@ -310,7 +312,21 @@ def expire_sessions():
         if v and v.expires_at and v.expires_at <= now and v.status != "expired":
             v.status = "expired"
             v.save(update_fields=["status"])
+            _tell_expired(v)
     return n + expire_vouchers(done)
+
+
+def _tell_expired(voucher):
+    """SMS to the phone that bought a code when its time is up (once; switch off in Auto notifications)."""
+    try:
+        from apps.notifications.providers import send_sms
+        from apps.notifications.services import render
+        from apps.ops.extras import code_disabled, notify_settings, once
+
+        if voucher.phone and notify_settings()["hotspot"] and not code_disabled("hotspot_expired") and once(f"hsexp:{voucher.pk}"):
+            send_sms(voucher.phone, render("hotspot_expired", "sms", "en", {"code": voucher.code, "package": voucher.product.name})[1])
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def _router_for(voucher):

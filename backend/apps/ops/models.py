@@ -459,3 +459,10 @@ class ForwardedPayment(TimeStampedModel):
 
     class Meta:
         ordering = ["-created_at"]
+
+
+class SentReminder(models.Model):
+    """Remembers one-off messages already sent (unpaid reminder, 70% data used, time almost up) so none repeats."""
+
+    key = models.CharField(max_length=120, unique=True)
+    sent_at = models.DateTimeField(auto_now_add=True)

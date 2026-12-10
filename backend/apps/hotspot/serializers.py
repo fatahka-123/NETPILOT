@@ -20,6 +20,16 @@ HotspotPurchaseSerializer = model_serializer(HotspotPurchase)
 
 class VoucherSerializer(serializers.ModelSerializer):
     product_name = serializers.CharField(source="product.name", read_only=True)
+    location_name = serializers.CharField(source="location.name", default="Any", read_only=True)
+    generated_by = serializers.SerializerMethodField()
+
+    def get_generated_by(self, v):
+        b = v.batch
+        if b is None:
+            return "M-Pesa sale" if v.phone else "Free time"
+        if b.agent_id:
+            return f"Agent: {b.agent.name}"
+        return b.created_by.get_full_name() if b.created_by else "System"
 
     class Meta:
         model = Voucher
@@ -34,7 +44,7 @@ class PortalLocationSerializer(serializers.ModelSerializer):
         model = HotspotLocation
         fields = ["id", "name", "slug", "address", "portal_title", "portal_welcome", "portal_logo", "portal_color", "terms_url",
                   "free_minutes", "packages", "device_passes", "status", "help_phone", "help_note", "advert_text",
-                  "social_links", "allow_device_pass"]
+                  "social_links", "allow_device_pass", "announcement"]
 
     def get_packages(self, obj):
         from apps.ops.services import package_visible
@@ -42,6 +52,14 @@ class PortalLocationSerializer(serializers.ModelSerializer):
         # Only what's on sale right now (night plans show at night), and not TV/device passes.
         rows = [p for p in obj.packages.all() if p.is_active and not p.device_pass and package_visible(p)]
         return PublicProductSerializer(rows, many=True).data
+
+    announcement = serializers.SerializerMethodField()
+
+    def get_announcement(self, obj):
+        from apps.ops.models import SitePage
+
+        p = SitePage.objects.filter(slug="announcement", is_published=True).first()
+        return p.body if p and p.body.strip() else ""
 
     def get_device_passes(self, obj):
         if not obj.allow_device_pass:

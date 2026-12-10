@@ -88,6 +88,7 @@ export default function AccessPointsBoard() {
       <PageHeader title="Access points" subtitle="Checked automatically every 2 minutes. You can add them before choosing the brand — they're watched through their MikroTik router until you do."
         actions={<div className="flex gap-2">
           <Button variant="outline" onClick={() => act(() => post("/network/access-points/check-now/", {}), "Checked")}><RefreshCw className="h-4 w-4" />Check now</Button>
+          <Button variant="outline" onClick={() => act(() => post("/ops/access-points/refresh-ips/", {}), "Addresses refreshed from the routers")}>Refresh IPs</Button>
           {manage && <Button onClick={() => open()}><Plus className="h-4 w-4" />Add access point</Button>}
         </div>} />
 
@@ -115,6 +116,7 @@ export default function AccessPointsBoard() {
               { key: "ping", label: "Response", render: (a: any) => a.ping_ms != null && a.status === "online" ? `${Math.round(a.ping_ms)} ms` : "—" },
               { key: "seen", label: "Last seen", render: (a: any) => <span title={`Checked ${dt(a.last_checked_at)} via ${a.checked_via || "—"}`}>{ago(a.last_seen_at)}</span> },
               { key: "actions", label: "", render: (a: any) => <div className="flex justify-end gap-1.5">
+                {a.ip_address && <Button size="sm" variant="outline" onClick={() => window.open(`http://${a.ip_address}`, "_blank", "noopener")} title="Opens its own page — works from the site network or the management VPN">Access</Button>}
                 {control && <Button size="sm" variant="outline" disabled={!a.can_restart} title={a.can_restart ? "" : "Add its controller, or the PoE port that powers it"} onClick={() => act(() => post(`/network/access-points/${a.id}/restart/`, {}), "Restarting")}><RefreshCw className="h-4 w-4" />Restart</Button>}
                 {manage && <Button size="sm" variant="ghost" onClick={() => open(a)}>Edit</Button>}
               </div> },

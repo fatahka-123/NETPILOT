@@ -235,7 +235,11 @@ def _expire(sub, final_status="expired"):
     transaction.on_commit(lambda: _network(sub, "suspend"))
     from apps.notifications.services import notify
 
-    notify(c.user, "subscription_expired", {"package": sub.package.name})
+    from apps.ops.extras import product_allowed, with_renew
+
+    if product_allowed(sub):
+        notify(c.user, "subscription_expired", with_renew(sub, {"package": sub.package.name, "name": c.user.first_name,
+                                                               "price": sub.package.price, "account": c.account_number}))
 
 
 def try_auto_renew(sub):
@@ -274,8 +278,12 @@ def send_renewal_reminders():
         last = sub.reminder_sent_for
         if last and last >= marker:
             continue  # this window (or a tighter one) was already sent for this expiry date
-        notify(sub.customer.user, "renewal_reminder", {"package": sub.package.name, "hours": max(1, round(hours_left)), "price": sub.package.price,
-                                                       "expires_at": timezone.localtime(sub.expires_at).strftime("%d %b %H:%M")})
+        from apps.ops.extras import product_allowed, with_renew
+
+        if product_allowed(sub):
+            notify(sub.customer.user, "renewal_reminder", with_renew(sub, {
+                "package": sub.package.name, "hours": max(1, round(hours_left)), "price": sub.package.price, "name": sub.customer.user.first_name,
+                "expires_at": timezone.localtime(sub.expires_at).strftime("%d %b %H:%M")}))
         Subscription.objects.filter(pk=sub.pk).update(reminder_sent_for=marker)
         sent += 1
     return sent

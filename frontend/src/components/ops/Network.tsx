@@ -11,6 +11,7 @@ import { api, download, post } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { dt } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
+import { AcsSetup } from "./Favorites";
 
 const CoverageMap = dynamic(() => import("@/components/CoverageMap"), { ssr: false });
 const FiberMapView = dynamic(() => import("./FiberMapView"), { ssr: false });
@@ -141,12 +142,16 @@ export function Olt() {
 }
 
 export function Acs() {
+  return <TabbedPage title="TR-069 customer routers" tabs={[{ value: "devices", label: "Devices", render: () => <AcsDevices /> },
+    { value: "setup", label: "Old setup (no PPPoE)", render: () => <AcsSetup /> }]} />;
+}
+function AcsDevices() {
   const toast = useToast();
   const [k, setK] = useState(0);
   const [dev, setDev] = useState<any>(null);
   const [f, setF] = useState<any>({ kind: "wifi" });
   return (<div className="space-y-4">
-    <PageHeader title="TR-069 customer routers" subtitle="Customer routers managed remotely (GenieACS): online status, fibre signal, Wi-Fi name, and changes sent at their next check-in. Without GenieACS connected you see sample data."
+    <PageHeader title="Devices" subtitle="Customer routers managed remotely (GenieACS): online status, fibre signal, Wi-Fi name, and changes sent at their next check-in. Without GenieACS connected you see sample data."
       actions={<Button onClick={async () => { try { const r = await post("/ops/acs-devices/sync/"); toast(`${r.count} devices (${r.mode})`, "success"); setK(k + 1); } catch (e) { toast(err(e), "error"); } }}>Refresh</Button>} />
     <ResourcePage key={k} title="Devices" endpoint="/ops/acs-devices/" filters={[{ name: "online", label: "Status", options: [{ value: "true", label: "Online" }, { value: "false", label: "Offline" }] }]}
       columns={[{ key: "serial", label: "Serial" }, { key: "model", label: "Model" }, { key: "ssid", label: "Wi-Fi name" }, { key: "ip_address", label: "IP" }, { key: "rx_power", label: "RX (dBm)" },

@@ -117,13 +117,13 @@ function NotificationBell() {
   );
 }
 
-export default function AppShell({ nav, children, portal, allow }: { nav: NavGroup[]; children: React.ReactNode; portal: string; allow?: (can: (c: string) => boolean, role: string) => boolean }) {
+export default function AppShell({ nav, children, portal, allow, favourites = [] }: { nav: NavGroup[]; children: React.ReactNode; portal: string; allow?: (can: (c: string) => boolean, role: string) => boolean; favourites?: string[] }) {
   const { user, loading, logout, switchAccount, can } = useAuth();
   const router = useRouter();
   const path = usePathname();
   const [open, setOpen] = useState(false);
   const [menuQ, setMenuQ] = useState("");
-  const [favs, setFavs] = useStored<string[]>(`np-favs-${portal}`, []);
+  const [favs, setFavs] = useStored<string[]>(`np-favs-${portal}`, favourites);
   const [shut, setShut] = useStored<Record<string, boolean>>(`np-sections-${portal}`, {});
 
   useEffect(() => { if (!loading && !user) router.replace(`/login?next=${encodeURIComponent(path)}`); }, [loading, user, router, path]);
