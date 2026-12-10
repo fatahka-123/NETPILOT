@@ -15,7 +15,9 @@ export class ApiError extends Error {
   static message(data: any): string {
     if (!data) return "";
     if (typeof data === "string") return /^\s*</.test(data) ? SERVER_BUSY : data.slice(0, 200);
+    if (Array.isArray(data)) return String(data[0] ?? "");  // a plain message from the server: show it as is
     if (data.detail) return String(data.detail);
+    if (data.message && typeof data.message === "string") return data.message;
     const first = Object.entries(data)[0];
     if (first) {
       const [k, v] = first;

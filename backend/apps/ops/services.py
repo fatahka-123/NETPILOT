@@ -789,7 +789,8 @@ def online_logins():
         try:
             for a in mikrotik.call(r, "active_ppp") or []:
                 if a.get("name"):
-                    names[a["name"]] = {"router": r.name, "address": a.get("address"), "uptime": a.get("uptime")}
+                    names[a["name"]] = {"router": r.name, "address": a.get("address"), "uptime": a.get("uptime"),
+                                        "mac": a.get("caller-id") or a.get("caller_id") or a.get("mac")}
         except Exception:  # noqa: BLE001
             continue
     return names

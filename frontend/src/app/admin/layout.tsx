@@ -4,7 +4,7 @@ import {
   Cpu, CreditCard, Database, FileText, Gauge, Gift, Handshake, HardDrive, HeartPulse, Inbox, LayoutDashboard, LifeBuoy, ListChecks,
   Map, MapPin, MessageCircle, MessageSquare, MonitorDot, Navigation, NotebookPen, Package, PackageOpen, Phone, Radio, RadioTower,
   Receipt, Recycle, Rocket, Router as RouterIcon, Search, Send, Server, Settings, ShieldAlert, ShieldCheck, ShoppingCart, Smartphone,
-  Sparkles, Ticket, TicketCheck, Download, TimerOff, TrendingUp, Truck, Tv, Upload, UserCheck, UserX, Users, Wallet, Wifi, WifiOff, Wrench, Zap,
+  Sparkles, Ticket, TicketCheck, Download, TimerOff, TrendingUp, Truck, Tv, Upload, UserCheck, UserPlus, UserX, Users, Wallet, Wifi, WifiOff, Wrench, Zap,
 } from "lucide-react";
 import AppShell from "@/components/AppShell";
 import { STAFF_ROLES } from "@/lib/auth";
@@ -23,9 +23,11 @@ const QUICK = ["/admin/customers", `${O}/users-directory`, "/admin/hotspot/vouch
 const NAV = [
   { items: [{ href: "/admin", label: "Dashboard", icon: LayoutDashboard, code: "dashboard.view" }] },
   { title: "Customers", icon: Users, items: [
+    { href: `${O}/add-user`, label: "Add new user", icon: UserPlus, code: "customers.create|customers.manage" },
     { href: `${O}/users-directory`, label: "All users", icon: Users, code: "customers.view" },
     { href: "/admin/customers", label: "Customer accounts", icon: Users, code: "customers.view" },
     { href: `${O}/leads`, label: "Leads", icon: TrendingUp, code: "sales.manage|coverage.view" },
+    { href: `${O}/fup-profiles`, label: "FUP profiles", icon: Gauge, code: "customers.view" },
     { href: "/admin/subscriptions", label: "Subscriptions & activation", icon: ClipboardList, code: "subscriptions.view" },
     { href: "/admin/business", label: "Business accounts", icon: Building2, code: "business.manage" },
     { href: "/admin/sales", label: "Leads, sales & coverage", icon: Map, code: "coverage.view" },

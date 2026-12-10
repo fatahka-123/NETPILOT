@@ -5,7 +5,9 @@ from apps.core.api import model_serializer
 from .models import CoverageZone, InfrastructureProject, InventoryItem, Lead, ServiceDemandRequest, SiteSurvey
 
 CoverageZoneSerializer = model_serializer(CoverageZone)
-LeadSerializer = model_serializer(Lead, read_only=("converted_customer",))
+LeadSerializer = model_serializer(Lead, read_only=("converted_customer", "created_by"),
+                                  extra={"created_by_name": serializers.SerializerMethodField()})
+LeadSerializer.get_created_by_name = lambda self, o: (o.created_by.get_full_name() or o.created_by.email) if o.created_by_id else ""
 SiteSurveySerializer = model_serializer(SiteSurvey, read_only=("surveyor",))
 InfrastructureProjectSerializer = model_serializer(InfrastructureProject)
 InventoryItemSerializer = model_serializer(InventoryItem)

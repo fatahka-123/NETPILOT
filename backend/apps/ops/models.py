@@ -466,3 +466,39 @@ class SentReminder(models.Model):
 
     key = models.CharField(max_length=120, unique=True)
     sent_at = models.DateTimeField(auto_now_add=True)
+
+
+# ------------------------------------------------------------------------------------------------ fair usage per customer
+FUP_UNITS = [("MB", "MB"), ("GB", "GB"), ("TB", "TB")]
+FUP_PERIODS = [("day", "Per day"), ("7d", "Per 7 days"), ("30d", "Per 30 days")]
+
+
+class FupProfile(TimeStampedModel):
+    """A reusable fair-usage rule: after <limit> in a period, the customer runs at a slower plan's speed until the
+    period starts afresh (daily at midnight; 7/30 days counted from the recharge date)."""
+
+    name = models.CharField(max_length=80, unique=True)
+    limit_value = models.DecimalField(max_digits=10, decimal_places=2)
+    unit = models.CharField(max_length=2, choices=FUP_UNITS, default="GB")
+    period = models.CharField(max_length=3, choices=FUP_PERIODS, default="day")
+    switch_plan = models.ForeignKey("catalog.Product", on_delete=models.PROTECT, related_name="+",
+                                    help_text="The slower plan whose speed applies once the limit is used up")
+    note = models.CharField(max_length=200, blank=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
+
+
+class CustomerFup(TimeStampedModel):
+    MODES = [("follow", "Follow plan FUP (default)"), ("profile", "Use a FUP profile"), ("custom", "Custom limit for this customer")]
+    customer = models.OneToOneField("customers.Customer", on_delete=models.CASCADE, related_name="fup_policy")
+    mode = models.CharField(max_length=8, choices=MODES, default="follow")
+    profile = models.ForeignKey(FupProfile, on_delete=models.SET_NULL, null=True, blank=True)
+    limit_value = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    unit = models.CharField(max_length=2, choices=FUP_UNITS, default="GB")
+    period = models.CharField(max_length=3, choices=FUP_PERIODS, default="day")
+    switch_plan = models.ForeignKey("catalog.Product", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")

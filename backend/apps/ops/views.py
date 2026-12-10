@@ -1207,5 +1207,109 @@ class UsersDirectoryView(views.APIView):
                          "service_type": getattr(getattr(sub.package, "internet", None), "service_type", "") if sub else "",
                          "status": sub.status if sub else "no plan", "created_at": c.created_at,
                          "ip": (online.get(acct.username, {}) or {}).get("address") if acct else None,
+                         "mac": (online.get(acct.username, {}) or {}).get("mac") if acct else None,
                          "router": str(getattr(acct, "router", "") or "") if acct else "", "subscription": sub.id if sub else None})
         return response.Response({"count": total, "results": rows})
+
+
+# ------------------------------------------------------------------------------------------------ customers (add, 360° page)
+from . import customer360 as c360  # noqa: E402
+from .models import CustomerFup, FupProfile  # noqa: E402,F401
+
+
+class FupProfileViewSet(NetPilotViewSet):
+    queryset = FupProfile.objects.select_related("switch_plan")
+    serializer_class = S(FupProfile, switch_plan_name=serializers.CharField(source="switch_plan.name", read_only=True))
+    module = "customers"
+    view_code = "customers.view"
+    manage_code = "customers.manage"
+
+
+class CustomerFormOptionsView(views.APIView):
+    """Everything the Add / Edit / Recharge forms choose from."""
+
+    def get(self, request):
+        need(request.user, "customers.view", "customers.create")
+        from apps.catalog.models import Product
+        from apps.hotspot.models import HotspotLocation
+        from apps.network.models import Router
+
+        plans = []
+        for p in Product.objects.filter(is_active=True, category__in=("internet", "hotspot")).select_related("internet").order_by("price"):
+            st = "hotspot" if p.category == "hotspot" else getattr(getattr(p, "internet", None), "service_type", "")
+            if not st:
+                continue
+            routers = list(HotspotLocation.objects.filter(packages=p).exclude(router=None).values_list("router_id", flat=True).distinct()) if st == "hotspot" else []
+            plans.append({"id": p.id, "name": p.name, "price": p.price, "type": st, "routers": routers,
+                          "speed": f"{p.internet.download_mbps:g}/{p.internet.upload_mbps:g} Mbps" if getattr(p, "internet", None) else ""})
+        return response.Response({
+            "routers": [{"id": r.id, "name": r.name, "status": r.status} for r in Router.objects.filter(is_managed=True).order_by("name")],
+            "plans": plans,
+            "sms_groups": [{"id": g.id, "name": g.name} for g in SmsGroup.objects.order_by("name")],
+            "fup_profiles": [{"id": f.id, "name": f.name, "label": f"{f.limit_value:g} {f.unit} {dict(c360_fup_periods())[f.period]}"} for f in FupProfile.objects.all()],
+            "can": {"finance": services.is_owner(request.user) or request.user.has_code("finance.manage"),
+                    "subscriptions": services.is_owner(request.user) or request.user.has_code("subscriptions.manage"),
+                    "manage": services.is_owner(request.user) or request.user.has_code("customers.manage")},
+            "suggested_password": c360.new_password(),
+        })
+
+
+def c360_fup_periods():
+    from .models import FUP_PERIODS
+
+    return FUP_PERIODS
+
+
+class CustomerAddView(views.APIView):
+    def post(self, request):
+        return response.Response(c360.add_user(request.data, request.user), status=201)
+
+
+class CustomerDuplicatesView(views.APIView):
+    def get(self, request):
+        need(request.user, "customers.view", "customers.create")
+        q = request.query_params
+        return response.Response({"results": c360.duplicates(q.get("phone", ""), q.get("email", ""), q.get("username", ""))})
+
+
+class RouterFreeIpsView(views.APIView):
+    def get(self, request, pk):
+        need(request.user, "customers.create", "customers.manage", "network.view")
+        return response.Response({"results": c360.free_ips(_router(pk))})
+
+
+class CustomerActionView(views.APIView):
+    """/ops/customers/<id>/<action>/ — profile, traffic (GET); passwords, recharge, edit, sync, message, fup, delete (POST)."""
+
+    def _customer(self, pk):
+        from apps.customers.models import Customer
+
+        return get_object_or_404(Customer.objects.select_related("user"), pk=pk)
+
+    def get(self, request, pk, action):
+        c = self._customer(pk)
+        if action == "profile":
+            return response.Response(c360.profile(c, request.user))
+        if action == "traffic":
+            need(request.user, "customers.view")
+            return response.Response(c360.traffic(c))
+        raise ValidationError("Unknown action.")
+
+    def post(self, request, pk, action):
+        c = self._customer(pk)
+        d = request.data
+        if action == "passwords":
+            return response.Response(c360.reveal_passwords(c, request.user))
+        if action == "recharge":
+            return response.Response(c360.recharge(c, d, request.user))
+        if action == "edit":
+            return response.Response(c360.edit(c, d, request.user))
+        if action == "sync":
+            return response.Response(c360.sync(c, request.user))
+        if action == "message":
+            return response.Response({"results": c360.send_message(c, d.get("channel", "sms"), d.get("text", ""), request.user)})
+        if action == "fup":
+            return response.Response(c360.set_fup(c, d, request.user))
+        if action == "delete":
+            return response.Response(c360.delete_customer(c, request.user))
+        raise ValidationError("Unknown action.")

@@ -124,7 +124,9 @@ def provision(subscription):
         raise IntegrationError("No managed router available to provision this subscriber", kind="mikrotik", retryable=False)
     acct = _ensure_account(subscription, router)
     job = _Job(subscription, "provision")
-    fup = subscription.fup_applied
+    from apps.ops.fup import speed_package
+
+    pkg, fup = speed_package(subscription)  # the customer's own fair-usage rule can switch them to a slower plan
     try:
         if router.provisioning_method == "radius":
             existed = radius.RadiusAccount.objects.filter(username=acct.username).exists()
@@ -154,7 +156,7 @@ def provision(subscription):
     finished = job.done()
     acct.router = router
     acct.is_enabled = allow
-    acct.profile = pkg.profile_name
+    acct.profile = pkg.profile_name if router.provisioning_method == "radius" else _profile_name(pkg, fup)
     acct.sync_status = "demo" if finished.status == "simulated" else "synced"
     acct.applied_rate = pkg.rate_limit(fup=fup)
     acct.last_synced_at = timezone.now()
@@ -180,8 +182,10 @@ def set_access(subscription, enabled: bool, action):
         if router.provisioning_method == "radius" and enabled:
             # Write the whole login (password, speed, paid-until), not just "allowed": after a router moved to
             # RADIUS, or a RADIUS database rebuild, a bare switch-on would leave a paying customer unable to log in.
-            pkg = subscription.package.internet
-            job.step("radius.upsert", lambda: {"status": _radius_write(subscription, acct, pkg, bool(subscription.fup_applied), True).sync_status,
+            from apps.ops.fup import speed_package
+
+            pkg, sfup = speed_package(subscription)
+            job.step("radius.upsert", lambda: {"status": _radius_write(subscription, acct, pkg, sfup, True).sync_status,
                                                "simulated": integration_mode("freeradius") == "demo"},
                      undo=lambda: radius.set_enabled(acct.username, False))
         elif router.provisioning_method == "radius":
@@ -214,8 +218,10 @@ def refresh_paid_time(subscription):
     router = acct.router or _pick_router(subscription)
     if router is None or router.provisioning_method != "radius":
         return None
-    pkg = subscription.package.internet
-    _radius_write(subscription, acct, pkg, bool(subscription.fup_applied), acct.is_enabled)
+    from apps.ops.fup import speed_package
+
+    pkg, sfup = speed_package(subscription)
+    _radius_write(subscription, acct, pkg, sfup, acct.is_enabled)
     return {"paid_until": str(access_until(subscription))}
 
 
@@ -247,7 +253,9 @@ def change_profile(subscription, fup=None):
     acct = getattr(subscription, "pppoe", None)
     if acct is None:
         return provision(subscription)
-    pkg = subscription.package.internet
+    from apps.ops.fup import speed_package
+
+    pkg, fup = speed_package(subscription, fup)
     router = acct.router or _pick_router(subscription)
     job = _Job(subscription, "fup" if fup else "change_profile")
     try:

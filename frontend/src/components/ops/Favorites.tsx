@@ -130,6 +130,7 @@ export function Tutorials() {
 /* ------------------------------------------------------------------ users directory */
 export function UsersDirectory() {
   const toast = useToast();
+  const { user } = useAuth();
   const routers = useRouters();
   const [tab, setTab] = useState("all");
   const [router, setRouter] = useState("");
@@ -142,7 +143,7 @@ export function UsersDirectory() {
   const csv = () => { const t = ["username,name,balance,phone,email,package,type,status,created,router", ...rows.map((r: any) => [r.username, `"${r.name}"`, r.balance, r.phone, r.email, `"${r.package}"`, r.service_type, r.status, r.created_at, r.router].join(","))].join("\n");
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([t], { type: "text/csv" })); a.download = "users.csv"; a.click(); };
   return (<div className="space-y-4">
-    <PageHeader title="All users" subtitle="Every customer with their plan, balance, connection and router." actions={<div className="flex gap-2"><Button variant="outline" onClick={csv}>CSV</Button><Button variant="outline" href="/admin/ops/import">Import users</Button><Button href="/admin/customers">Add new customer</Button></div>} />
+    <PageHeader title="All users" subtitle="Every customer with their plan, balance, connection and router." actions={<div className="flex gap-2"><Button variant="outline" onClick={csv}>CSV</Button><Button variant="outline" href="/admin/ops/import">Import users</Button><Button href="/admin/ops/add-user">Add new user</Button></div>} />
     <div className="flex flex-wrap items-center gap-2">
       {[["all", "All users"], ["active", "Active"], ["expired", "Expired"], ["hotspot", "Hotspot"], ["static", "Static"], ["pppoe", "PPPoE"], ["new", "New users"]].map(([v, l]) => <Button key={v} size="sm" variant={tab === v ? "primary" : "outline"} onClick={() => { setTab(v); setPage(1); }}>{l}</Button>)}
       <div className="w-44"><Select value={router} onChange={(e) => setRouter(e.target.value)} options={[{ value: "", label: "All routers" }, ...routers.map((r) => ({ value: String(r.id), label: r.name }))]} /></div>
@@ -153,8 +154,12 @@ export function UsersDirectory() {
       <Table rows={rows} columns={[{ key: "username", label: "Username", render: (r: any) => <span className="font-mono text-xs">{r.username}</span> }, { key: "name", label: "Full name" },
         { key: "balance", label: "Balance", render: (r: any) => <button className="link" onClick={() => setBal({ ...r, amount: "", reason: "" })}>{kes(r.balance)} ✎</button> },
         { key: "phone", label: "Phone" }, { key: "email", label: "Email" }, { key: "package", label: "Package" }, { key: "service_type", label: "Type" },
-        dateCol("created_at", "Created"), { key: "ip", label: "IP", render: (r: any) => r.ip || "—" }, { key: "router", label: "Router" }, statusCol()]}
-        detailActions={(r: any) => <><Button size="sm" href={`/admin/customers/${r.id}`}>View / edit</Button><Button size="sm" variant="outline" href={`/admin/customers/${r.id}`}>Recharge</Button></>} />
+        dateCol("created_at", "Created"), { key: "ip", label: "IP", render: (r: any) => r.ip || "—" }, { key: "mac", label: "MAC", render: (r: any) => r.mac ? <span className="font-mono text-xs">{r.mac}</span> : "—" }, { key: "router", label: "Router" }, statusCol()]}
+        detailActions={(r: any) => <><Button size="sm" href={`/admin/customers/${r.id}`}>View</Button><Button size="sm" variant="outline" href={`/admin/customers/${r.id}?do=recharge`}>Recharge</Button>
+          <Button size="sm" variant="outline" href={`/admin/customers/${r.id}?do=edit`}>Edit</Button><Button size="sm" variant="outline" href={`/admin/customers/${r.id}?do=message`}>Send message</Button>
+          {isOwner(user) && <Button size="sm" variant="ghost" className="text-red-600" onClick={async () => {
+            if (!(await confirmAction(`Delete ${r.name}? Only customers without a running plan, money on account or payments can be deleted.`, { danger: true }))) return;
+            try { await post(`/ops/customers/${r.id}/delete/`); toast("Deleted", "success"); reload(); } catch (e) { toast(err(e), "error"); } }}>Delete</Button>}</>} />
       <Pagination page={page} count={data?.count || 0} pageSize={size} onPage={setPage} /></Card>}
     <Modal open={!!bal} onClose={() => setBal(null)} title={`Balance — ${bal?.name}`}>
       <div className="space-y-3"><p className="text-sm">Now: <b>{kes(bal?.balance)}</b>. Add credit (positive) or take some back (negative). Recorded with your reason.</p>
@@ -402,12 +407,14 @@ export function Leads() {
   const [k, setK] = useState(0);
   const stats = useApi<any>("/ops/leads/stats/", [k]);
   return (<div className="space-y-4">
-    <PageHeader title="Leads" subtitle="Everyone who asks about your service, so no enquiry is forgotten. When one is ready to join, press Convert and a customer account is made from their details." />
+    <PageHeader title="Leads" subtitle="Everyone who asks about your service, so no enquiry is forgotten. When one is ready to join, press Convert and their details are filled into the new customer form for you." />
     <div className="grid gap-4 sm:grid-cols-4"><Stat label="Leads" value={num(stats.data?.total)} /><Stat label="New" value={num(stats.data?.new)} tone="amber" /><Stat label="Follow-ups due" value={num(stats.data?.follow_ups_due)} tone="red" /><Stat label="Converted" value={num(stats.data?.converted)} tone="green" /></div>
     <ResourcePage key={k} title="Leads" endpoint="/coverage/leads/" canCreate canEdit createLabel="Add lead"
       filters={[{ name: "stage", label: "Status", options: [{ value: "new", label: "New" }, { value: "contacted", label: "Contacted" }, { value: "survey", label: "Follow up / survey" }, { value: "quoted", label: "Quoted" }, { value: "won", label: "Converted" }, { value: "lost", label: "Lost" }] }]}
-      columns={[{ key: "name", label: "Name" }, { key: "phone", label: "Phone" }, { key: "interest", label: "Interested in" }, { key: "source", label: "Source" }, { key: "stage", label: "Status", render: (l: any) => <Badge>{l.stage === "won" ? "converted" : l.stage}</Badge> }, dateCol("appointment_at", "Follow up")]}
-      actions={[{ label: "Convert to customer", show: (l: any) => !l.converted_customer, onClick: async (l: any) => { try { const r = await post(`/ops/leads/${l.id}/convert/`); toast(`Customer ${r.account} created`, "success"); setK(k + 1); } catch (e) { toast(err(e), "error"); } } }]}
+      columns={[{ key: "name", label: "Name" }, { key: "phone", label: "Phone" }, { key: "interest", label: "Interested in" }, { key: "source", label: "Source" }, { key: "stage", label: "Status", render: (l: any) => <Badge>{l.stage === "won" ? "converted" : l.stage}</Badge> }, dateCol("appointment_at", "Follow up"), { key: "created_by_name", label: "Added by", render: (l: any) => l.created_by_name || (l.source === "website" || l.source === "coverage_check" ? "Website" : "—") }]}
+      actions={[{ label: "Convert (fill the Add user form)", show: (l: any) => !l.converted_customer, onClick: (l: any) => { location.href = `/admin/ops/add-user?lead=${l.id}`; } },
+        { label: "Quick convert", show: (l: any) => !l.converted_customer, onClick: async (l: any) => { try { const r = await post(`/ops/leads/${l.id}/convert/`); toast(`Customer ${r.account} created`, "success"); setK(k + 1); } catch (e) { toast(err(e), "error"); } } },
+        { label: "Open customer", show: (l: any) => !!l.converted_customer, onClick: (l: any) => { location.href = `/admin/customers/${l.converted_customer}`; } }]}
       fields={[{ name: "name", required: true }, { name: "phone", required: true }, { name: "email", type: "email" }, { name: "business_name" }, { name: "interest", label: "Interested in" },
         { name: "source", type: "select", options: ["website", "coverage_check", "referral", "partner", "walk_in", "field", "phone"] }, { name: "stage", type: "select", label: "Status", options: ["new", "contacted", "survey", "quoted", "won", "lost"] },
         { name: "appointment_at", type: "datetime-local", label: "Follow up on" }, { name: "address" }, { name: "notes", type: "textarea" }]} />

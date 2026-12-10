@@ -65,6 +65,7 @@ class Lead(TimeStampedModel):
     partner = models.ForeignKey("partners.Partner", on_delete=models.SET_NULL, null=True, blank=True)
     appointment_at = models.DateTimeField(null=True, blank=True)
     converted_customer = models.ForeignKey("customers.Customer", on_delete=models.SET_NULL, null=True, blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     notes = models.TextField(blank=True)
     lost_reason = models.CharField(max_length=255, blank=True)
 

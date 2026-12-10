@@ -1,5 +1,6 @@
 from rest_framework import decorators, permissions, response, views
 
+from apps.core.audit import audit
 from apps.core.api import HasCode, NetPilotViewSet
 
 from .models import CoverageZone, InfrastructureProject, InventoryItem, Lead, ServiceDemandRequest, SiteSurvey
@@ -69,7 +70,7 @@ class DemandRequestViewSet(NetPilotViewSet):
 
 
 class LeadViewSet(NetPilotViewSet):
-    queryset = Lead.objects.select_related("zone", "assigned_to")
+    queryset = Lead.objects.select_related("zone", "assigned_to", "created_by")
     serializer_class = LeadSerializer
     module = "sales"
     view_code = "sales.manage"
@@ -78,6 +79,11 @@ class LeadViewSet(NetPilotViewSet):
 
     def staff_queryset(self, qs, user):
         return qs.filter(assigned_to=user) if user.role == "sales_agent" else qs
+
+    def perform_create(self, serializer):
+        instance = self._save_safely(serializer, created_by=self.request.user if self.request.user.is_authenticated else None)
+        audit(f"{self.module}.create", category=self.audit_category, target=instance)
+        return instance
 
     @decorators.action(detail=False, methods=["get"])
     def stats(self, request):

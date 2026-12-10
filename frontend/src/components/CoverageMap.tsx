@@ -1,6 +1,7 @@
 "use client";
 import "leaflet/dist/leaflet.css";
-import { Circle, CircleMarker, MapContainer, Polygon, Popup, TileLayer } from "react-leaflet";
+import { Circle, CircleMarker, MapContainer, Polygon, Popup } from "react-leaflet";
+import { BaseLayers } from "./LocationPicker";
 
 const COLORS: Record<string, string> = { live: "#1E7BFF", limited: "#F59E0B", planned: "#8B5CF6", survey: "#94A3B8", online: "#10B981", offline: "#EF4444" };
 
@@ -9,7 +10,7 @@ export default function CoverageMap({ zones = [], hotspots = [], points = [], he
   return (
     <div className="overflow-hidden rounded-2xl border border-slate-200 dark:border-white/10" style={{ height }}>
       <MapContainer center={center} zoom={11} scrollWheelZoom={false} style={{ height: "100%", width: "100%" }}>
-        <TileLayer attribution='&copy; OpenStreetMap contributors' url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
+        <BaseLayers />
         {zones.map((z) => z.polygon ? (
           <Polygon key={z.id} positions={(z.polygon[0] || z.polygon).map(([lng, lat]: number[]) => [lat, lng])} pathOptions={{ color: COLORS[z.status] }}><Popup>{z.name} — {z.status}</Popup></Polygon>
         ) : z.center_lat ? (

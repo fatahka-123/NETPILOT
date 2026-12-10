@@ -28,6 +28,8 @@ class Customer(TimeStampedModel):
     preferred_payment_method = models.CharField(max_length=20, default="mpesa")
     notes = models.TextField(blank=True)
     churn_risk = models.FloatField(null=True, blank=True)
+    # Extra details an ISP wants to keep (ID number, ONU serial, contract number…): {"ID number": "…"}.
+    attributes = models.JSONField(default=dict, blank=True)
 
     class Meta:
         ordering = ["-created_at"]

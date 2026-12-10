@@ -211,11 +211,14 @@ def enforce_cutoffs(limit=200):
                 n += 1
             except Exception as exc:  # noqa: BLE001 — RADIUS unreachable: next run tries again
                 logger.info("paid-time re-send for sub %s waiting: %s", sub.pk, exc)
-        if sub.pppoe.applied_rate == pkg.rate_limit(fup=sub.fup_applied):
+        from apps.ops.fup import speed_package
+
+        spkg, sfup = speed_package(sub)
+        if sub.pppoe.applied_rate == spkg.rate_limit(fup=sfup):
             continue
         try:
             provisioning.change_profile(sub)
-            log(sub, "network_speed_resent", rate=pkg.rate_limit(fup=sub.fup_applied))
+            log(sub, "network_speed_resent", rate=spkg.rate_limit(fup=sfup))
             n += 1
         except Exception as exc:  # noqa: BLE001 — router offline: next run tries again
             logger.info("speed re-send for sub %s waiting: %s", sub.pk, exc)
@@ -346,34 +349,50 @@ def apply_outage_credits(incident):
 
 
 def check_fair_usage(sub):
-    """Applies FUP speed when usage in the current period crosses the package threshold."""
-    pkg = getattr(sub.package, "internet", None)
-    if not pkg or not pkg.fup_threshold_gb or sub.fup_applied or not sub.starts_at:
+    """Slows a customer to the fair-usage speed once they use up their limit (the plan's rule, a FUP profile or a
+    custom limit set for them), and gives full speed back when a daily/7-day/30-day period starts afresh."""
+    if not sub.starts_at or not getattr(sub.package, "internet", None):
         return False
-    from django.db.models import Sum
+    from apps.ops import fup as fupmod
 
-    # Only this billing period counts: a renewal starts the allowance again.
-    period_start = max(sub.starts_at, sub.expires_at - timedelta(minutes=sub.package.service_minutes)) if sub.expires_at else sub.starts_at
-    used = sub.usage.filter(period_start__gte=period_start).aggregate(b=Sum("bytes_in"))["b"] or 0
-    if used / 1e9 >= pkg.fup_threshold_gb:
-        sub.fup_applied = True
-        sub.save(update_fields=["fup_applied"])
-        from apps.network import provisioning
-
-        provisioning.change_profile(sub, fup=True)
-        log(sub, "fup_applied", used_gb=round(used / 1e9, 1))
+    p = fupmod.policy(sub)
+    if not p:
+        if sub.fup_applied:  # the rule was removed: full speed again
+            return _fup_set(sub, False, "fup_removed")
+        return False
+    used = fupmod.used_bytes(sub, fupmod.period_start(sub, p["period"]))
+    if not sub.fup_applied and used >= p["limit"]:
+        _fup_set(sub, True, "fup_applied", used_gb=round(used / 1e9, 2), rule=p["source"])
         from apps.notifications.services import notify
 
-        notify(sub.customer.user, "fair_usage_applied", {"threshold": pkg.fup_threshold_gb})
+        notify(sub.customer.user, "fair_usage_applied", {"threshold": round(p["limit"] / 1e9, 2)})
         return True
+    if sub.fup_applied and p["period"] != "billing" and used < p["limit"]:
+        return _fup_set(sub, False, "fup_reset", rule=p["source"])  # a new day / 7 / 30 days: full speed again
     return False
 
 
+def _fup_set(sub, on, event, **detail):
+    sub.fup_applied = on
+    sub.save(update_fields=["fup_applied"])
+    from apps.network import provisioning
+
+    if getattr(sub, "pppoe", None) is not None and sub.status in ("active", "grace"):
+        provisioning.change_profile(sub, fup=on)
+    log(sub, event, **detail)
+    return True
+
+
 def check_all_fair_usage(limit=2000):
-    """Every 15 minutes: apply the fair-usage speed to anyone who passed their package's threshold."""
+    """Every 15 minutes: apply the fair-usage speed to anyone who passed their limit, and lift it when a new period
+    starts (daily / 7-day / 30-day rules)."""
+    from django.db.models import Q
+
     n = 0
-    qs = (Subscription.objects.filter(status="active", fup_applied=False, package__internet__fup_threshold_gb__gt=0)
-          .select_related("package__internet", "customer__user")[:limit])
+    custom = Q(customer__fup_policy__mode__in=("profile", "custom"))
+    qs = (Subscription.objects.filter(status="active").filter(
+        Q(fup_applied=False, package__internet__fup_threshold_gb__gt=0) | custom | Q(fup_applied=True))
+        .select_related("package__internet", "customer__user").distinct()[:limit])
     for sub in qs:
         try:
             n += bool(check_fair_usage(sub))

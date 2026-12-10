@@ -15,7 +15,7 @@ for prefix, vs in [("blocked", views.BlockedBuyerViewSet), ("agents", views.Vouc
                    ("quotes", views.QuoteViewSet), ("pay-profiles", views.StaffPayProfileViewSet),
                    ("salaries", views.SalaryPaymentViewSet), ("notes", views.StaffNoteViewSet),
                    ("recycle-bin", views.DeletedRecordViewSet), ("pages", views.SitePageViewSet),
-                   ("sms-forwarders", views.SmsForwarderViewSet)]:
+                   ("sms-forwarders", views.SmsForwarderViewSet), ("fup-profiles", views.FupProfileViewSet)]:
     router.register(prefix, vs)
 
 urlpatterns = [
@@ -45,4 +45,9 @@ urlpatterns = [
     path("access-points/refresh-ips/", views.ApRefreshView.as_view()),
     path("device-pass-tools/<str:tool>/", views.DevicePassToolsView.as_view()),
     path("users-directory/", views.UsersDirectoryView.as_view()),
+    path("customers/form-options/", views.CustomerFormOptionsView.as_view()),
+    path("customers/add/", views.CustomerAddView.as_view()),
+    path("customers/duplicates/", views.CustomerDuplicatesView.as_view()),
+    path("customers/<int:pk>/<str:action>/", views.CustomerActionView.as_view()),
+    path("router-free-ips/<int:pk>/", views.RouterFreeIpsView.as_view()),
 ] + router.urls
