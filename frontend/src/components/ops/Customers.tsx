@@ -9,7 +9,7 @@ import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Activity, ArrowLeft, Copy, Eye, KeyRound, MessageCircle, Phone, Plus, RefreshCw, Send, Trash2, UserPlus, Wallet, X } from "lucide-react";
 import { confirmAction } from "@/components/Dialogs";
 import ResourcePage from "@/components/ResourcePage";
-import { Alert, Badge, Button, Card, Field, Input, Loading, Modal, PageHeader, Select, Table, Tabs, Textarea, useToast } from "@/components/ui";
+import { Alert, Badge, Button, Card, Field, Input, Loading, Modal, PageHeader, Select, Table, Tabs, Textarea, useToast, Secret } from "@/components/ui";
 import { ApiError, api, post } from "@/lib/api";
 import { dt, kes, money } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
@@ -78,7 +78,6 @@ function AddUserInner() {
   const [method, setMethod] = useState("none");
   const [activate, setActivate] = useState(false);
   const [more, setMore] = useState(false);
-  const [showPw, setShowPw] = useState(false);
   const [dups, setDups] = useState<any[]>([]);
   const [done, setDone] = useState<any>(null);
   const [ips, setIps] = useState<string[]>([]);
@@ -132,8 +131,8 @@ function AddUserInner() {
       <Card>
         <dl className="space-y-2 text-sm">
           <div className="flex justify-between"><dt className="text-slate-500">Username</dt><dd className="font-mono">{done.username}</dd></div>
-          <div className="flex justify-between"><dt className="text-slate-500">Password</dt><dd className="font-mono">{done.password}</dd></div>
-          {done.pppoe_password && <div className="flex justify-between"><dt className="text-slate-500">PPPoE password</dt><dd className="font-mono">{done.pppoe_password}</dd></div>}
+          <div className="flex justify-between"><dt className="text-slate-500">Password</dt><dd><Secret value={done.password} /></dd></div>
+          {done.pppoe_password && <div className="flex justify-between"><dt className="text-slate-500">PPPoE password</dt><dd><Secret value={done.pppoe_password} /></dd></div>}
         </dl>
         <Button size="sm" variant="outline" className="mt-3" onClick={() => { navigator.clipboard.writeText(`Account: ${done.account}\nUsername: ${done.username}\nPassword: ${done.password}${done.pppoe_password ? `\nPPPoE password: ${done.pppoe_password}` : ""}`); toast("Copied", "success"); }}><Copy className="h-4 w-4" />Copy login details</Button>
         {done.welcome && <p className="mt-2 text-sm text-emerald-600">Welcome message with the login details sent.</p>}
@@ -151,10 +150,8 @@ function AddUserInner() {
           <Field label="Full name *"><Input required value={f.full_name || ""} onChange={set("full_name")} /></Field>
           <Field label="Phone number *"><Input required type="tel" value={f.phone || ""} onChange={set("phone")} placeholder="0712 345 678" /></Field>
           <Field label="Username" hint="Empty = the phone number"><Input value={f.username || ""} onChange={set("username")} placeholder="e.g. 254712345678" /></Field>
-          <Field label="Password" hint="For the customer's account. A random one is suggested.">
-            <div className="flex gap-2"><Input type={showPw ? "text" : "password"} value={f.password || ""} onChange={set("password")} />
-              <button type="button" aria-label={showPw ? "Hide password" : "Show password"} className="rounded border border-slate-200 px-2 dark:border-white/10" onClick={() => setShowPw(!showPw)}><Eye className="h-4 w-4" /></button></div></Field>
-          {(f.service_type === "pppoe" || f.service_type === "static") && <Field label="PPPoE password" hint="Only staff can change it. Empty = same as the password above."><Input type={showPw ? "text" : "password"} value={f.pppoe_password || ""} onChange={set("pppoe_password")} /></Field>}
+          <Field label="Password" hint="For the customer's account. A random one is suggested."><Input type="password" value={f.password || ""} onChange={set("password")} /></Field>
+          {(f.service_type === "pppoe" || f.service_type === "static") && <Field label="PPPoE password" hint="Only staff can change it. Empty = same as the password above."><Input type="password" value={f.pppoe_password || ""} onChange={set("pppoe_password")} /></Field>}
         </div>
         {dups.length > 0 && <Alert tone="warning" className="mt-3">
           <p className="font-medium">This customer may already exist:</p>
@@ -447,7 +444,7 @@ export function CustomerProfile({ id, extraTabs = [] }: { id: string; extraTabs?
             </div>
             <dl className="mt-4 divide-y divide-slate-100 text-sm dark:divide-white/10">{rows.map(([k, v]) => <div key={k} className="flex justify-between gap-3 py-1.5"><dt className="text-slate-500">{k}</dt><dd className="text-right">{v}</dd></div>)}</dl>
             {c.can.manage && <div className="mt-3 rounded-lg bg-slate-50 p-2 text-sm dark:bg-white/5">
-              {pw ? <div className="space-y-1"><div className="flex justify-between"><span className="text-slate-500">PPPoE password</span><span className="font-mono">{pw.pppoe_password || "—"}</span></div><p className="text-xs text-slate-500">{pw.note}</p></div>
+              {pw ? <div className="space-y-1"><div className="flex justify-between"><span className="text-slate-500">PPPoE password</span><Secret value={pw.pppoe_password} /></div><p className="text-xs text-slate-500">{pw.note}</p></div>
                 : <button className="flex items-center gap-1.5 link" onClick={async () => { try { setPw(await post(`/ops/customers/${id}/passwords/`)); } catch (e) { toast(err(e), "error"); } }}><KeyRound className="h-4 w-4" />Show PPPoE password (recorded)</button>}
             </div>}
             <div className="mt-4 grid grid-cols-2 gap-2">

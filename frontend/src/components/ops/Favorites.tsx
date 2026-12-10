@@ -6,7 +6,7 @@ import { Suspense, useEffect, useMemo, useState } from "react";
 import ResourcePage, { dateCol, statusCol } from "@/components/ResourcePage";
 import TabbedPage from "@/components/TabbedPage";
 import { confirmAction } from "@/components/Dialogs";
-import { Alert, Badge, Button, Card, ErrorState, Field, Input, Loading, Modal, PageHeader, Pagination, Select, Stat, Table, Textarea, useToast } from "@/components/ui";
+import { Alert, Badge, Button, Card, ErrorState, Field, Input, Loading, Modal, PageHeader, Pagination, SecretScript, Select, Stat, Table, Textarea, useToast } from "@/components/ui";
 import { API_BASE, api, download, post, tokens, upload } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { dt, kes, num, money } from "@/lib/format";
@@ -211,7 +211,7 @@ function InstallSteps({ data, replace }: { data: any; replace?: boolean }) {
   return (<div className="space-y-3 text-sm">
     {replace && <Alert tone="warning">Switch OFF the old router first and leave it off. The new one uses the same details; if both are on they knock each other offline.</Alert>}
     <p><b>1.</b> On the new MikroTik (with internet: <code>ping 8.8.8.8</code> works), open New Terminal and paste:</p>
-    <pre className="whitespace-pre-wrap break-all rounded bg-slate-900 p-3 text-xs text-slate-100">{data.command}</pre>
+    <SecretScript text={data.command} className="whitespace-pre-wrap break-all rounded bg-slate-900 p-3 text-xs text-slate-100" />
     <Button size="sm" variant="outline" onClick={() => navigator.clipboard.writeText(data.command)}>Copy command</Button>
     <p className="text-xs text-slate-500">This link works for {data.expires_in_minutes} minutes. Generate again if it expires.</p>
     <p><b>"device mode not allowed"?</b> Newer models (hAP lite, RB951) start in Home mode. Run this, power the router off and on, then run the install command again:</p>

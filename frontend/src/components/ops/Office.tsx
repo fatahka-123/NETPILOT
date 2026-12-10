@@ -6,7 +6,7 @@ import { AreaSeries, Bars, MoneyChart } from "@/components/Charts";
 import ResourcePage, { dateCol, statusCol } from "@/components/ResourcePage";
 import TabbedPage from "@/components/TabbedPage";
 import { ask, confirmAction } from "@/components/Dialogs";
-import { Alert, Badge, Button, Card, ErrorState, Field, Input, Loading, Modal, PageHeader, Select, Stat, Table, Textarea, useToast } from "@/components/ui";
+import { Alert, Badge, Button, Card, ErrorState, Field, Input, Loading, Modal, PageHeader, Select, Stat, Table, Textarea, useToast, Secret } from "@/components/ui";
 import { api, download, post, tokens } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { dt, kes, num, money, moneyText } from "@/lib/format";
@@ -122,7 +122,7 @@ export function PaymentBackup() {
       {isOwner(user) && <Card title="Connect a phone"><Button onClick={async () => { try { setMade(await post("/ops/sms-forwarders/", { name: "Backup phone" })); setK(k + 1); } catch (e) { toast(err(e), "error"); } }}>Connect a phone</Button>
         {made && <div className="mt-4 space-y-2 text-sm"><Alert tone="warning">Copy these now — the key is shown only once.</Alert>
           <p>In the SMS forwarder app, forward messages from <b>MPESA</b> to:</p><pre className="rounded bg-slate-900 p-2 text-xs text-slate-100">{made.post_url}</pre>
-          <p>Header <code>X-NetPilot-Phone</code>:</p><pre className="break-all rounded bg-slate-900 p-2 text-xs text-slate-100">{made.token}</pre>
+          <p>Header <code>X-NetPilot-Phone</code>:</p><div className="rounded bg-slate-100 p-2 text-xs dark:bg-white/5"><Secret value={made.token} /></div>
           <p>Body: <code>{"{\"message\": \"%text%\"}"}</code></p></div>}</Card>}
       <ResourcePage key={k} title="Connected phones" endpoint="/ops/sms-forwarders/" canDelete={isOwner(user)} columns={[{ key: "name", label: "Phone" }, { key: "till_or_number", label: "Receives on" }, { key: "is_active", label: "On", render: (r: any) => r.is_active ? "yes" : "no" }, dateCol("last_seen_at", "Last message")]} />
       <Card title="Payments received on the backup phone"><Table rows={(recv.data || []).map((r: any) => ({ id: r.receipt, ...r }))} empty="Nothing yet." columns={[dateCol("date", "When"), { key: "receipt", label: "M-Pesa code" }, { key: "amount", label: "Amount", render: (r: any) => money(r.amount) }, { key: "phone", label: "From" }, { key: "name", label: "Name" }, { key: "status", label: "Result" }]} /></Card>

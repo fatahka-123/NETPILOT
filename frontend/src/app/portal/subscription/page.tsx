@@ -3,7 +3,7 @@ import UnpaidOrders from "@/components/UnpaidOrders";
 import { serviceSubscription } from "@/lib/subscriptions";
 import { Eye } from "lucide-react";
 import { useState } from "react";
-import { Alert, Badge, Button, Card, Empty, Field, Input, Loading, Modal, PageHeader, Select, Table, useToast } from "@/components/ui";
+import { Alert, Badge, Button, Card, Empty, Field, Input, Loading, Modal, PageHeader, Select, Table, useToast, Secret } from "@/components/ui";
 import { get, post } from "@/lib/api";
 import { dt, kes } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
@@ -54,7 +54,7 @@ export default function SubscriptionPage() {
             }}><Eye className="h-4 w-4" />Router login details</Button>}
             <Button variant="ghost" onClick={() => setModal("cancel")} className="text-red-600">Request cancellation</Button>
           </div>
-          {creds && <Alert tone="info" className="mt-4">PPPoE username <b className="font-mono">{creds.username}</b> · password <b className="font-mono">{creds.password}</b>. Keep these private.</Alert>}
+          {creds && <Alert tone="info" className="mt-4">PPPoE username <b className="font-mono">{creds.username}</b> · password <Secret value={creds.password} />. Keep these private.</Alert>}
         </Card>
         <Card title="History">
           <ul className="max-h-80 space-y-2 overflow-y-auto text-sm">{(events.data ?? []).map((e: any) => <li key={e.id}><Badge tone="blue">{e.event}</Badge><span className="ml-2 text-slate-500">{dt(e.created_at)}</span></li>)}</ul>

@@ -9,7 +9,7 @@ import { post } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { dt } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
-import { Alert, Badge, Button, Card, ErrorState, Field, Input, Loading, Modal, PageHeader, Select, Stat, Table, useToast } from "./ui";
+import { Alert, Badge, Button, Card, ErrorState, Field, Input, Loading, Modal, PageHeader, SecretScript, Select, Stat, Table, useToast } from "./ui";
 
 function ago(v?: string | null) {
   if (!v) return "never";
@@ -149,7 +149,7 @@ export default function CustomerRoutersBoard() {
 
       <Modal open={!!boot} onClose={() => setBoot(null)} title={`Setup script for ${boot?.router?.serial_number ?? ""}`} wide>
         <Alert tone="warning" className="mb-3"><ShieldCheck className="mr-1 inline h-4 w-4" />Shown <b>once</b>. Paste it into this router (Winbox → New Terminal) in the store. It holds a one-time key: the router can only use it for the customer it's assigned to, after they've paid. If it's lost, issue a new setup key.</Alert>
-        <pre className="max-h-72 overflow-auto rounded-xl bg-slate-950 p-3 text-xs text-emerald-200" data-testid="bootstrap">{boot?.bootstrap}</pre>
+        <div data-testid="bootstrap"><SecretScript text={boot?.bootstrap} className="max-h-72 overflow-auto rounded-xl bg-slate-950 p-3 text-xs text-emerald-200" /></div>
         <div className="mt-3 flex gap-2">
           <Button onClick={() => copy(boot?.bootstrap)}><Copy className="h-4 w-4" />Copy</Button>
           <Button variant="outline" onClick={() => download(boot?.bootstrap, `netpilot-setup-${boot?.router?.serial_number}.rsc`)}><Download className="h-4 w-4" />Download</Button>

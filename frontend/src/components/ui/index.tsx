@@ -1,10 +1,11 @@
 "use client";
 import clsx from "clsx";
-import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, Eye, EyeOff, Info, Loader2, X } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, Copy, Eye, EyeOff, Info, Loader2, X } from "lucide-react";
 import Link from "next/link";
 import { createContext, isValidElement, useCallback, useContext, useEffect, useState } from "react";
 import { MoneyText, title as titleCase } from "@/lib/format";
 import { useHideMoney } from "@/lib/hideMoney";
+import { useSecretsShown } from "@/lib/secrets";
 
 /* ---------------------------------------------------------------- Button */
 type BtnProps = React.ButtonHTMLAttributes<HTMLButtonElement> & {
@@ -130,7 +131,69 @@ export function Field({ label, error, hint, children, className }: { label?: str
     </label>
   );
 }
-export const Input = (p: React.InputHTMLAttributes<HTMLInputElement>) => <input {...p} className={clsx("input", p.className)} />;
+export function Input(p: React.InputHTMLAttributes<HTMLInputElement>) {
+  if (p.type !== "password") return <input {...p} className={clsx("input", p.className)} />;
+  return <PasswordInput {...p} />;
+}
+
+/** Eye button shared by every password box and shown secret: one click shows or hides all of them. */
+export function SecretEye({ className }: { className?: string }) {
+  const [shown, toggle] = useSecretsShown();
+  return (
+    <button type="button" onClick={(e) => { e.preventDefault(); toggle(); }} data-secret-eye aria-pressed={shown}
+      aria-label={shown ? "Hide passwords" : "Show passwords"} title={shown ? "Hide passwords" : "Show passwords (hides again after a minute)"}
+      className={clsx("rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white", className)}>
+      {shown ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+    </button>
+  );
+}
+
+function PasswordInput({ className, ...p }: React.InputHTMLAttributes<HTMLInputElement>) {
+  const [shown] = useSecretsShown();
+  const width = (className || "").split(/\s+/).filter((c) => /^(flex-1|w-|max-w-|min-w-|grow)/.test(c));
+  return (
+    <span className={clsx("relative block", width.length ? width : "w-full")}>
+      <input {...p} type={shown ? "text" : "password"} autoComplete={p.autoComplete ?? "new-password"} spellCheck={false}
+        className={clsx("input pr-10", className)} />
+      <SecretEye className="absolute right-1.5 top-1/2 -translate-y-1/2" />
+    </span>
+  );
+}
+
+/** Hides the passwords and keys inside a setup script or command until the eye is clicked. Copy/Download
+ *  buttons next to it still use the real text. */
+const SECRET_IN_SCRIPT = /((?:password|passphrase|secret|api[-_]?key|token|psk)\s*=\s*)("(?:[^"\\]|\\.)*"|'[^']*'|[^\s"';\\]+)/gi;
+export function maskScript(text: string) {
+  return (text || "").replace(SECRET_IN_SCRIPT, (_m, k) => `${k}••••••••`).replace(/(\/install\/)([A-Za-z0-9_\-:.]{8,})/g, "$1••••••••");
+}
+export function SecretScript({ text, className }: { text?: string | null; className?: string }) {
+  const [shown] = useSecretsShown();
+  const masked = maskScript(text || "");
+  const hasSecret = masked !== (text || "");
+  return (
+    <div className="relative">
+      <pre className={className} data-secret-script>{shown || !hasSecret ? text : masked}</pre>
+      {hasSecret && <div className="absolute right-2 top-2 flex items-center gap-1 rounded-lg bg-white/90 px-1 text-xs text-slate-600 shadow dark:bg-navy-900/90 dark:text-slate-300">
+        <span className="pl-1">{shown ? "Passwords shown" : "Passwords hidden"}</span><SecretEye /></div>}
+    </div>
+  );
+}
+
+/** A password or key NetPilot shows you (new login details, PPPoE password, a key shown once): dots until the
+ *  eye is clicked, with a Copy button that works either way. */
+export function Secret({ value, className }: { value?: string | null; className?: string }) {
+  const [shown] = useSecretsShown();
+  const toast = useContext(ToastCtx);
+  if (!value) return <span className={className}>—</span>;
+  return (
+    <span className={clsx("inline-flex max-w-full items-center gap-1 align-middle", className)}>
+      <span className="break-all font-mono" data-secret>{shown ? value : "•".repeat(Math.min(12, Math.max(8, value.length)))}</span>
+      <SecretEye />
+      <button type="button" aria-label="Copy" title="Copy" onClick={(e) => { e.preventDefault(); navigator.clipboard?.writeText(value); toast?.("Copied", "success"); }}
+        className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white"><Copy className="h-4 w-4" /></button>
+    </span>
+  );
+}
 export const Textarea = (p: React.TextareaHTMLAttributes<HTMLTextAreaElement>) => <textarea rows={4} {...p} className={clsx("input", p.className)} />;
 export function Select({ options, placeholder, ...p }: React.SelectHTMLAttributes<HTMLSelectElement> & { options: (string | { value: any; label: string })[]; placeholder?: string }) {
   return (

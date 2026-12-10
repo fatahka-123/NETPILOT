@@ -2,7 +2,7 @@
 import { ask, confirmAction } from "@/components/Dialogs";
 import { Download, Folder, Share2, Trash2, Upload } from "lucide-react";
 import { useRef, useState } from "react";
-import { Alert, Badge, Button, Card, Field, Input, Loading, Modal, PageHeader, Table, useToast } from "@/components/ui";
+import { Alert, Badge, Button, Card, Field, Input, Loading, Modal, PageHeader, Table, useToast, Secret } from "@/components/ui";
 import { del, download, post, upload } from "@/lib/api";
 import { dt } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
@@ -55,7 +55,7 @@ export default function CloudPage() {
         <Button size="sm" variant="outline" className="mt-3" onClick={() => setDevice({ name: "" })}>Add backup device</Button>
       </Card>
       <Modal open={!!device} onClose={() => setDevice(null)} title="Add backup device">
-        {device?.token ? <Alert tone="success">Copy this backup key into the backup app on <b>{device.name}</b> now — it won't be shown again: <span className="mt-1 block break-all font-mono">{device.token}</span></Alert> : (
+        {device?.token ? <Alert tone="success">Copy this backup key into the backup app on <b>{device.name}</b> now — it won't be shown again: <span className="mt-1 block"><Secret value={device.token} /></span></Alert> : (
           <form className="space-y-3" onSubmit={async (e) => { e.preventDefault(); const r = await post("/cloud/backups/", { device_name: device?.name || "My device" }); setDevice({ name: device?.name || "My device", token: r.client_token }); acct.reload(); }}>
             <Field label="Device name"><Input value={device?.name || ""} onChange={(e) => setDevice({ name: e.target.value })} placeholder="e.g. Office laptop" required /></Field>
             <div className="flex justify-end"><Button type="submit">Create backup key</Button></div>

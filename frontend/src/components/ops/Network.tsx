@@ -159,8 +159,8 @@ function AcsDevices() {
       actions={[{ label: "Change / restart", onClick: (d: any) => setDev(d) }]} />
     <Modal open={!!dev} onClose={() => setDev(null)} title={`Send to ${dev?.serial}`}>
       <div className="space-y-3"><Field label="What"><Select value={f.kind} onChange={(e) => setF({ kind: e.target.value })} options={[{ value: "wifi", label: "Change Wi-Fi name/password" }, { value: "pppoe", label: "Change PPPoE login" }, { value: "reboot", label: "Restart" }, { value: "factory_reset", label: "Factory reset (owner)" }]} /></Field>
-        {f.kind === "wifi" && <><Field label="Wi-Fi name"><Input value={f.ssid || ""} onChange={(e) => setF({ ...f, ssid: e.target.value })} /></Field><Field label="Wi-Fi password"><Input value={f.wifi_password || ""} onChange={(e) => setF({ ...f, wifi_password: e.target.value })} /></Field></>}
-        {f.kind === "pppoe" && <><Field label="Username"><Input value={f.username || ""} onChange={(e) => setF({ ...f, username: e.target.value })} /></Field><Field label="Password"><Input value={f.password || ""} onChange={(e) => setF({ ...f, password: e.target.value })} /></Field></>}
+        {f.kind === "wifi" && <><Field label="Wi-Fi name"><Input value={f.ssid || ""} onChange={(e) => setF({ ...f, ssid: e.target.value })} /></Field><Field label="Wi-Fi password"><Input type="password" value={f.wifi_password || ""} onChange={(e) => setF({ ...f, wifi_password: e.target.value })} /></Field></>}
+        {f.kind === "pppoe" && <><Field label="Username"><Input value={f.username || ""} onChange={(e) => setF({ ...f, username: e.target.value })} /></Field><Field label="Password"><Input type="password" value={f.password || ""} onChange={(e) => setF({ ...f, password: e.target.value })} /></Field></>}
         <Button onClick={async () => { try { await post(`/ops/acs-devices/${dev.id}/command/`, f); toast("Queued for the device's next check-in", "success"); setDev(null); setK(k + 1); } catch (e) { toast(err(e), "error"); } }}>Send</Button></div>
     </Modal>
   </div>);

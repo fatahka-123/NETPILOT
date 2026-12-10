@@ -8,7 +8,7 @@ import { CheckCircle2, Clock, Gift, KeyRound, Smartphone, Tv, Wifi } from "lucid
 import { useParams, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
 import ThemeSwitcher from "@/components/ThemeSwitcher";
-import { Alert, Button, Field, Input, Loading, Spinner } from "@/components/ui";
+import { Alert, Button, Field, Input, Loading, Spinner, Secret } from "@/components/ui";
 import { get, post } from "@/lib/api";
 import { kes, validKePhone } from "@/lib/format";
 import { usePoll } from "@/lib/hooks";
@@ -32,7 +32,7 @@ function RouterLogin({ creds, loginUrl, dst, network }: { creds: Creds; loginUrl
     <div className="space-y-3 text-center">
       <CheckCircle2 className="mx-auto h-12 w-12 text-emerald-500" />
       <p className="text-lg font-semibold">{url ? "You're connected" : "Payment received — your code is ready"}</p>
-      <div className="rounded-xl bg-slate-100 p-3 font-mono text-sm dark:bg-white/5">Code: <b>{creds.username}</b><br />Password: <b>{creds.password}</b></div>
+      <div className="rounded-xl bg-slate-100 p-3 font-mono text-sm dark:bg-white/5">Code: <b>{creds.username}</b><br />Password: <Secret value={creds.password} /></div>
       {creds.expires_at && <p className="text-sm text-slate-500">Valid until {new Date(creds.expires_at).toLocaleString("en-KE")}</p>}
       <p className="text-xs text-slate-500">Save this code — you can use it to reconnect on this hotspot until it expires.</p>
       {url ? <form ref={form} method="post" action={url}><input type="hidden" name="username" value={creds.username} /><input type="hidden" name="password" value={creds.password} /><input type="hidden" name="dst" value={dst || (typeof window !== "undefined" ? window.location.origin : "")} /><Button type="submit" className="w-full">Continue to the internet</Button></form>
