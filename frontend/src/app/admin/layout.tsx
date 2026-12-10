@@ -17,6 +17,9 @@ const FAVOURITES = [`${O}/auto-notifications`, `${O}/acs`, `${O}/tutorials`, `${
   `${O}/routers`, `${O}/ip-addresses`, `${O}/customer-map`, `${O}/troubleshoot`, "/ai", `${O}/import`, "/admin/customer-routers", `${O}/ppp`,
   `${O}/device-passes`, `${O}/cleanup`, `${O}/leads`, `${O}/expired-check`, `${O}/print-vouchers`, `${O}/self-install`, "/admin/hotspot/access-points"];
 
+// Suggested quick actions (up to 6) — each person can change theirs from the top bar or the dashboard.
+const QUICK = ["/admin/customers", `${O}/users-directory`, "/admin/hotspot/vouchers", `${O}/print-vouchers`, `${O}/messages`, `${O}/routers`];
+
 const NAV = [
   { items: [{ href: "/admin", label: "Dashboard", icon: LayoutDashboard, code: "dashboard.view" }] },
   { title: "Customers", icon: Users, items: [
@@ -149,5 +152,5 @@ const NAV = [
 ];
 
 export default function Layout({ children }: { children: React.ReactNode }) {
-  return <AppShell portal="Admin Command Centre" nav={NAV} favourites={FAVOURITES} allow={(_, role) => STAFF_ROLES.includes(role)}>{children}</AppShell>;
+  return <AppShell portal="Admin Command Centre" nav={NAV} favourites={FAVOURITES} quickActions={QUICK} allow={(_, role) => STAFF_ROLES.includes(role)}>{children}</AppShell>;
 }

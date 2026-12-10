@@ -23,6 +23,33 @@ def _payments(service=None, router=None):
     return qs
 
 
+def refresh_online(router_id=None):
+    """Ask the routers who is connected right now (PPPoE/Static) and update the Wi-Fi sessions, so the online
+    counts are current instead of waiting for the next automatic check."""
+    from apps.network.models import Router
+    from apps.network.monitoring import poll_router
+
+    routers = Router.objects.filter(is_managed=True)
+    if router_id:
+        routers = routers.filter(pk=router_id)
+    checked, failed, waiting = 0, [], 0
+    for r in routers:
+        try:
+            poll_router(r)
+            checked += 1
+            if r.management == "agent":
+                waiting += 1
+        except Exception as exc:  # noqa: BLE001 — one router down never stops the others
+            failed.append({"router": r.name, "error": str(exc)[:120]})
+    try:
+        from apps.hotspot.services import sync_usage
+
+        sync_usage()
+    except Exception:  # noqa: BLE001
+        pass
+    return {"checked": checked, "failed": failed, "via_agent": waiting}
+
+
 def dashboard(router_id=None):
     from apps.hotspot.models import HotspotPurchase, HotspotSession
     from apps.network.models import Router
@@ -82,14 +109,31 @@ def dashboard(router_id=None):
 
         start = today - timedelta(days=days - 1)
         rows = {}
-        for r in (UsageRecord.objects.filter(period_start__gte=start).annotate(d=TruncDate("period_start"))
-                  .values("d").annotate(down=Sum("bytes_in"), up=Sum("bytes_out"))):
-            rows[str(r["d"])] = int((r["down"] or 0) + (r["up"] or 0))
-        for r in (HotspotSession.objects.filter(started_at__gte=start).annotate(d=TruncDate("started_at"))
-                  .values("d").annotate(a=Sum("bytes_in"), b=Sum("bytes_out"))):
-            rows[str(r["d"])] = rows.get(str(r["d"]), 0) + int((r["a"] or 0) + (r["b"] or 0))
-        return [{"date": str((start + timedelta(days=i)).date()), "bytes": rows.get(str((start + timedelta(days=i)).date()), 0)}
-                for i in range(days)]
+        u = UsageRecord.objects.filter(period_start__gte=start)
+        if router_id:
+            u = u.filter(subscription__pppoe__router=router_id)
+        for r in u.annotate(d=TruncDate("period_start")).values("d").annotate(down=Sum("bytes_in"), up=Sum("bytes_out")):
+            x = rows.setdefault(str(r["d"]), [0, 0])
+            x[0] += int(r["down"] or 0)
+            x[1] += int(r["up"] or 0)
+        h = HotspotSession.objects.filter(started_at__gte=start)
+        if router_id:
+            h = h.filter(location__router=router_id)
+        for r in h.annotate(d=TruncDate("started_at")).values("d").annotate(a=Sum("bytes_in"), b=Sum("bytes_out")):
+            x = rows.setdefault(str(r["d"]), [0, 0])
+            x[0] += int(r["b"] or 0)  # the router's "out" is the guest's download
+            x[1] += int(r["a"] or 0)
+        out = []
+        for i in range(days):
+            day = str((start + timedelta(days=i)).date())
+            down, up = rows.get(day, [0, 0])
+            out.append({"date": day, "download": down, "upload": up, "bytes": down + up})
+        return out
+
+    def totals(series):
+        down = sum(x["download"] for x in series)
+        up = sum(x["upload"] for x in series)
+        return {"download": down, "upload": up, "total": down + up}
 
     best = (HotspotPurchase.objects.filter(status="paid", created_at__gte=month).values("product__name", "product__price")
             .annotate(sales=Count("id"), revenue=Sum("amount")).order_by("-revenue")[:10])
@@ -132,7 +176,8 @@ def dashboard(router_id=None):
         "routers": routers, "routers_online": len([r for r in routers if r["status"] == "online"]),
         "routers_offline": len([r for r in routers if r["status"] != "online"]),
         "mpesa": mpesa,
-        "usage_today": usage_since(today), "usage_week": daily_series(7), "usage_month": daily_series(30),
+        "usage_today": usage_since(today), "usage_week": (week := daily_series(7)), "usage_month": (mon := daily_series(30)),
+        "usage_week_total": totals(week), "usage_month_total": totals(mon),
         "best_sellers": best[:10], "top_users": top,
         "at": now,
     }

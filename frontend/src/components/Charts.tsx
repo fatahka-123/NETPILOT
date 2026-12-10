@@ -1,5 +1,5 @@
 "use client";
-import { Area, AreaChart, Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Area, AreaChart, Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
 const AXIS = { fontSize: 11, fill: "var(--chart-axis)" };
 export const CHART_1 = "var(--chart-1)";
@@ -67,5 +67,22 @@ export function Gauge({ value, label, max = 100 }: { value: number | null; label
       </svg>
       {label && <p className="text-sm font-medium text-slate-500">{label}</p>}
     </div>
+  );
+}
+
+/** Side-by-side bars for several values per label (e.g. download and upload per day), with a legend. */
+export function GroupBars({ data, x, ys, height = 240, format, stacked }: { data: any[]; x: string; ys: { key: string; color: string; name?: string }[]; height?: number; format?: (v: any) => string; stacked?: boolean }) {
+  if (!data?.length) return <p className="py-10 text-center text-sm text-slate-500">No data yet.</p>;
+  return (
+    <ResponsiveContainer width="100%" height={height}>
+      <BarChart data={data} margin={{ left: 0, right: 8, top: 8 }}>
+        <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" vertical={false} />
+        <XAxis dataKey={x} tick={AXIS} tickLine={false} axisLine={false} minTickGap={12} />
+        <YAxis tick={AXIS} tickLine={false} axisLine={false} width={56} tickFormatter={format} />
+        <Tooltip formatter={(v: any) => (format ? format(v) : v)} />
+        <Legend wrapperStyle={{ fontSize: 12 }} />
+        {ys.map((s, i) => <Bar key={s.key} dataKey={s.key} name={s.name || s.key} fill={s.color} stackId={stacked ? "a" : undefined} radius={stacked && i < ys.length - 1 ? [0, 0, 0, 0] : [4, 4, 0, 0]} />)}
+      </BarChart>
+    </ResponsiveContainer>
   );
 }

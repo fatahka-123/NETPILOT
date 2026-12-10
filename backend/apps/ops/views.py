@@ -866,6 +866,12 @@ class RadiusLogView(views.APIView):
 
 
 class ReportsView(views.APIView):
+    def post(self, request, name):
+        if name != "refresh-online":
+            raise ValidationError("Unknown action.")
+        need(request.user, "dashboard.view", "network.view")
+        return response.Response(reports.refresh_online(to_int(request.data.get("router"), 0) or None))
+
     def get(self, request, name):
         q = request.query_params
         if name == "dashboard":

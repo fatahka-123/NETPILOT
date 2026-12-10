@@ -1,9 +1,12 @@
 "use client";
+import { Eye, EyeOff, RefreshCw, Settings2, Zap } from "lucide-react";
 import { Activity, AlertTriangle, ClipboardList, Router, Router as RouterIcon, Server, ShieldAlert, TrendingDown, TrendingUp, UserCheck, UserPlus, Users, Wallet, Wifi, Wrench } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { AreaSeries, Bars } from "@/components/Charts";
-import { Card, DemoBadge, ErrorState, Loading, PageHeader, Select, Stat, Table } from "@/components/ui";
+import { AreaSeries, Bars, GroupBars } from "@/components/Charts";
+import { useQuickActions } from "@/components/AppShell";
+import { Button, Card, DemoBadge, ErrorState, Loading, PageHeader, Select, Stat, Table, useToast } from "@/components/ui";
+import { post } from "@/lib/api";
 import { dt, kes, mbps, num } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 import { useAuth } from "@/lib/auth";
@@ -41,14 +44,84 @@ function SecurityBanner() {
 const bytes = (n: number) => { if (!n) return "0 B"; const u = ["B", "KB", "MB", "GB", "TB"]; const i = Math.min(4, Math.floor(Math.log(n) / Math.log(1024))); return `${(n / 1024 ** i).toFixed(i ? 1 : 0)} ${u[i]}`; };
 
 /** Day-to-day view, arranged like an ISP billing panel: routers, money, who's online, data, best sellers. */
+/** Remembered on this browser: hide an amount (e.g. income) from anyone looking over your shoulder. */
+function useHidden(key: string): [boolean, () => void] {
+  const [h, setH] = useState(false);
+  useEffect(() => { try { setH(localStorage.getItem(key) === "1"); } catch { /* private mode */ } }, [key]);
+  return [h, () => { const n = !h; setH(n); try { localStorage.setItem(key, n ? "1" : "0"); } catch { /* private mode */ } }];
+}
+
+function QuickActions() {
+  const { quick, manage } = useQuickActions();
+  return (
+    <Card title="Quick actions" action={<button onClick={manage} className="flex items-center gap-1 text-sm link"><Settings2 className="h-4 w-4" />Manage</button>}>
+      {quick.length === 0 ? (
+        <div className="flex items-center justify-between gap-3 text-sm text-slate-500"><span>No quick actions yet — pick up to 6 pages you open most.</span><Button size="sm" onClick={manage}>Add quick actions</Button></div>
+      ) : (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6" data-testid="quick-actions">
+          {quick.map((q) => {
+            const Icon = q.icon || Zap;
+            return (
+              <Link key={q.href} href={q.href} className="flex flex-col items-center gap-2 rounded-xl border border-slate-200 px-3 py-4 text-center text-sm font-medium transition hover:-translate-y-0.5 hover:border-electric-400 hover:bg-electric-50/50 dark:border-white/10 dark:hover:bg-electric-500/10">
+                <span className="rounded-xl bg-electric-50 p-2.5 text-electric-600 dark:bg-electric-500/10"><Icon className="h-5 w-5" /></span>{q.label}
+              </Link>
+            );
+          })}
+        </div>
+      )}
+    </Card>
+  );
+}
+
+/** One data-use card: total, and a button that reveals upload and download (with a split chart). */
+function UsageCard({ title, total, series, href, chart }: { title: string; total: any; series?: any[]; href: string; chart?: boolean }) {
+  const [split, setSplit] = useState(false);
+  const gb = (v: number) => `${v} GB`;
+  const rows = (series || []).map((x: any) => ({ day: x.date.slice(5), download: +(x.download / 1e9).toFixed(2), upload: +(x.upload / 1e9).toFixed(2), total: +(x.bytes / 1e9).toFixed(2) }));
+  return (
+    <Card title={title} action={<button className="text-xs link" onClick={() => setSplit(!split)} aria-expanded={split}>{split ? "Hide upload & download" : "Show upload & download"}</button>}>
+      <dl className="grid grid-cols-3 gap-2 text-center text-sm">
+        {split && <div className="rounded-lg bg-sky-50 p-2 dark:bg-sky-500/10"><dt className="text-xs text-slate-500">↑ Upload</dt><dd className="font-semibold" data-testid="usage-up">{bytes(total.upload)}</dd></div>}
+        {split && <div className="rounded-lg bg-emerald-50 p-2 dark:bg-emerald-500/10"><dt className="text-xs text-slate-500">↓ Download</dt><dd className="font-semibold" data-testid="usage-down">{bytes(total.download)}</dd></div>}
+        <div className={`rounded-lg bg-slate-50 p-2 dark:bg-white/5 ${split ? "" : "col-span-3"}`}><dt className="text-xs text-slate-500">Total</dt><dd className="font-semibold">{bytes(total.total)}</dd></div>
+      </dl>
+      {chart && <div className="mt-3">
+        {split ? <GroupBars data={rows} x="day" ys={[{ key: "download", name: "Download", color: "#10b981" }, { key: "upload", name: "Upload", color: "#0ea5e9" }]} format={gb} height={190} />
+          : <GroupBars data={rows} x="day" ys={[{ key: "total", name: "Total", color: "var(--chart-1)" }]} format={gb} height={190} />}
+      </div>}
+      {split && chart && rows.length > 0 && (
+        <details className="mt-2 text-xs"><summary className="cursor-pointer text-slate-500">Day by day</summary>
+          <table className="mt-1 w-full"><thead><tr className="text-slate-500"><th className="text-left">Day</th><th className="text-right">↑ Upload</th><th className="text-right">↓ Download</th><th className="text-right">Total</th></tr></thead>
+            <tbody>{[...(series || [])].reverse().map((x: any) => <tr key={x.date}><td>{x.date.slice(5)}</td><td className="text-right">{bytes(x.upload)}</td><td className="text-right">{bytes(x.download)}</td><td className="text-right">{bytes(x.bytes)}</td></tr>)}</tbody></table>
+        </details>
+      )}
+      <Link className="link mt-3 inline-block text-sm" href={href}>Who used it →</Link>
+    </Card>
+  );
+}
+
 function OperationsBoard() {
   const [router, setRouter] = useState("");
   const { data: d, loading, error, reload } = useApi<any>(`/ops/reports/dashboard/${router ? `?router=${router}` : ""}`, [router]);
+  const [hideToday, toggleToday] = useHidden("np-hide-income-today");
+  const [hideMonth, toggleMonth] = useHidden("np-hide-income-month");
+  const [refreshing, setRefreshing] = useState(false);
+  const toast = useToast();
+  const refreshOnline = async () => {
+    setRefreshing(true);
+    try {
+      const r = await post("/ops/reports/refresh-online/", router ? { router } : {});
+      await reload();
+      toast(r.failed?.length ? `Updated ${r.checked} router(s); couldn't reach ${r.failed.map((f: any) => f.router).join(", ")}`
+        : r.via_agent ? `Online users updated. ${r.via_agent} router(s) answer through the site agent within a minute.` : "Online users updated", r.failed?.length ? "error" : "success");
+    } catch (e: any) { toast(e?.message || "Couldn't refresh", "error"); }
+    setRefreshing(false);
+  };
   if (loading && !d) return <Loading />;
   if (error) return <ErrorState error={error} retry={reload} />;
-  const tiles: [string, any, any, string, string][] = [
-    ["Income today", kes(d.income_today), Wallet, "/admin/ops/reports?tab=daily", "blue"],
-    ["Income this month", kes(d.income_month), TrendingUp, "/admin/ops/reports?tab=period", "green"],
+  const tiles: [string, any, any, string, string, (() => void)?, boolean?][] = [
+    ["Income today", hideToday ? "KES ••••" : kes(d.income_today), Wallet, "/admin/ops/reports?tab=daily", "blue", toggleToday, hideToday],
+    ["Income this month", hideMonth ? "KES ••••" : kes(d.income_month), TrendingUp, "/admin/ops/reports?tab=period", "green", toggleMonth, hideMonth],
     ["Active / expired", `${num(d.active)} / ${num(d.expired)}`, UserCheck, "/admin/ops/users/active", "amber"],
     ["Total users", num(d.total_users), Users, "/admin/customers", "slate"],
     ["Hotspot online", num(d.hotspot_online), Wifi, "/admin/ops/users/online?type=hotspot", "green"],
@@ -72,9 +145,18 @@ function OperationsBoard() {
         </div>
       </Card>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {tiles.map(([label, value, icon, href, tone]) => (
-          <Link key={label} href={href} className="block transition hover:-translate-y-0.5"><Stat label={label} value={value} icon={icon} tone={tone as any} hint="View all →" /></Link>
+        {tiles.map(([label, value, icon, href, tone, toggle, hidden]) => (
+          <div key={label} className="relative">
+            <Link href={href} className="block transition hover:-translate-y-0.5"><Stat label={label} value={value} icon={icon} tone={tone as any} hint="View all →" /></Link>
+            {toggle && <button onClick={toggle} aria-label={hidden ? `Show ${label.toLowerCase()}` : `Hide ${label.toLowerCase()}`} title={hidden ? "Show the amount" : "Hide the amount"}
+              className="absolute right-3 top-3 rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white">
+              {hidden ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button>}
+          </div>
         ))}
+      </div>
+      <div className="flex flex-wrap items-center justify-end gap-3 text-xs text-slate-500">
+        <span>Online counts as of {dt(d.at)}</span>
+        <Button size="sm" variant="outline" loading={refreshing} onClick={refreshOnline}><RefreshCw className="h-4 w-4" />Refresh online users</Button>
       </div>
       <div className="grid gap-6 lg:grid-cols-3">
         <Card title="M-Pesa payment prompts" action={<Link className="link text-sm" href="/admin/ops/reports?tab=stk">Check →</Link>}>
@@ -94,16 +176,9 @@ function OperationsBoard() {
         </Card>
       </div>
       <div className="grid gap-6 lg:grid-cols-3">
-        <Card title="Today's data usage">
-          <dl className="space-y-2 text-sm">
-            <div className="flex justify-between"><dt className="text-slate-500">Upload</dt><dd className="font-semibold">{bytes(d.usage_today.upload)}</dd></div>
-            <div className="flex justify-between"><dt className="text-slate-500">Download</dt><dd className="font-semibold">{bytes(d.usage_today.download)}</dd></div>
-            <div className="flex justify-between"><dt className="text-slate-500">Total</dt><dd className="font-semibold">{bytes(d.usage_today.total)}</dd></div>
-          </dl>
-          <Link className="link mt-3 inline-block text-sm" href="/admin/ops/data-usage?period=daily">Who used it →</Link>
-        </Card>
-        <Card title="Weekly data usage"><Bars data={d.usage_week.map((x: any) => ({ day: x.date.slice(5), gb: +(x.bytes / 1e9).toFixed(2) }))} x="day" y="gb" format={(v) => `${v} GB`} height={180} /></Card>
-        <Card title="Monthly data usage"><AreaSeries data={d.usage_month.map((x: any) => ({ day: x.date.slice(5), gb: +(x.bytes / 1e9).toFixed(2) }))} x="day" y="gb" format={(v) => `${v} GB`} height={180} /></Card>
+        <UsageCard title="Today's data usage" total={d.usage_today} href="/admin/ops/data-usage?period=daily" />
+        <UsageCard title="Weekly data usage" total={d.usage_week_total} series={d.usage_week} chart href="/admin/ops/data-usage?period=weekly" />
+        <UsageCard title="Monthly data usage" total={d.usage_month_total} series={d.usage_month} chart href="/admin/ops/data-usage?period=monthly" />
       </div>
       <div className="grid gap-6 lg:grid-cols-2">
         <Card title="Best-selling packages this month">
@@ -125,6 +200,7 @@ export default function Dashboard() {
     <div>
       <SecurityBanner />
       <PageHeader title="Dashboard" subtitle="Routers, money and who's online right now" />
+      <div className="mb-6"><QuickActions /></div>
       <OperationsBoard />
       <h2 className="mb-4 mt-10 text-lg font-bold">Business overview</h2>
       <Executive />

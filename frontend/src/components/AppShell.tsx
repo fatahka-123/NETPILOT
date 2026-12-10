@@ -1,14 +1,14 @@
 "use client";
 import { accountHref, canOpen, portalFor } from "@/lib/portals";
 import clsx from "clsx";
-import { Bell, ChevronRight, ExternalLink, LogOut, Menu, RefreshCw, Search, Star, X } from "lucide-react";
+import { Bell, ChevronDown, ChevronRight, ExternalLink, LogOut, Menu, RefreshCw, Search, Settings2, Star, X, Zap } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { useAutoRefresh } from "@/lib/hooks";
 import { STAFF_ROLES, homeFor, useAuth } from "@/lib/auth";
-import { Button, Loading } from "./ui";
+import { Button, Loading, Modal } from "./ui";
 import { Logo } from "./Logo";
 import ThemeSwitcher from "./ThemeSwitcher";
 
@@ -78,38 +78,74 @@ function LiveIndicator() {
   );
 }
 
+/** The bell: a panel that closes when you click anywhere else, press Escape or change page. Long messages fold to
+ *  two lines (tap "Show more"); tapping one marks it read and opens what it is about. */
 function NotificationBell() {
   const [count, setCount] = useState(0);
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<any[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [expanded, setExpanded] = useState<Record<number, boolean>>({});
+  const [onlyUnread, setOnlyUnread] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const path = usePathname();
+  const router = useRouter();
+  const loadCount = () => api("/notifications/inbox/unread_count/").then((d: any) => setCount(d.count)).catch(() => {});
+  const loadItems = async () => { setBusy(true); setItems((await api("/notifications/inbox/").catch(() => ({ results: [] }))).results || []); setBusy(false); };
+  useEffect(() => { loadCount(); const t = setInterval(loadCount, 30000); return () => clearInterval(t); }, []);
+  useEffect(() => { setOpen(false); }, [path]);
   useEffect(() => {
-    const load = () => api("/notifications/inbox/unread_count/").then((d: any) => setCount(d.count)).catch(() => {});
-    load();
-    const t = setInterval(load, 30000);
-    return () => clearInterval(t);
-  }, []);
-  const openPanel = async () => {
-    setOpen(!open);
-    if (!open) setItems((await api("/notifications/inbox/").catch(() => ({ results: [] }))).results);
+    if (!open) return;
+    const away = (e: MouseEvent | TouchEvent) => { if (box.current && !box.current.contains(e.target as Node)) setOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("mousedown", away); document.addEventListener("touchstart", away); document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("mousedown", away); document.removeEventListener("touchstart", away); document.removeEventListener("keydown", esc); };
+  }, [open]);
+  const toggle = () => { const next = !open; setOpen(next); if (next) { setExpanded({}); loadItems(); loadCount(); } };
+  const markRead = async (n: any) => {
+    if (n.read_at) return;
+    setItems((xs) => xs.map((x) => x.id === n.id ? { ...x, read_at: new Date().toISOString() } : x));
+    setCount((c) => Math.max(0, c - 1));
+    await api(`/notifications/inbox/${n.id}/mark_read/`, { method: "POST" }).catch(() => {});
   };
+  const markAll = async () => {
+    await api("/notifications/inbox/mark_all_read/", { method: "POST" }).catch(() => {});
+    setCount(0); setItems((xs) => xs.map((x) => ({ ...x, read_at: x.read_at || new Date().toISOString() })));
+  };
+  const shown = onlyUnread ? items.filter((n) => !n.read_at) : items;
   return (
-    <div className="relative">
-      <button onClick={openPanel} aria-label={`Notifications (${count} unread)`} className="relative rounded-xl p-2 text-slate-500 hover:bg-slate-100 dark:hover:bg-white/5">
+    <div className="relative" ref={box}>
+      <button onClick={toggle} aria-label={`Notifications (${count} unread)`} aria-expanded={open} className="relative rounded-xl p-2 text-slate-500 hover:bg-slate-100 dark:hover:bg-white/5">
         <Bell className="h-5 w-5" />
-        {count > 0 && <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white">{count}</span>}
+        {count > 0 && <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white">{count > 99 ? "99+" : count}</span>}
       </button>
       {open && (
-        <div className="card absolute right-0 top-12 z-40 w-80 p-2">
-          <div className="flex items-center justify-between px-2 py-1">
-            <p className="text-sm font-semibold">Notifications</p>
-            <button className="text-xs link" onClick={async () => { await api("/notifications/inbox/mark_all_read/", { method: "POST" }); setCount(0); }}>Mark all read</button>
+        <div role="dialog" aria-label="Notifications" className="card fixed inset-x-3 top-16 z-40 p-2 sm:absolute sm:inset-x-auto sm:right-0 sm:top-12 sm:w-96">
+          <div className="flex items-center justify-between gap-2 px-2 py-1">
+            <p className="text-sm font-semibold">Notifications {count > 0 && <span className="text-xs font-normal text-slate-500">· {count} unread</span>}</p>
+            <div className="flex items-center gap-3">
+              <button className="text-xs link" onClick={() => setOnlyUnread(!onlyUnread)}>{onlyUnread ? "Show all" : "Unread only"}</button>
+              {count > 0 && <button className="text-xs link" onClick={markAll}>Mark all read</button>}
+              <button aria-label="Close notifications" onClick={() => setOpen(false)} className="rounded p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-white/5"><X className="h-4 w-4" /></button>
+            </div>
           </div>
-          <div className="max-h-80 overflow-y-auto">
-            {items.length === 0 ? <p className="p-4 text-center text-sm text-slate-500">You're all caught up.</p> : items.map((n) => (
-              <div key={n.id} className={clsx("rounded-lg px-3 py-2 text-sm", !n.read_at && "bg-electric-50/60 dark:bg-electric-500/10")}>
-                <p className="font-medium">{n.title}</p><p className="text-slate-500">{n.body}</p>
-              </div>
-            ))}
+          <div className="max-h-[70vh] overflow-y-auto sm:max-h-96">
+            {busy && !items.length ? <p className="p-4 text-center text-sm text-slate-500">Loading…</p>
+              : shown.length === 0 ? <p className="p-4 text-center text-sm text-slate-500">{onlyUnread ? "No unread notifications." : "You're all caught up."}</p>
+              : shown.map((n) => {
+                const long = (n.body || "").length > 110;
+                const isOpen = !!expanded[n.id];
+                return (
+                  <div key={n.id} data-testid="notification" className={clsx("group rounded-lg px-3 py-2 text-sm", !n.read_at ? "bg-electric-50/60 dark:bg-electric-500/10" : "hover:bg-slate-50 dark:hover:bg-white/5")}>
+                    <button className="block w-full text-left" onClick={() => { markRead(n); if (n.link && n.link.startsWith("/")) { setOpen(false); router.push(n.link); } else if (long) setExpanded({ ...expanded, [n.id]: !isOpen }); }}>
+                      <span className="flex items-start justify-between gap-2"><span className="font-medium">{!n.read_at && <span className="mr-1.5 inline-block h-2 w-2 rounded-full bg-electric-500" />}{n.title}</span>
+                        {n.created_at && <span className="shrink-0 text-[11px] text-slate-400">{ago(n.created_at)}</span>}</span>
+                      <span className={clsx("mt-0.5 block whitespace-pre-line text-slate-500", long && !isOpen && "line-clamp-2")}>{n.body}</span>
+                    </button>
+                    {long && <button className="mt-0.5 text-xs link" onClick={() => { setExpanded({ ...expanded, [n.id]: !isOpen }); markRead(n); }}>{isOpen ? "Show less" : "Show more"}</button>}
+                  </div>
+                );
+              })}
           </div>
         </div>
       )}
@@ -117,7 +153,94 @@ function NotificationBell() {
   );
 }
 
-export default function AppShell({ nav, children, portal, allow, favourites = [] }: { nav: NavGroup[]; children: React.ReactNode; portal: string; allow?: (can: (c: string) => boolean, role: string) => boolean; favourites?: string[] }) {
+function ago(iso: string) {
+  const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
+  if (s < 60) return "now";
+  if (s < 3600) return `${Math.floor(s / 60)}m`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h`;
+  return `${Math.floor(s / 86400)}d`;
+}
+
+/* ---------------------------------------------------------------- Quick actions (up to 6 shortcuts you choose) */
+export const MAX_QUICK = 6;
+type QuickCtx = { items: NavItem[]; quick: NavItem[]; manage: () => void };
+const QuickContext = createContext<QuickCtx>({ items: [], quick: [], manage: () => {} });
+/** The quick actions of the portal you're in (shown in the top bar and on the dashboard). */
+export function useQuickActions() { return useContext(QuickContext); }
+
+function QuickActionsMenu() {
+  const { quick, manage } = useQuickActions();
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const path = usePathname();
+  useEffect(() => { setOpen(false); }, [path]);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node)) setOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("mousedown", away); document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", esc); };
+  }, [open]);
+  return (
+    <div className="relative" ref={box}>
+      <button onClick={() => setOpen(!open)} aria-expanded={open} className="flex items-center gap-1.5 rounded-xl px-2.5 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/5">
+        <Zap className="h-4 w-4 text-amber-500" /><span className="hidden whitespace-nowrap lg:inline">Quick actions</span><ChevronDown className="h-3.5 w-3.5" />
+      </button>
+      {open && (
+        <div className="card absolute right-0 top-12 z-40 w-64 p-1.5">
+          {quick.length === 0 ? <p className="px-3 py-3 text-sm text-slate-500">No quick actions yet</p> : quick.map((q) => {
+            const Icon = q.icon || Zap;
+            return <Link key={q.href} href={q.href} className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm hover:bg-slate-50 dark:hover:bg-white/5"><Icon className="h-4 w-4 text-electric-500" />{q.label}</Link>;
+          })}
+          <div className="my-1 border-t border-slate-100 dark:border-white/10" />
+          <button onClick={() => { setOpen(false); manage(); }} className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm text-slate-600 hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-white/5"><Settings2 className="h-4 w-4" />Manage quick actions</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function QuickActionsManager({ open, onClose, items, hrefs, setHrefs, defaults, groups }: { open: boolean; onClose: () => void; items: NavItem[]; hrefs: string[]; setHrefs: (v: string[]) => void; defaults: string[]; groups: NavGroup[] }) {
+  const [pick, setPick] = useState("");
+  const chosen = hrefs.map((h) => items.find((i) => i.href === h)).filter(Boolean) as NavItem[];
+  const move = (i: number, d: number) => { const xs = [...hrefs]; const j = i + d; if (j < 0 || j >= xs.length) return; [xs[i], xs[j]] = [xs[j], xs[i]]; setHrefs(xs); };
+  return (
+    <Modal open={open} onClose={onClose} title="Manage quick actions">
+      <div className="space-y-4">
+        <p className="text-sm text-slate-500">Up to {MAX_QUICK} shortcuts, chosen from the side menu. They show in the top bar and on the dashboard. We prefilled common ones — change them any time.</p>
+        <div className="space-y-1.5">
+          {chosen.length === 0 && <p className="text-sm text-slate-500">No quick actions yet.</p>}
+          {chosen.map((q, i) => (
+            <div key={q.href} className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-white/10">
+              <span className="flex-1">{q.label}</span>
+              <button aria-label={`Move ${q.label} up`} disabled={i === 0} onClick={() => move(i, -1)} className="rounded px-1.5 text-slate-500 disabled:opacity-30">↑</button>
+              <button aria-label={`Move ${q.label} down`} disabled={i === chosen.length - 1} onClick={() => move(i, 1)} className="rounded px-1.5 text-slate-500 disabled:opacity-30">↓</button>
+              <button aria-label={`Remove ${q.label}`} onClick={() => setHrefs(hrefs.filter((h) => h !== q.href))} className="rounded p-1 text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"><X className="h-4 w-4" /></button>
+            </div>
+          ))}
+        </div>
+        <div className="flex gap-2">
+          <select aria-label="Select a page" className="input flex-1" value={pick} onChange={(e) => setPick(e.target.value)}>
+            <option value="">— Choose from the side menu —</option>
+            {groups.map((g, gi) => (
+              <optgroup key={gi} label={g.title || "Menu"}>
+                {g.items.filter((i) => !hrefs.includes(i.href)).map((i) => <option key={i.href} value={i.href}>{i.label}</option>)}
+              </optgroup>
+            ))}
+          </select>
+          <Button disabled={!pick || hrefs.length >= MAX_QUICK} onClick={() => { setHrefs([...hrefs, pick]); setPick(""); }}>Add quick action</Button>
+        </div>
+        {hrefs.length >= MAX_QUICK && <p className="text-xs text-amber-600">That's the maximum of {MAX_QUICK}. Remove one to add another.</p>}
+        <div className="flex justify-between">
+          <button className="text-sm link" onClick={() => setHrefs(defaults)}>Reset to suggested</button>
+          <Button variant="outline" onClick={onClose}>Done</Button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+export default function AppShell({ nav, children, portal, allow, favourites = [], quickActions = [] }: { nav: NavGroup[]; children: React.ReactNode; portal: string; allow?: (can: (c: string) => boolean, role: string) => boolean; favourites?: string[]; quickActions?: string[] }) {
   const { user, loading, logout, switchAccount, can } = useAuth();
   const router = useRouter();
   const path = usePathname();
@@ -125,6 +248,8 @@ export default function AppShell({ nav, children, portal, allow, favourites = []
   const [menuQ, setMenuQ] = useState("");
   const [favs, setFavs] = useStored<string[]>(`np-favs-${portal}`, favourites);
   const [shut, setShut] = useStored<Record<string, boolean>>(`np-sections-${portal}`, {});
+  const [quickHrefs, setQuickHrefs] = useStored<string[]>(`np-quick-${portal}`, quickActions.slice(0, MAX_QUICK));
+  const [managing, setManaging] = useState(false);
 
   useEffect(() => { if (!loading && !user) router.replace(`/login?next=${encodeURIComponent(path)}`); }, [loading, user, router, path]);
   useEffect(() => { setOpen(false); }, [path]);
@@ -246,7 +371,12 @@ export default function AppShell({ nav, children, portal, allow, favourites = []
     </nav>
   );
 
+  const navItems = visible.flatMap((g) => g.items);
+  const quick = quickHrefs.map((h) => navItems.find((i) => i.href === h)).filter(Boolean).slice(0, MAX_QUICK) as NavItem[];
   return (
+    <QuickContext.Provider value={{ items: navItems, quick, manage: () => setManaging(true) }}>
+    <QuickActionsManager open={managing} onClose={() => setManaging(false)} items={navItems} hrefs={quickHrefs.filter((h) => navItems.some((i) => i.href === h))}
+      setHrefs={(v) => setQuickHrefs(v.slice(0, MAX_QUICK))} defaults={quickActions.filter((h) => navItems.some((i) => i.href === h)).slice(0, MAX_QUICK)} groups={visible} />
     <div className="min-h-screen lg:pl-64">
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 bg-navy-800 lg:block dark:bg-navy-900">{Sidebar}</aside>
       {open && (
@@ -260,6 +390,7 @@ export default function AppShell({ nav, children, portal, allow, favourites = []
         {user.permissions.length > 0 ? <GlobalSearch /> : <div className="flex-1" />}
         <div className="ml-auto flex items-center gap-1">
           {user.is_demo && <span className="mr-2 hidden rounded-full bg-violet-100 px-2.5 py-1 text-xs font-medium text-violet-700 sm:inline dark:bg-violet-500/15 dark:text-violet-300">Demo account</span>}
+          {quickActions.length > 0 && <QuickActionsMenu />}
           <LiveIndicator />
           <ThemeSwitcher />
           <NotificationBell />
@@ -286,5 +417,6 @@ export default function AppShell({ nav, children, portal, allow, favourites = []
               {firstAllowed && <Button className="mt-6" href={firstAllowed.href}>Go to {firstAllowed.label}</Button>}
             </div>) : children}</main>
     </div>
+    </QuickContext.Provider>
   );
 }
