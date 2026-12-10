@@ -147,20 +147,24 @@ def sync_failed_purchases(payment=None):
 
 
 @transaction.atomic
-def generate_batch(product, quantity, created_by, location=None, valid_days=90, name=""):
+def generate_batch(product, quantity, created_by, location=None, valid_days=90, name="", prefix="", length=8):
     if product.category != "hotspot":
         raise ValidationError("Vouchers can only be generated for hotspot products.")
     if not 1 <= quantity <= 5000:
         raise ValidationError("Quantity must be 1–5000.")
+    import re as _re
+
+    prefix = _re.sub(r"[^A-Z0-9]", "", str(prefix or "").upper())[:6]
+    length = max(6, min(12, int(length or 8)))
     owner = created_by is None or getattr(created_by, "role", "") in OWNER_ROLES
     batch = VoucherBatch.objects.create(name=name or f"{product.name} ×{quantity}", product=product, location=location,
                                         quantity=quantity, created_by=created_by,
                                         valid_until=timezone.now() + timedelta(days=valid_days),
                                         approved_by=created_by if owner else None,
-                                        approved_at=timezone.now() if owner else None)
+                                        approved_at=timezone.now() if owner else None, prefix=prefix)
     codes = set()
     while len(codes) < quantity:
-        c = Voucher.new_code()
+        c = (prefix + Voucher.new_code() + Voucher.new_code())[:len(prefix) + length]
         if c not in codes and not Voucher.objects.filter(code=c).exists():
             codes.add(c)
     Voucher.objects.bulk_create([Voucher(code=c, password=Voucher.new_code()[:6], product=product, batch=batch, location=location,

@@ -4,7 +4,7 @@
  * ?mac=…&ip=…&link-login-only=… (MikroTik hotspot variables). After a voucher is issued, credentials are posted to
  * the router's login URL so the router itself grants access (FreeRADIUS authorises the voucher).
  */
-import { CheckCircle2, Clock, Gift, KeyRound, Smartphone, Wifi } from "lucide-react";
+import { CheckCircle2, Clock, Gift, KeyRound, Smartphone, Tv, Wifi } from "lucide-react";
 import { useParams, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
 import ThemeSwitcher from "@/components/ThemeSwitcher";
@@ -48,7 +48,9 @@ function Portal() {
   const routerLogin = sp.get("link-login-only") || sp.get("link-login") || undefined;
   const [loc, setLoc] = useState<any>(null);
   const [err, setErr] = useState("");
-  const [step, setStep] = useState<"choose" | "phone" | "otp" | "pay" | "waiting" | "voucher" | "done">("choose");
+  const [step, setStep] = useState<"choose" | "phone" | "otp" | "pay" | "waiting" | "voucher" | "done" | "tv" | "tvwait" | "tvdone">("choose");
+  const [tv, setTv] = useState<any>({ device_mac: "", name: "" });
+  const [pass, setPass] = useState<any>(null);
   const [phone, setPhone] = useState("");
   const [code, setCode] = useState("");
   const [terms, setTerms] = useState(false);
@@ -58,7 +60,7 @@ function Portal() {
   const [purchase, setPurchase] = useState<any>(null);
   const [creds, setCreds] = useState<Creds | null>(null);
   const [busy, setBusy] = useState(false);
-  const [intent, setIntent] = useState<"free" | "buy">("buy");
+  const [intent, setIntent] = useState<"free" | "buy" | "tv">("buy");
   const [demoCode, setDemoCode] = useState("");
 
   useEffect(() => { get(`/hotspot/portal/${slug}/`).then(setLoc).catch((e) => setErr(e.message)); }, [slug]);
@@ -78,6 +80,15 @@ function Portal() {
     if (["failed", "cancelled"].includes(s.status) || ["failed", "cancelled", "timeout"].includes(s.payment_status)) { setErr(/no money was taken/i.test(s.reason || "") ? s.reason : `${s.reason || "Payment was not completed."} No money was taken — you can try again.`); setStep("pay"); setPurchase(null); return true; }
     return false;
   }, 3000, step === "waiting");
+
+  usePoll(async () => {
+    if (!pass) return true;
+    const s = await get(`/hotspot/portal/device-pass/?id=${pass.id}&token=${encodeURIComponent(pass.token)}`).catch(() => null);
+    if (!s) return false;
+    if (s.status === "active") { setPass({ ...pass, expires_at: s.expires_at }); setStep("tvdone"); return true; }
+    if (["failed", "cancelled", "timeout"].includes(s.payment_status)) { setErr("Payment was not completed. No money was taken — you can try again."); setStep("tv"); setPass(null); return true; }
+    return false;
+  }, 3000, step === "tvwait");
 
   const run = async (fn: () => Promise<void>) => { setBusy(true); setErr(""); try { await fn(); } catch (e: any) { setErr(e.message); } setBusy(false); };
 
@@ -99,6 +110,7 @@ function Portal() {
           {err && <Alert tone="error" className="mb-4">{err}</Alert>}
 
           {step === "choose" && <div className="space-y-3">
+            {loc.advert_text && <div className="rounded-xl p-3 text-sm font-medium text-white" style={{ background: color }}>{loc.advert_text}</div>}
             <h2 className="font-semibold">Choose a package</h2>
             {loc.packages.map((p: any) => (
               <button key={p.id} onClick={() => { setPkg(p); setIntent("buy"); setStep(guest ? "pay" : "phone"); }} className="flex w-full items-center justify-between rounded-xl border border-slate-200 p-4 text-left hover:border-electric-500 dark:border-white/10">
@@ -108,7 +120,24 @@ function Portal() {
             {!loc.packages.length && <p className="text-sm text-slate-500">No packages configured for this location.</p>}
             {loc.free_minutes > 0 && <Button variant="outline" className="w-full" onClick={() => { setIntent("free"); setStep(guest ? "otp" : "phone"); }}><Gift className="h-4 w-4" />{loc.free_minutes} minutes free (once a day)</Button>}
             <Button variant="ghost" className="w-full" onClick={() => setStep("voucher")}><KeyRound className="h-4 w-4" />I have a voucher code</Button>
+            {loc.allow_device_pass && loc.device_passes?.length > 0 && <Button variant="outline" className="w-full" onClick={() => { setIntent("tv"); setStep(guest ? "tv" : "phone"); }}><Tv className="h-4 w-4" />Connect a smart TV or decoder</Button>}
           </div>}
+
+          {step === "tv" && <div className="space-y-3">
+            <h2 className="font-semibold">Connect a TV or decoder</h2>
+            <p className="text-sm text-slate-500">Devices without a browser can't use this page. Pay for a pass and the device connects by itself until the time is up. Find its MAC address in the TV's Settings → Network → About.</p>
+            <Field label="Device MAC address"><Input value={tv.device_mac} onChange={(e) => setTv({ ...tv, device_mac: e.target.value })} placeholder="AA:BB:CC:11:22:33" /></Field>
+            <Field label="Name (optional)"><Input value={tv.name} onChange={(e) => setTv({ ...tv, name: e.target.value })} placeholder="Living room TV" /></Field>
+            {loc.device_passes.map((p: any) => (
+              <button key={p.id} disabled={busy} onClick={() => run(async () => { const r = await post("/hotspot/portal/device-pass/", { location: slug, package: p.id, phone, guest_token: guest, ...tv }); setPass(r); setStep("tvwait"); })}
+                className="flex w-full items-center justify-between rounded-xl border border-slate-200 p-4 text-left hover:border-electric-500 dark:border-white/10">
+                <span><span className="block font-semibold">{p.name}</span><span className="text-xs text-slate-500">{duration(p)}</span></span><span className="text-lg font-bold" style={{ color }}>{kes(p.price)}</span>
+              </button>))}
+            <Button variant="ghost" className="w-full" onClick={() => setStep("choose")}>Back</Button>
+          </div>}
+          {step === "tvwait" && <div className="space-y-3 text-center"><Spinner /><p className="font-semibold">Check your phone</p><p className="text-sm text-slate-500">Enter your M-Pesa PIN. The device connects as soon as the payment is confirmed.</p></div>}
+          {step === "tvdone" && pass && <div className="space-y-2 text-center"><CheckCircle2 className="mx-auto h-12 w-12 text-emerald-500" /><p className="text-lg font-semibold">Your device is connected</p>
+            {pass.expires_at && <p className="text-sm text-slate-500">Until {new Date(pass.expires_at).toLocaleString("en-KE")}. Restart the TV's Wi-Fi if it doesn't connect within a minute.</p>}</div>}
 
           {step === "phone" && <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (!validKePhone(phone)) return setErr("Enter a valid phone number, e.g. 0712345678."); run(async () => { const r = await post("/hotspot/portal/otp/", { phone, accept_terms: terms }); setDemoCode(r.demo_code || ""); setStep("otp"); }); }}>
             <h2 className="font-semibold">Verify your phone</h2>
@@ -123,7 +152,7 @@ function Portal() {
           {step === "otp" && <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); run(async () => {
             let token = guest;
             if (!token) { const r = await post("/hotspot/portal/verify/", { phone, code, location: slug, marketing_consent: marketing }); token = r.guest_token; setGuest(token); }
-            if (intent === "free") { setCreds(await post("/hotspot/portal/free/", { location: slug, guest_token: token, mac })); setStep("done"); } else setStep("pay");
+            if (intent === "free") { setCreds(await post("/hotspot/portal/free/", { location: slug, guest_token: token, mac })); setStep("done"); } else setStep(intent === "tv" ? "tv" : "pay");
           }); }}>
             <h2 className="font-semibold">{guest ? "Confirm free access" : "Enter the code we sent by SMS"}</h2>
             {!guest && demoCode && <Alert tone="warning"><b>Demo mode</b> — no SMS was sent. Your code is <b className="font-mono">{demoCode}</b>.</Alert>}
@@ -155,7 +184,9 @@ function Portal() {
           {step === "done" && creds && <RouterLogin creds={creds} loginUrl={routerLogin} dst={sp.get("dst") || undefined} network={loc.portal_title || `${loc.name} Wi-Fi`} />}
         </div>
         {!routerLogin && step === "choose" && <p className="mt-4 rounded-xl bg-white/70 p-3 text-center text-xs text-slate-600 dark:bg-white/5 dark:text-slate-300">Connected to the Wi-Fi but this page didn't open by itself? Type <b>wifi.login</b> in your browser, or scan the QR code at the counter.</p>}
-        <p className="mt-6 text-center text-xs text-slate-500">{loc.address} · Help: <a className="link" href="/help">netpilot.co.ke/help</a> · <a className="link" href="/login">Customer login</a></p>
+        {(loc.help_phone || loc.help_note) && <p className="mt-4 rounded-xl bg-white/70 p-3 text-center text-sm dark:bg-white/5">Need help? {loc.help_phone && <a className="link font-semibold" href={`tel:${loc.help_phone}`}>{loc.help_phone}</a>} {loc.help_note}</p>}
+        {loc.social_links && Object.keys(loc.social_links).length > 0 && <p className="mt-3 flex justify-center gap-3 text-xs">{Object.entries(loc.social_links).filter(([, u]) => typeof u === "string" && /^https:\/\//.test(u as string)).map(([k, u]) => <a key={k} className="link capitalize" href={u as string} target="_blank" rel="noreferrer noopener">{k}</a>)}</p>}
+        <p className="mt-6 text-center text-xs text-slate-500">{loc.address} · Help: <a className="link" href="/help">netpilot.co.ke/help</a> · <a className="link" href="/info/buy-voucher">How to buy</a> · <a className="link" href="/info/terms">Terms</a> · <a className="link" href="/login">Customer login</a></p>
       </div>
     </main>
   );

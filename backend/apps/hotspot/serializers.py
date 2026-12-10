@@ -27,12 +27,27 @@ class VoucherSerializer(serializers.ModelSerializer):
 
 
 class PortalLocationSerializer(serializers.ModelSerializer):
-    packages = PublicProductSerializer(many=True, read_only=True)
+    packages = serializers.SerializerMethodField()
+    device_passes = serializers.SerializerMethodField()
 
     class Meta:
         model = HotspotLocation
         fields = ["id", "name", "slug", "address", "portal_title", "portal_welcome", "portal_logo", "portal_color", "terms_url",
-                  "free_minutes", "packages", "status"]
+                  "free_minutes", "packages", "device_passes", "status", "help_phone", "help_note", "advert_text",
+                  "social_links", "allow_device_pass"]
+
+    def get_packages(self, obj):
+        from apps.ops.services import package_visible
+
+        # Only what's on sale right now (night plans show at night), and not TV/device passes.
+        rows = [p for p in obj.packages.all() if p.is_active and not p.device_pass and package_visible(p)]
+        return PublicProductSerializer(rows, many=True).data
+
+    def get_device_passes(self, obj):
+        if not obj.allow_device_pass:
+            return []
+        rows = [p for p in obj.packages.all() if p.is_active and p.device_pass]
+        return PublicProductSerializer(rows, many=True).data
 
 
 class NearbySerializer(serializers.ModelSerializer):

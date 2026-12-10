@@ -50,6 +50,11 @@ class BaseRouterClient:
     def dhcp_leases(self): ...
     def wifi_clients(self): ...
     def poe_cycle(self, port): ...
+    def add_ip_binding(self, mac, comment=""): ...
+    def remove_ip_binding(self, mac): ...
+    def set_hotspot_enabled(self, enabled): ...
+    def reboot(self): ...
+    def read_path(self, path): ...
     def replace_policy_rules(self, tag, rules): ...
 
 
@@ -279,6 +284,41 @@ class RouterOSClient(BaseRouterClient):
         eth.update(**{".id": row[".id"], "poe-out": "auto-on"})
         return {"port": port, "cycled": True}
 
+    def add_ip_binding(self, mac, comment=""):
+        """Let one paid device (TV, decoder) through the hotspot without signing in."""
+        path = self._path("ip", "hotspot", "ip-binding")
+        mac = str(mac).upper()
+        row = self._find(path, **{"mac-address": mac})
+        data = {"type": "bypassed", "comment": (comment or "NetPilot device pass")[:200], "disabled": "no"}
+        path.update(**{".id": row[".id"], **data}) if row else path.add(**{"mac-address": mac, **data})
+        return {"bound": mac}
+
+    def remove_ip_binding(self, mac):
+        path = self._path("ip", "hotspot", "ip-binding")
+        n = 0
+        for b in list(path):
+            if str(b.get("mac-address", "")).upper() == str(mac).upper():
+                path.remove(b[".id"])
+                n += 1
+        return {"removed": n}
+
+    def set_hotspot_enabled(self, enabled):
+        path = self._path("ip", "hotspot")
+        for h in list(path):
+            path.update(**{".id": h[".id"], "disabled": "no" if enabled else "yes"})
+        return {"hotspot_enabled": bool(enabled)}
+
+    def reboot(self):
+        try:
+            tuple(self._connect()("/system/reboot"))
+        except Exception:  # noqa: BLE001 — the router drops the connection while restarting
+            pass
+        return {"rebooting": True}
+
+    def read_path(self, path):
+        return clean_rows(self._path(*check_readable(path).split("/")))
+
+
 
 def _routeros_policy_rules(client, tag, rules):
     """Replace all forward-chain filter rules commented with ``tag`` by ``rules``.
@@ -426,11 +466,82 @@ class DemoRouterClient(BaseRouterClient):
     def poe_cycle(self, port):
         return {"port": port, "cycled": True, "simulated": True}
 
+    def add_ip_binding(self, mac, comment=""):
+        st = self._state()
+        bl = [b for b in st.get("ip_bindings", []) if b["mac"] != str(mac).upper()]
+        bl.append({"mac": str(mac).upper(), "comment": comment, "type": "bypassed"})
+        st["ip_bindings"] = bl
+        self._save(st)
+        return {"bound": str(mac).upper(), "simulated": True}
+
+    def remove_ip_binding(self, mac):
+        st = self._state()
+        before = len(st.get("ip_bindings", []))
+        st["ip_bindings"] = [b for b in st.get("ip_bindings", []) if b["mac"] != str(mac).upper()]
+        self._save(st)
+        return {"removed": before - len(st["ip_bindings"]), "simulated": True}
+
+    def set_hotspot_enabled(self, enabled):
+        st = self._state()
+        st["hotspot_enabled"] = bool(enabled)
+        self._save(st)
+        return {"hotspot_enabled": bool(enabled), "simulated": True}
+
+    def reboot(self):
+        return {"rebooting": True, "simulated": True}
+
+    def read_path(self, path):
+        path = check_readable(path)
+        st = self._state()
+        sample = {
+            "ip/pool": [{"name": "hs-pool", "ranges": "10.5.50.10-10.5.50.250"}, {"name": "pppoe-pool", "ranges": "10.10.0.2-10.10.15.254"}],
+            "ip/address": [{"address": "10.5.50.1/24", "interface": "bridge-hotspot"}, {"address": "192.168.88.1/24", "interface": "bridge"}],
+            "ip/dhcp-server/lease": self.dhcp_leases(),
+            "ip/arp": [{"address": l["address"], "mac-address": l["mac"], "interface": "bridge"} for l in self.dhcp_leases()],
+            "ppp/active": self.active_ppp(),
+            "ppp/secret": [{"name": n, "profile": v.get("profile"), "disabled": v.get("disabled"), "password": "••••"}
+                           for n, v in st.get("ppp_secrets", {}).items()],
+            "ip/hotspot/active": self.active_hotspot(),
+            "ip/hotspot/user": [{"name": n, "profile": v.get("profile"), "password": "••••"} for n, v in st.get("hotspot_users", {}).items()],
+            "ip/hotspot/ip-binding": st.get("ip_bindings", []) + st.get("hotspot_bypassed", []),
+            "ip/hotspot": [{"name": "netpilot", "interface": "bridge-hotspot", "disabled": "no" if st.get("hotspot_enabled", True) else "yes"}],
+            "interface": self.interfaces(),
+            "system/resource": [self.resources()],
+            "log": [{"time": "12:00:01", "topics": "system,info", "message": "demo router running"},
+                    {"time": "12:03:10", "topics": "hotspot,info", "message": "user logged in"}],
+        }
+        return [{**r, "simulated": True} for r in sample.get(path, [])]
+
+
     def replace_policy_rules(self, tag, rules):
         st = self._state()
         st.setdefault("policies", {})[tag] = rules
         self._save(st)
         return {"rules": len(rules), "simulated": True}
+
+
+READABLE = {  # read-only views staff can open from NetPilot (secrets are never shown)
+    "ip/pool", "ip/address", "ip/dhcp-server/lease", "ip/arp", "ip/route", "ip/neighbor", "ip/firewall/nat",
+    "ppp/active", "ppp/secret", "ppp/profile", "ip/hotspot", "ip/hotspot/active", "ip/hotspot/user",
+    "ip/hotspot/ip-binding", "ip/hotspot/host", "queue/simple", "queue/tree", "interface", "interface/bridge",
+    "interface/bridge/port", "interface/wireless", "interface/wifi", "file", "user", "log", "system/resource",
+    "system/routerboard", "system/health", "ip/dns", "radius",
+}
+SECRET_KEYS = ("password", "secret", "passphrase", "key", "pre-shared")
+
+
+def clean_rows(rows, limit=500):
+    out = []
+    for r in list(rows)[:limit]:
+        out.append({k: ("••••" if any(x in k for x in SECRET_KEYS) else v) for k, v in dict(r).items() if not k.startswith(".")})
+    return out
+
+
+def check_readable(path):
+    path = str(path or "").strip("/ ")
+    if path not in READABLE:
+        raise IntegrationError(f"NetPilot doesn't read '{path}' from routers.", kind="mikrotik", retryable=False)
+    return path
 
 
 AGENT_FRESH_SECONDS = 300  # a router whose agent hasn't reported for 5 minutes is treated as unreachable
@@ -516,6 +627,40 @@ class AgentRouterClient(BaseRouterClient):
 
     def poe_cycle(self, port):
         return self._queue("poe_cycle", port, key=f"poe:{port}")
+
+    def add_ip_binding(self, mac, comment=""):
+        return self._queue("add_ip_binding", mac, comment, key=f"bind:{str(mac).upper()}")
+
+    def remove_ip_binding(self, mac):
+        return self._queue("remove_ip_binding", mac, key=f"bind:{str(mac).upper()}")
+
+    def set_hotspot_enabled(self, enabled):
+        return self._queue("set_hotspot_enabled", bool(enabled), key="hotspot-server")
+
+    def reboot(self):
+        return self._queue("reboot", key="reboot")
+
+    def read_path(self, path):
+        """Behind Starlink the router can't be asked directly: the agent fetches it within a minute."""
+        import json
+
+        from django.utils import timezone
+
+        from .models import RouterCommand
+
+        path = check_readable(path)
+        recent = (RouterCommand.objects.filter(router=self.router, action="read_path", key=f"read:{path}", status="done",
+                                               done_at__gte=timezone.now() - timezone.timedelta(minutes=10))
+                  .order_by("-done_at").first())
+        if recent:
+            try:
+                return json.loads((recent.result or {}).get("detail") or "[]")
+            except ValueError:
+                return []
+        self._queue("read_path", path, key=f"read:{path}")
+        raise IntegrationError("Asked the site agent for this; it arrives within a minute — open it again shortly.",
+                               kind="mikrotik", retryable=True)
+
 
     def get_ppp_secret(self, username):
         """What the router will hold once the agent applies pending instructions (latest instruction wins)."""

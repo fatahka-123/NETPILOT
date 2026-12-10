@@ -49,3 +49,26 @@ def self_heal():
     from apps.network.self_heal import run
 
     return run()
+
+
+@shared_task
+def ops_minutely():
+    """Scheduled messages and device passes (on/off on time)."""
+    from apps.ops import services
+
+    return {"messages": services.send_due_messages(), "passes": services.sync_bindings()}
+
+
+@shared_task
+def ops_hourly():
+    """Daily router backups (once a day each), recurring expenses, daily auto-restarts are checked every 5 min."""
+    from apps.ops import services
+
+    return {"backups": services.backup_all(), "recurring": services.process_recurring()}
+
+
+@shared_task
+def ops_auto_reboot():
+    from apps.ops import services
+
+    return services.auto_reboots()

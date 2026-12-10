@@ -38,6 +38,12 @@ class Product(TimeStampedModel):
     trial_days = models.PositiveSmallIntegerField(default=0)
     is_active = models.BooleanField(default=True)
     is_public = models.BooleanField(default=True, help_text="Shown on public websites")
+    # When a Wi-Fi package is offered on the sign-in page (e.g. night plans): blank = always.
+    visible_from = models.TimeField(null=True, blank=True)
+    visible_until = models.TimeField(null=True, blank=True)
+    visible_days = models.CharField(max_length=7, blank=True, help_text="Days it's offered, 0=Mon … 6=Sun (blank = every day)")
+    device_pass = models.BooleanField(default=False, help_text="TV / device pass: lets one device (smart TV, decoder) "
+                                      "through the hotspot without the sign-in page until the time is up")
     is_featured = models.BooleanField(default=False)
     sort_order = models.PositiveSmallIntegerField(default=100)
     available_zones = models.ManyToManyField("coverage.CoverageZone", blank=True, help_text="Empty = everywhere")
@@ -86,6 +92,8 @@ class InternetPackage(TimeStampedModel):
     fup_download_mbps = models.DecimalField(max_digits=7, decimal_places=2, null=True, blank=True)
     fup_upload_mbps = models.DecimalField(max_digits=7, decimal_places=2, null=True, blank=True)
     max_devices = models.PositiveSmallIntegerField(null=True, blank=True)
+    allowed_apps = models.JSONField(default=list, blank=True, help_text="App-only / social bundle: the apps this package "
+                                    "can open (whatsapp, facebook, instagram, tiktok, youtube, x, telegram, snapchat, netflix). Blank = everything")
     mikrotik_profile = models.CharField(max_length=64, blank=True, help_text="PPP/hotspot profile name on routers")
     priority = models.PositiveSmallIntegerField(default=8, help_text="Queue priority 1 (highest)–8")
     is_trial = models.BooleanField(default=False)
@@ -107,6 +115,10 @@ class InternetPackage(TimeStampedModel):
         if self.burst_download_mbps and self.burst_upload_mbps and not fup:
             base += f" {_m(self.burst_upload_mbps)}/{_m(self.burst_download_mbps)}"
         return base
+
+    @property
+    def app_only(self):
+        return bool(self.allowed_apps)
 
     @property
     def profile_name(self):

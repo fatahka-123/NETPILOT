@@ -5,6 +5,7 @@ import { Badge, Card, Empty, Loading, PageHeader } from "@/components/ui";
 import { dt } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 import { AppNudge } from "@/components/AppInstall";
+import { ShareLocation } from "@/components/ops/Office";
 
 export default function MyJobs() {
   const { data, loading } = useApi<any>("/support/work-orders/?ordering=scheduled_start");
@@ -14,6 +15,7 @@ export default function MyJobs() {
   return (
     <div>
       <AppNudge text="Get a phone alert the moment a new job is assigned to you." />
+      <div className="mb-3 flex justify-end"><ShareLocation /></div>
       <PageHeader title="My jobs" subtitle={`${jobs.length} open · ${done.length} completed`} />
       {!jobs.length && <Empty title="No open jobs">New assignments appear here and by SMS.</Empty>}
       <div className="grid gap-4 md:grid-cols-2">{jobs.map((j: any) => (

@@ -143,7 +143,8 @@ class VoucherBatchViewSet(NetPilotViewSet):
         product = get_object_or_404(Product, pk=request.data.get("product"))
         loc = HotspotLocation.objects.filter(pk=request.data.get("location")).first()
         batch = services.generate_batch(product, to_int(request.data.get("quantity"), 0), request.user, loc,
-                                        to_int(request.data.get("valid_days"), 90), request.data.get("name", ""))
+                                        to_int(request.data.get("valid_days"), 90), request.data.get("name", ""),
+                                        prefix=request.data.get("prefix", ""), length=to_int(request.data.get("length"), 8))
         return response.Response(VoucherBatchSerializer(batch).data, status=201)
 
     @decorators.action(detail=True, methods=["post"])
@@ -226,6 +227,9 @@ class PortalOTPView(views.APIView):
         if not request.data.get("accept_terms"):
             raise ValidationError({"accept_terms": "You must accept the terms and privacy notice."})
         phone = normalize_ke_phone(phone)
+        from apps.ops.services import refuse_if_blocked
+
+        refuse_if_blocked(phone)
         from apps.accounts.services import issue_otp
         from apps.notifications.providers import send_sms
 
@@ -285,6 +289,11 @@ class PortalPurchaseView(views.APIView):
         if not product:
             raise ValidationError({"package": "Package not available at this location."})
         phone = normalize_ke_phone(request.data.get("phone", ""))
+        from apps.ops.services import package_visible, refuse_if_blocked
+
+        refuse_if_blocked(phone, request.data.get("mac"))
+        if product.device_pass or not package_visible(product):
+            raise ValidationError({"package": "This package isn't on sale right now."})
         _verified_guest(request, phone)  # no M-Pesa prompt to a number its owner hasn't confirmed
         recent = HotspotPurchase.objects.filter(phone=phone, created_at__gte=timezone.now() - timedelta(minutes=10))
         if recent.filter(status="pending").count() >= 2 or recent.count() >= 5:
@@ -350,6 +359,9 @@ class PortalLoginView(views.APIView):
 
     def post(self, request):
         loc = get_object_or_404(HotspotLocation, slug=request.data.get("location"))
+        from apps.ops.services import refuse_if_blocked
+
+        refuse_if_blocked(None, request.data.get("mac"))
         return response.Response(services.voucher_login(request.data.get("code", ""), loc, request.data.get("mac", "")[:17],
                                                         client_ip(request)))
 
@@ -371,6 +383,9 @@ class PortalFreeAccessView(views.APIView):
             raise ValidationError("Free access is not offered here.")
         if not guest:
             raise ValidationError("Verify your phone number first.")
+        from apps.ops.services import refuse_if_blocked
+
+        refuse_if_blocked(guest.phone, request.data.get("mac"))
         today = timezone.localtime().replace(hour=0, minute=0, second=0, microsecond=0)
         mac = (request.data.get("mac", "") or "")[:17]
         used = HotspotSession.objects.filter(location=loc, is_free_access=True, started_at__gte=today)
@@ -406,3 +421,52 @@ class MyHotspotView(views.APIView):
         return response.Response([{"code": v.code, "package": v.product.name, "status": v.status,
                                    "remaining_seconds": max(0, int((v.expires_at - now).total_seconds())) if v.expires_at else None,
                                    "location": getattr(v.location, "name", "Any")} for v in vs])
+
+
+class PortalDevicePassView(views.APIView):
+    """Smart TV / decoder pass: the guest pays by M-Pesa for one device (MAC) to be online without the sign-in page."""
+
+    permission_classes = [permissions.AllowAny]
+    throttle_classes = [PortalThrottle]
+
+    def post(self, request):
+        from apps.ops.models import DeviceBinding
+        from apps.ops.services import _norm_mac, refuse_if_blocked
+        from apps.payments.services import initiate_payment
+
+        loc = get_object_or_404(HotspotLocation, slug=request.data.get("location"))
+        if not loc.allow_device_pass:
+            raise ValidationError("Device passes aren't offered here.")
+        product = loc.packages.filter(pk=request.data.get("package"), is_active=True, device_pass=True).first()
+        if not product:
+            raise ValidationError({"package": "Choose a TV / device pass."})
+        mac = _norm_mac(request.data.get("device_mac"))
+        if not mac:
+            raise ValidationError({"device_mac": "Enter the device's MAC address (TV: Settings → Network → About)."})
+        phone = normalize_ke_phone(request.data.get("phone", ""))
+        refuse_if_blocked(phone, mac)
+        _verified_guest(request, phone)
+        if DeviceBinding.objects.filter(mac_address=mac, status="active", expires_at__gt=timezone.now()).exists():
+            raise ValidationError({"device_mac": "This device already has a pass running."})
+        b = DeviceBinding.objects.create(location=loc, mac_address=mac, name=str(request.data.get("name") or "")[:80],
+                                         phone=phone, product=product, access_token=secrets.token_urlsafe(24))
+        pay = initiate_payment(purpose="other", amount=product.price, product=product, phone=phone,
+                               description=f"NetPilot device pass {mac}")
+        b.payment = pay
+        b.save(update_fields=["payment", "updated_at"])
+        return response.Response({"id": b.id, "token": b.access_token, "payment_status": pay.status, "demo": pay.is_demo,
+                                  "message": pay.result_description}, status=201)
+
+    def get(self, request):
+        from apps.ops.models import DeviceBinding
+
+        b = get_object_or_404(DeviceBinding, pk=request.query_params.get("id"))
+        if not b.access_token or not secrets.compare_digest(str(request.query_params.get("token") or ""), b.access_token):
+            raise PermissionDenied()
+        if b.status == "pending" and b.payment and b.payment.status in ("processing", "pending"):
+            from apps.payments.services import check_pending_now
+
+            check_pending_now(b.payment)
+            b.refresh_from_db()
+        return response.Response({"status": b.status, "expires_at": b.expires_at,
+                                  "payment_status": b.payment.status if b.payment else None})

@@ -1,0 +1,958 @@
+from datetime import datetime, timedelta
+
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from rest_framework import decorators, permissions, response, serializers, views
+from rest_framework.exceptions import PermissionDenied, ValidationError
+
+from apps.core.api import NetPilotViewSet, model_serializer
+from apps.core.audit import audit
+from apps.core.numbers import to_int
+
+from . import reports, services
+from .models import (Asset, BlockedBuyer, Budget, CashDrawerDay, CompensationRun, DeletedRecord, DeviceBinding, FiberNode,
+                     FiberRoute, ForwardedPayment, LoyaltyAccount, ManagedDevice, MessageJob, OpticalUnit, PurchaseOrder,
+                     Quote, RecurringExpense, RouterConfigBackup, SalaryPayment, ShopSale, SitePage, SmsForwarder, SmsGroup,
+                     StaffNote, StaffPayProfile, StockMovement, TechnicianLocation, VoucherAgent)
+
+
+def S(model, read_only=(), **extra):
+    return model_serializer(model, read_only=read_only, extra=extra)
+
+
+def need(user, *codes):
+    if not any(user.has_code(c) for c in codes) and not services.is_owner(user):
+        raise PermissionDenied("This isn't part of your role.")
+
+
+def _router(pk):
+    from apps.network.models import Router
+
+    return get_object_or_404(Router, pk=pk)
+
+
+def _dt(v, field):
+    try:
+        d = datetime.fromisoformat(str(v))
+        return timezone.make_aware(d) if timezone.is_naive(d) else d
+    except (TypeError, ValueError):
+        raise ValidationError({field: "Enter a date and time."})
+
+
+# ------------------------------------------------------------------------------------------------ selling
+class BlockedBuyerViewSet(NetPilotViewSet):
+    queryset = BlockedBuyer.objects.select_related("blocked_by")
+    serializer_class = S(BlockedBuyer, ("blocked_by",), blocked_by_name=serializers.CharField(source="blocked_by.get_full_name", default="", read_only=True))
+    module = "hotspot"
+    filterset_fields = ["kind"]
+    search_fields = ["value", "name", "reason"]
+
+    def perform_create(self, serializer):
+        kind = serializer.validated_data.get("kind")
+        value = services.clean_block(kind, serializer.validated_data.get("value"))
+        if not value:
+            raise ValidationError({"value": "Enter a valid phone number or MAC address (e.g. AA:BB:CC:11:22:33)."})
+        obj = self._save_safely(serializer, value=value, blocked_by=self.request.user)
+        audit("ops.blocked", category="security", target=obj, metadata={"reason": obj.reason})
+
+
+class VoucherAgentViewSet(NetPilotViewSet):
+    queryset = VoucherAgent.objects.select_related("location", "user")
+    serializer_class = S(VoucherAgent, ("float_balance", "created_by"),
+                         location_name=serializers.CharField(source="location.name", default="", read_only=True))
+    module = "hotspot"
+    search_fields = ["name", "phone"]
+
+    def is_staff_reader(self, user):
+        return super().is_staff_reader(user) or (user.is_authenticated and user.has_code("finance.vouchers"))
+
+    def is_allowed(self, action, user):
+        if action == "topup":
+            return user.has_code("finance.vouchers")
+        if action in ("generate", "mine"):
+            return True
+        return super().is_allowed(action, user)
+
+    def is_allowed_object(self, action, user, obj):
+        if action == "topup":
+            return user.has_code("finance.vouchers")
+        if action == "generate":
+            return user.has_code("hotspot.manage") or obj.user_id == user.pk
+        return super().is_allowed_object(action, user, obj)
+
+    def get_queryset(self):
+        if self.action == "generate" and not self.request.user.has_code("hotspot.view"):
+            return VoucherAgent.objects.filter(user=self.request.user)
+        return super().get_queryset()
+
+    def perform_create(self, serializer):
+        obj = self._save_safely(serializer, created_by=self.request.user)
+        audit("ops.agent_created", category="payment", target=obj)
+
+    @decorators.action(detail=True, methods=["post"])
+    def topup(self, request, pk=None):
+        e = services.topup_agent(self.get_object(), request.data.get("amount"), request.data.get("reference", ""), request.user)
+        return response.Response({"balance": e.balance_after})
+
+    @decorators.action(detail=True, methods=["post"])
+    def generate(self, request, pk=None):
+        from apps.catalog.models import Product
+        from apps.hotspot.serializers import VoucherBatchSerializer
+
+        agent = self.get_object()
+        product = get_object_or_404(Product, pk=request.data.get("product"), category="hotspot")
+        batch = services.agent_generate(agent, product, request.data.get("quantity"), request.user)
+        return response.Response(VoucherBatchSerializer(batch).data, status=201)
+
+    @decorators.action(detail=True, methods=["get"])
+    def entries(self, request, pk=None):
+        a = self.get_object()
+        return response.Response([{"date": e.created_at, "kind": e.get_kind_display(), "amount": e.amount, "balance": e.balance_after,
+                                   "reference": e.reference, "note": e.note, "by": str(e.by or "")} for e in a.entries.all()[:200]])
+
+    @decorators.action(detail=False, methods=["get"])
+    def report(self, request):
+        days = to_int(request.query_params.get("days"), 30)
+        return response.Response(services.agent_report(since=timezone.now() - timedelta(days=days)))
+
+    @decorators.action(detail=False, methods=["get"])
+    def mine(self, request):
+        a = VoucherAgent.objects.filter(user=request.user).first()
+        if not a:
+            return response.Response({"agent": None})
+        return response.Response({"agent": {"id": a.id, "name": a.name, "float_balance": a.float_balance,
+                                            "commission_percent": a.commission_percent}, "report": services.agent_report(a)})
+
+
+class DeviceBindingViewSet(NetPilotViewSet):
+    queryset = DeviceBinding.objects.select_related("location", "product")
+    serializer_class = S(DeviceBinding, ("status", "starts_at", "expires_at", "payment", "on_router", "created_by", "access_token"),
+                         location_name=serializers.CharField(source="location.name", read_only=True),
+                         product_name=serializers.CharField(source="product.name", read_only=True))
+    module = "hotspot"
+    filterset_fields = ["status", "location"]
+    search_fields = ["mac_address", "name", "phone"]
+    http_method_names = ["get", "post"]
+
+    def perform_create(self, serializer):
+        # A pass made by staff is free internet: owner only. Everyone else sells it through the sign-in page (M-Pesa).
+        if not services.is_owner(self.request.user):
+            raise PermissionDenied("Device passes are sold through the Wi-Fi sign-in page (paid by M-Pesa). Only the owner can "
+                                   "give one without payment.")
+        mac = services._norm_mac(serializer.validated_data.get("mac_address"))
+        if not mac:
+            raise ValidationError({"mac_address": "Enter a valid MAC address."})
+        obj = self._save_safely(serializer, mac_address=mac, created_by=self.request.user)
+        services.start_binding(obj, by=self.request.user)
+
+    @decorators.action(detail=True, methods=["post"])
+    def remove(self, request, pk=None):
+        return response.Response(self.get_serializer(services.remove_binding(self.get_object(), request.user)).data)
+
+
+class LoyaltyView(views.APIView):
+    def get(self, request):
+        need(request.user, "hotspot.view", "rewards.view")
+        accts = LoyaltyAccount.objects.order_by("-lifetime_points")[:200]
+        return response.Response({"settings": services.loyalty_settings(), "accounts": [
+            {"phone": a.phone, "points": a.points, "lifetime_points": a.lifetime_points, "rewards_issued": a.rewards_issued,
+             "last_reward_at": a.last_reward_at} for a in accts]})
+
+    def post(self, request):
+        if not services.is_owner(request.user):
+            raise PermissionDenied("Only the owner can set up loyalty rewards (they give free Wi-Fi).")
+        from apps.core.models import SystemSetting
+
+        d = request.data
+        val = {"enabled": d.get("enabled") in (True, "true", 1, "1"), "points_per_100": max(1, to_int(d.get("points_per_100"), 10)),
+               "threshold": max(50, to_int(d.get("threshold"), 500)), "reward_product": to_int(d.get("reward_product"), 0) or None}
+        SystemSetting.objects.update_or_create(key="ops.loyalty", defaults={"value": val, "category": "general"})
+        audit("ops.loyalty_settings", category="general", metadata=val)
+        return self.get(request)
+
+
+# ------------------------------------------------------------------------------------------------ compensation & bulk
+class CompensationRunViewSet(NetPilotViewSet):
+    queryset = CompensationRun.objects.select_related("router", "product", "applied_by")
+    serializer_class = S(CompensationRun, ("affected", "status", "applied_by", "applied_at"),
+                         affected_count=serializers.SerializerMethodField())
+    module = "subscriptions"
+    http_method_names = ["get", "post"]
+
+    def get_serializer_class(self):
+        cls = super().get_serializer_class()
+        cls.get_affected_count = lambda self_, o: len(o.affected or [])
+        return cls
+
+    def perform_create(self, serializer):
+        obj = self._save_safely(serializer)
+        services.preview_compensation(obj)
+
+    @decorators.action(detail=True, methods=["post"])
+    def apply(self, request, pk=None):
+        return response.Response(self.get_serializer(services.apply_compensation(self.get_object(), request.user)).data)
+
+
+class BulkView(views.APIView):
+    def post(self, request, kind):
+        need(request.user, "subscriptions.manage", "network.manage")
+        d = request.data
+        filters = {k: d.get(k) for k in ("service_type", "router", "plan", "status") if d.get(k)}
+        if d.get("preview"):
+            return response.Response({"results": services.bulk_preview(kind, filters)})
+        bc = services.bulk_apply(kind, filters, d.get("params") or {}, d.get("reason", ""), request.user)
+        return response.Response({"affected": bc.affected, "id": bc.id})
+
+
+# ------------------------------------------------------------------------------------------------ messaging
+class SmsGroupViewSet(NetPilotViewSet):
+    queryset = SmsGroup.objects.all()
+    serializer_class = S(SmsGroup, size=serializers.SerializerMethodField())
+    module = "notifications"
+
+    def get_serializer_class(self):
+        cls = super().get_serializer_class()
+        cls.get_size = lambda self_, o: len(o.phone_list())
+        return cls
+
+
+class MessageJobViewSet(NetPilotViewSet):
+    queryset = MessageJob.objects.select_related("group", "product", "router")
+    serializer_class = S(MessageJob, ("status", "recipients", "sent_count", "failed_count", "created_by"))
+    module = "notifications"
+    filterset_fields = ["status", "target"]
+    http_method_names = ["get", "post"]
+
+    def create(self, request, *args, **kwargs):
+        ser = self.get_serializer(data={**request.data, "send_at": request.data.get("send_at") or timezone.now().isoformat()})
+        ser.is_valid(raise_exception=True)
+        obj = self._save_safely(ser, created_by=request.user)
+        if obj.send_at <= timezone.now() + timedelta(seconds=30):
+            services.send_job(obj)
+        obj.refresh_from_db()
+        return response.Response(self.get_serializer(obj).data, status=201)
+
+    @decorators.action(detail=True, methods=["post"])
+    def cancel(self, request, pk=None):
+        j = self.get_object()
+        if j.status != "scheduled":
+            raise ValidationError("Only scheduled messages can be cancelled.")
+        j.status = "cancelled"
+        j.save(update_fields=["status", "updated_at"])
+        return response.Response(self.get_serializer(j).data)
+
+    @decorators.action(detail=False, methods=["post"])
+    def preview(self, request):
+        j = MessageJob(target=request.data.get("target", "all"), product_id=request.data.get("product") or None,
+                       router_id=request.data.get("router") or None, group_id=request.data.get("group") or None,
+                       phones=request.data.get("phones", ""))
+        phones = services.job_recipients(j)
+        return response.Response({"count": len(phones), "sample": phones[:10]})
+
+    @decorators.action(detail=False, methods=["get"])
+    def balance(self, request):
+        return response.Response(services.sms_balance())
+
+
+# ------------------------------------------------------------------------------------------------ routers & fibre
+class RouterConfigBackupViewSet(NetPilotViewSet):
+    queryset = RouterConfigBackup.objects.select_related("router")
+    serializer_class = S(RouterConfigBackup, router_name=serializers.CharField(source="router.name", read_only=True))
+    module = "network"
+    filterset_fields = ["router"]
+    http_method_names = ["get", "post", "delete"]
+
+    def create(self, request, *args, **kwargs):
+        need(request.user, "network.manage")
+        b = services.backup_router(_router(request.data.get("router")))
+        return response.Response(self.get_serializer(b).data, status=201)
+
+    @decorators.action(detail=True, methods=["get"])
+    def script(self, request, pk=None):
+        """The backup as router commands you can paste to rebuild the router."""
+        from django.http import HttpResponse
+
+        b = self.get_object()
+        lines = [f"# NetPilot backup of {b.router.name}, {timezone.localtime(b.created_at):%Y-%m-%d %H:%M}",
+                 "# Passwords are not included: set them again after pasting."]
+        for sec, rows in (b.data or {}).items():
+            lines.append(f"\n/{sec.replace('/', ' ')}")
+            for r in rows:
+                parts = [f'{k}="{v}"' for k, v in r.items() if k not in ("id", "simulated") and v not in ("", None) and "••" not in str(v)
+                         and not k.startswith(("bytes", "packets", "uptime", "running", "dynamic", "invalid", "active"))]
+                if parts:
+                    lines.append("add " + " ".join(parts))
+        resp = HttpResponse("\n".join(lines) + "\n", content_type="text/plain")
+        resp["Content-Disposition"] = f'attachment; filename="{b.router.name}-backup.rsc"'
+        return resp
+
+
+class FiberNodeViewSet(NetPilotViewSet):
+    queryset = FiberNode.objects.all()
+    serializer_class = S(FiberNode)
+    module = "network"
+    filterset_fields = ["kind"]
+
+
+class FiberRouteViewSet(NetPilotViewSet):
+    queryset = FiberRoute.objects.all()
+    serializer_class = S(FiberRoute)
+    module = "network"
+    filterset_fields = ["kind"]
+
+    @decorators.action(detail=False, methods=["get"])
+    def geojson(self, request):
+        feats = [{"type": "Feature", "properties": {"name": n.name, "kind": n.kind},
+                  "geometry": {"type": "Point", "coordinates": [float(n.longitude), float(n.latitude)]}} for n in FiberNode.objects.all()]
+        feats += [{"type": "Feature", "properties": {"name": r.name, "kind": r.kind, "cores": r.cores},
+                   "geometry": {"type": "LineString", "coordinates": [[c[1], c[0]] for c in r.coordinates]}} for r in FiberRoute.objects.all()]
+        return response.Response({"type": "FeatureCollection", "features": feats})
+
+
+class OpticalUnitViewSet(NetPilotViewSet):
+    queryset = OpticalUnit.objects.select_related("customer")
+    serializer_class = S(OpticalUnit, ("authorized_by",), customer_name=serializers.CharField(source="customer.__str__", default="", read_only=True))
+    module = "network"
+    filterset_fields = ["status", "olt_name"]
+    search_fields = ["serial", "model"]
+
+    @decorators.action(detail=False, methods=["post"])
+    def sync(self, request):
+        need(request.user, "network.manage")
+        return response.Response(services.sync_optical_units())
+
+    @decorators.action(detail=True, methods=["post"])
+    def authorize(self, request, pk=None):
+        need(request.user, "network.provision", "network.manage")
+        o = self.get_object()
+        o.status, o.vlan, o.profile = "online", to_int(request.data.get("vlan"), 100), str(request.data.get("profile") or "internet")[:60]
+        o.authorized_by, o.last_seen_at = request.user, timezone.now()
+        if request.data.get("customer"):
+            o.customer_id = to_int(request.data.get("customer"), 0) or None
+        o.save()
+        audit("ops.onu_authorized", category="network", target=o)
+        return response.Response(self.get_serializer(o).data)
+
+
+class ManagedDeviceViewSet(NetPilotViewSet):
+    queryset = ManagedDevice.objects.select_related("customer")
+    serializer_class = S(ManagedDevice, ("pending",), customer_name=serializers.CharField(source="customer.__str__", default="", read_only=True))
+    module = "network"
+    filterset_fields = ["online"]
+    search_fields = ["serial", "ssid", "pppoe_username"]
+
+    @decorators.action(detail=False, methods=["post"])
+    def sync(self, request):
+        need(request.user, "network.manage")
+        return response.Response(services.sync_managed_devices())
+
+    @decorators.action(detail=True, methods=["post"])
+    def command(self, request, pk=None):
+        """Reboot, change Wi-Fi name/password or PPPoE login — sent at the device's next check-in."""
+        need(request.user, "network.provision", "network.manage")
+        d = self.get_object()
+        kind = request.data.get("kind")
+        if kind not in ("reboot", "wifi", "pppoe", "factory_reset"):
+            raise ValidationError("Unknown command.")
+        if kind == "factory_reset" and not services.is_owner(request.user):
+            raise PermissionDenied("Only the owner can factory-reset a customer's router.")
+        payload = {k: str(v)[:64] for k, v in request.data.items() if k in ("ssid", "wifi_password", "username", "password")}
+        d.pending = (d.pending or []) + [{"kind": kind, **{k: ("••••" if "password" in k else v) for k, v in payload.items()},
+                                          "at": timezone.now().isoformat(), "by": str(request.user)}]
+        if kind == "wifi" and payload.get("ssid"):
+            d.ssid = payload["ssid"]
+        if kind == "pppoe" and payload.get("username"):
+            d.pppoe_username = payload["username"]
+        d.save()
+        audit(f"ops.acs_{kind}", category="network", target=d)
+        return response.Response(self.get_serializer(d).data)
+
+
+class TechnicianLocationView(views.APIView):
+    def post(self, request):
+        need(request.user, "fieldops.view")
+        try:
+            lat, lng = float(request.data.get("latitude")), float(request.data.get("longitude"))
+        except (TypeError, ValueError):
+            raise ValidationError("Location missing.")
+        if not (-90 <= lat <= 90 and -180 <= lng <= 180):
+            raise ValidationError("Location out of range.")
+        TechnicianLocation.objects.create(user=request.user, latitude=round(lat, 6), longitude=round(lng, 6),
+                                          accuracy_m=request.data.get("accuracy") or None,
+                                          work_order_id=to_int(request.data.get("work_order"), 0) or None)
+        return response.Response({"ok": True}, status=201)
+
+    def get(self, request):
+        need(request.user, "fieldops.manage", "support.view", "network.view")
+        since = timezone.now() - timedelta(hours=12)
+        latest = {}
+        for loc in TechnicianLocation.objects.filter(recorded_at__gte=since).select_related("user", "work_order__customer"):
+            if loc.user_id not in latest:
+                wo = loc.work_order
+                latest[loc.user_id] = {"technician": loc.user.get_full_name() or loc.user.email, "latitude": loc.latitude,
+                                       "longitude": loc.longitude, "at": loc.recorded_at, "accuracy_m": loc.accuracy_m,
+                                       "job": wo.number if wo else "", "customer": str(wo.customer) if wo and wo.customer else "",
+                                       "status": "on a job" if wo else "available"}
+        return response.Response(list(latest.values()))
+
+
+# ------------------------------------------------------------------------------------------------ back office
+class StockMovementViewSet(NetPilotViewSet):
+    queryset = StockMovement.objects.select_related("item", "by")
+    serializer_class = S(StockMovement, ("balance_after", "by"), item_name=serializers.CharField(source="item.name", read_only=True))
+    module = "finance"
+    filterset_fields = ["kind", "item"]
+    http_method_names = ["get", "post"]
+
+    def create(self, request, *args, **kwargs):
+        need(request.user, "finance.manage", "coverage.manage")
+        from apps.coverage.models import InventoryItem
+
+        item = get_object_or_404(InventoryItem, pk=request.data.get("item"))
+        m = services.move_stock(item, request.data.get("kind", "in"), to_int(request.data.get("quantity"), 0), request.user,
+                                request.data.get("reason", ""), request.data.get("to_location", ""))
+        return response.Response(self.get_serializer(m).data, status=201)
+
+    @decorators.action(detail=False, methods=["get"])
+    def low(self, request):
+        from apps.coverage.models import InventoryItem
+
+        rows = InventoryItem.objects.filter(status="in_stock", quantity__lte=to_int(request.query_params.get("at"), 3))
+        return response.Response([{"id": i.id, "name": i.name, "sku": i.sku, "quantity": i.quantity, "location": i.location}
+                                  for i in rows[:300]])
+
+
+class PurchaseOrderViewSet(NetPilotViewSet):
+    queryset = PurchaseOrder.objects.select_related("supplier")
+    serializer_class = S(PurchaseOrder, ("number", "total", "received_at", "created_by"),
+                         supplier_name=serializers.CharField(source="supplier.name", default="", read_only=True))
+    module = "finance"
+    filterset_fields = ["status", "supplier"]
+
+    def perform_create(self, serializer):
+        lines = serializer.validated_data.get("lines") or []
+        self._save_safely(serializer, number=services.seq(PurchaseOrder, "PO"), created_by=self.request.user,
+                          total=services.quote_total([{"unit_price": l.get("unit_cost"), "quantity": l.get("quantity")} for l in lines]))
+
+    @decorators.action(detail=True, methods=["post"])
+    def receive(self, request, pk=None):
+        return response.Response(self.get_serializer(services.receive_po(self.get_object(), request.user)).data)
+
+
+class AssetViewSet(NetPilotViewSet):
+    queryset = Asset.objects.select_related("assigned_to")
+    serializer_class = S(Asset, value_now=serializers.SerializerMethodField())
+    module = "finance"
+    filterset_fields = ["status", "category"]
+    search_fields = ["name", "tag"]
+
+    def get_serializer_class(self):
+        cls = super().get_serializer_class()
+
+        def value_now(self_, o):
+            if not o.purchase_date:
+                return o.purchase_cost
+            years = (timezone.localdate() - o.purchase_date).days / 365
+            return round(float(o.purchase_cost) * max(0.0, 1 - years / max(1, o.useful_life_years)), 2)
+        cls.get_value_now = value_now
+        return cls
+
+
+class BudgetViewSet(NetPilotViewSet):
+    queryset = Budget.objects.all()
+    serializer_class = S(Budget, spent=serializers.SerializerMethodField())
+    module = "finance"
+
+    def get_serializer_class(self):
+        cls = super().get_serializer_class()
+
+        def spent(self_, o):
+            from django.db.models import Sum
+
+            from apps.payments.models import Expense
+
+            return Expense.objects.filter(category=o.category, expense_date__year=o.month.year,
+                                          expense_date__month=o.month.month).aggregate(s=Sum("amount"))["s"] or 0
+        cls.get_spent = spent
+        return cls
+
+
+class RecurringExpenseViewSet(NetPilotViewSet):
+    queryset = RecurringExpense.objects.select_related("supplier")
+    serializer_class = S(RecurringExpense)
+    module = "finance"
+
+    @decorators.action(detail=False, methods=["post"])
+    def process_due(self, request):
+        need(request.user, "finance.manage")
+        return response.Response({"recorded": services.process_recurring()})
+
+
+class ShopSaleViewSet(NetPilotViewSet):
+    queryset = ShopSale.objects.select_related("cashier")
+    serializer_class = S(ShopSale, ("number", "total", "status", "payment", "cashier", "cash_amount", "mobile_amount"),
+                         cashier_name=serializers.CharField(source="cashier.get_full_name", default="", read_only=True))
+    module = "finance"
+    filterset_fields = ["method", "status"]
+    search_fields = ["number", "customer_name", "phone"]
+    http_method_names = ["get", "post"]
+
+    def create(self, request, *args, **kwargs):
+        need(request.user, "finance.manage", "payments.view")
+        d = request.data
+        sale = services.shop_sale(d.get("lines") or [], d.get("method", "cash"), request.user, d.get("cash_amount"),
+                                  d.get("mobile_amount"), d.get("mobile_reference", ""), d.get("phone", ""), d.get("customer_name", ""))
+        return response.Response(self.get_serializer(sale).data, status=201)
+
+    @decorators.action(detail=True, methods=["post"])
+    def void(self, request, pk=None):
+        need(request.user, "finance.adjust")
+        s = self.get_object()
+        if s.status == "void":
+            raise ValidationError("Already cancelled.")
+        from apps.coverage.models import InventoryItem
+
+        for ln in s.lines:
+            item = InventoryItem.objects.filter(pk=ln.get("item")).first()
+            if item:
+                services.move_stock(item, "in", int(ln["quantity"]), request.user, reason=f"Sale {s.number} cancelled")
+        s.status = "void"
+        s.save(update_fields=["status", "updated_at"])
+        audit("ops.shop_sale_void", category="payment", target=s)
+        return response.Response(self.get_serializer(s).data)
+
+    @decorators.action(detail=False, methods=["get"])
+    def zreport(self, request):
+        day = request.query_params.get("day")
+        d = datetime.fromisoformat(day).date() if day else timezone.localdate()
+        out = services.drawer_summary(d)
+        drawer = CashDrawerDay.objects.filter(day=d).first()
+        out["drawer"] = model_serializer(CashDrawerDay)(drawer).data if drawer else None
+        return response.Response(out)
+
+    @decorators.action(detail=False, methods=["post"])
+    def close_day(self, request):
+        need(request.user, "finance.manage")
+        d = timezone.localdate()
+        summary = services.drawer_summary(d)
+        from decimal import Decimal
+
+        opening = Decimal(str(request.data.get("opening_cash") or 0))
+        counted = Decimal(str(request.data.get("counted_cash") or 0))
+        expected = opening + summary["cash_in"] - summary["cash_out"]
+        drawer, _ = CashDrawerDay.objects.update_or_create(day=d, defaults={
+            "opening_cash": opening, "counted_cash": counted, "expected_cash": expected, "difference": counted - expected,
+            "notes": str(request.data.get("notes") or "")[:255], "closed_by": request.user})
+        audit("ops.cash_drawer_closed", category="payment", target=drawer, metadata={"difference": str(drawer.difference)})
+        return response.Response(model_serializer(CashDrawerDay)(drawer).data)
+
+
+class QuoteViewSet(NetPilotViewSet):
+    queryset = Quote.objects.select_related("customer")
+    serializer_class = S(Quote, ("number", "total", "created_by"))
+    module = "finance"
+    filterset_fields = ["status"]
+    search_fields = ["number", "client_name", "client_phone"]
+
+    def perform_create(self, serializer):
+        self._save_safely(serializer, number=services.seq(Quote, "Q"), created_by=self.request.user,
+                          total=services.quote_total(serializer.validated_data.get("lines")))
+
+    def perform_update(self, serializer):
+        lines = serializer.validated_data.get("lines", serializer.instance.lines)
+        self._save_safely(serializer, total=services.quote_total(lines))
+
+    @decorators.action(detail=True, methods=["post"])
+    def to_invoice(self, request, pk=None):
+        inv = services.quote_to_invoice(self.get_object(), request.user)
+        return response.Response({"invoice": inv.number, "id": inv.id})
+
+
+class StaffPayProfileViewSet(NetPilotViewSet):
+    queryset = StaffPayProfile.objects.all()
+    serializer_class = S(StaffPayProfile)
+    module = "finance"
+    view_code = "finance.manage"
+
+
+class SalaryPaymentViewSet(NetPilotViewSet):
+    queryset = SalaryPayment.objects.select_related("profile", "requested_by", "approved_by")
+    serializer_class = S(SalaryPayment, ("status", "requested_by", "approved_by", "reference", "sent_at"),
+                         staff=serializers.CharField(source="profile.name", read_only=True),
+                         phone=serializers.CharField(source="profile.phone", read_only=True))
+    module = "finance"
+    view_code = "finance.manage"
+    filterset_fields = ["status"]
+    http_method_names = ["get", "post"]
+
+    def perform_create(self, serializer):
+        obj = self._save_safely(serializer, requested_by=self.request.user)
+        audit("ops.salary_requested", category="payment", target=obj, metadata={"amount": str(obj.amount), "to": obj.profile.name})
+
+    def is_allowed(self, action, user):
+        if action == "approve":
+            return services.is_owner(user)
+        return super().is_allowed(action, user)
+
+    def is_allowed_object(self, action, user, obj):
+        if action == "approve":
+            return services.is_owner(user)
+        return super().is_allowed_object(action, user, obj)
+
+    @decorators.action(detail=True, methods=["post"])
+    def approve(self, request, pk=None):
+        sp = self.get_object()
+        if request.data.get("reject"):
+            sp.status, sp.approved_by, sp.note = "rejected", request.user, str(request.data.get("note") or "")[:255]
+            sp.save()
+            return response.Response(self.get_serializer(sp).data)
+        return response.Response(self.get_serializer(services.approve_salary(sp, request.user, request.data.get("how", "mpesa"),
+                                                                             request.data.get("reference", ""))).data)
+
+
+# ------------------------------------------------------------------------------------------------ housekeeping
+class StaffNoteViewSet(NetPilotViewSet):
+    queryset = StaffNote.objects.all()
+    serializer_class = S(StaffNote, ("user",))
+    module = "notes"
+    owner_field = "user"
+    owner_create = True
+    owner_actions = {"list", "retrieve", "update", "partial_update", "destroy", "create"}
+
+    def get_queryset(self):
+        return StaffNote.objects.filter(user=self.request.user)  # private to each person
+
+    def is_allowed(self, action, user):
+        from apps.accounts.rbac import STAFF_ROLES
+
+        return user.role in STAFF_ROLES
+
+    def is_allowed_object(self, action, user, obj):
+        return obj.user_id == user.pk
+
+    def set_owner(self, serializer):
+        return {"user": self.request.user}
+
+    def perform_create(self, serializer):
+        self._save_safely(serializer, user=self.request.user)
+
+
+class DeletedRecordViewSet(NetPilotViewSet):
+    queryset = DeletedRecord.objects.select_related("deleted_by")
+    serializer_class = model_serializer(DeletedRecord, exclude=["data"], read_only=("model_label", "object_id", "summary", "deleted_by",
+                                                                                   "restored_at", "restored_by"),
+                                        extra={"deleted_by_name": serializers.CharField(source="deleted_by.get_full_name", default="", read_only=True)})
+    module = "audit"
+    filterset_fields = ["model_label"]
+    search_fields = ["summary"]
+    http_method_names = ["get", "post", "delete"]
+
+    def is_allowed(self, action, user):
+        if action in ("restore", "destroy", "empty"):
+            return services.is_owner(user)
+        return super().is_allowed(action, user)
+
+    @decorators.action(detail=True, methods=["post"])
+    def restore(self, request, pk=None):
+        return response.Response(self.get_serializer(services.restore_record(self.get_object(), request.user)).data)
+
+    @decorators.action(detail=False, methods=["post"])
+    def empty(self, request):
+        n, _ = DeletedRecord.objects.filter(created_at__lt=timezone.now() - timedelta(days=to_int(request.data.get("older_than_days"), 30))).delete()
+        audit("ops.recycle_bin_emptied", category="general", metadata={"removed": n})
+        return response.Response({"removed": n})
+
+
+class SitePageViewSet(NetPilotViewSet):
+    queryset = SitePage.objects.all()
+    serializer_class = S(SitePage)
+    module = "settings"
+    public_actions = {"public"}
+    lookup_field = "slug"
+
+    @decorators.action(detail=True, methods=["get"], permission_classes=[permissions.AllowAny])
+    def public(self, request, slug=None):
+        p = get_object_or_404(SitePage, slug=slug, is_published=True)
+        return response.Response({"slug": p.slug, "title": p.title, "body": p.body, "updated_at": p.updated_at})
+
+
+class SmsForwarderViewSet(NetPilotViewSet):
+    queryset = SmsForwarder.objects.all()
+    serializer_class = model_serializer(SmsForwarder, exclude=["token_hash"], read_only=("last_seen_at", "created_by"))
+    module = "payments"
+    http_method_names = ["get", "post", "patch", "delete"]
+
+    def is_allowed(self, action, user):
+        if action in ("create", "destroy", "partial_update", "update"):
+            return services.is_owner(user)
+        return super().is_allowed(action, user)
+
+    def create(self, request, *args, **kwargs):
+        token, h = services.forwarder_token()
+        fw = SmsForwarder.objects.create(name=str(request.data.get("name") or "Backup phone")[:80],
+                                         till_or_number=str(request.data.get("till_or_number") or "")[:20], token_hash=h,
+                                         created_by=request.user)
+        audit("ops.sms_forwarder_added", category="payment", target=fw)
+        from django.conf import settings as dj
+
+        return response.Response({**self.get_serializer(fw).data, "token": token,
+                                  "post_url": dj.PUBLIC_SITE_URL.rstrip("/") + "/api/v1/ops/sms-in/"}, status=201)
+
+    @decorators.action(detail=False, methods=["get"])
+    def received(self, request):
+        rows = ForwardedPayment.objects.select_related("payment")[:200]
+        return response.Response([{"date": f.created_at, "receipt": f.receipt, "amount": f.amount, "phone": f.phone,
+                                   "name": f.payer_name, "status": f.get_status_display(),
+                                   "payment": f.payment.reference if f.payment else ""} for f in rows])
+
+
+class SmsInView(views.APIView):
+    """The backup phone posts each M-Pesa message here (header X-NetPilot-Phone: its token)."""
+
+    permission_classes = [permissions.AllowAny]
+    authentication_classes = []
+
+    def post(self, request):
+        return response.Response(services.ingest_sms(request.headers.get("X-NetPilot-Phone", ""),
+                                                     request.data.get("message") or request.data.get("text") or ""))
+
+
+# ------------------------------------------------------------------------------------------------ router tools
+class RouterToolsView(views.APIView):
+    """Look inside a router (read-only), check it, restart it, switch its hotspot, and get ready-made scripts."""
+
+    READ = {"explore", "discovery", "diagnostics", "logs", "load-balance", "qos", "app-bundles", "import-scan", "roaming",
+            "offline-history"}
+
+    def get(self, request, pk, tool):
+        need(request.user, "network.view", "hotspot.view")
+        from apps.network import mikrotik
+
+        router = None if tool == "app-bundles" else _router(pk)
+        try:
+            if tool == "explore":
+                return response.Response({"rows": mikrotik.call(router, "read_path", request.query_params.get("path", "interface"))})
+            if tool == "discovery":
+                return response.Response({"rows": services.discovery(router)})
+            if tool == "diagnostics":
+                return response.Response({"checks": services.diagnostics(router)})
+            if tool == "logs":
+                return response.Response({"rows": mikrotik.call(router, "read_path", "log")[-300:]})
+            if tool == "load-balance":
+                q = request.query_params
+                return response.Response({"script": services.load_balance_script(router, q.get("wan1", "ether1"), q.get("wan2", "ether2"),
+                                                                                 q.get("gw1", ""), q.get("gw2", ""), q.get("mode", "failover"))})
+            if tool == "qos":
+                return response.Response({"script": services.qos_script(router)})
+            if tool == "app-bundles":
+                return response.Response({"script": services.app_bundle_script()})
+            if tool == "import-scan":
+                need(request.user, "customers.create", "network.manage")
+                return response.Response({"rows": services.import_scan(router)})
+            if tool == "offline-history":
+                from apps.network.models import NetworkAlert
+
+                rows = NetworkAlert.objects.filter(router=router).order_by("-created_at")[:100]
+                return response.Response({"rows": [{"date": a.created_at, "title": getattr(a, "title", str(a)),
+                                                    "severity": getattr(a, "severity", ""), "resolved_at": getattr(a, "resolved_at", None)}
+                                                   for a in rows]})
+        except Exception as exc:  # noqa: BLE001 — show the router's own reason (offline, not readable…)
+            return response.Response({"error": str(exc)[:300], "rows": [], "checks": []}, status=200)
+        raise ValidationError("Unknown tool.")
+
+    def post(self, request, pk, tool):
+        from apps.network import mikrotik
+
+        router = _router(pk)
+        if tool == "reboot":
+            need(request.user, "network.change", "network.manage")
+            r = mikrotik.call(router, "reboot")
+            audit("network.router_reboot", category="network", target=router)
+            return response.Response(r)
+        if tool == "hotspot":
+            need(request.user, "network.change", "network.manage")
+            on = request.data.get("enabled") in (True, "true", 1, "1")
+            r = mikrotik.call(router, "set_hotspot_enabled", on)
+            audit("network.hotspot_server_on" if on else "network.hotspot_server_off", category="network", target=router)
+            return response.Response(r)
+        if tool == "auto-reboot":
+            need(request.user, "network.manage")
+            t = request.data.get("time")
+            from apps.network.models import Router
+
+            Router.objects.filter(pk=router.pk).update(auto_reboot_at=t or None)
+            audit("network.auto_reboot_set", category="network", target=router, metadata={"time": t})
+            return response.Response({"auto_reboot_at": t or None})
+        if tool == "import":
+            need(request.user, "customers.create")
+            from apps.catalog.models import Product
+
+            pkg = get_object_or_404(Product, pk=request.data.get("package"), category="internet")
+            until = _dt(request.data.get("active_until"), "active_until") if request.data.get("active_until") else None
+            n = services.import_logins(router, request.data.get("rows") or [], pkg, request.user,
+                                       request.data.get("default_password", ""), until, request.data.get("reason", ""))
+            return response.Response({"created": n})
+        raise ValidationError("Unknown tool.")
+
+
+class CustomerListsView(views.APIView):
+    """Online, offline, active, expired, grace, fair-usage and roaming lists for home and Wi-Fi users."""
+
+    def get(self, request, view):
+        need(request.user, "subscriptions.view")
+        from apps.hotspot.models import HotspotSession
+        from apps.subscriptions.models import Subscription
+
+        now = timezone.now()
+        stype = request.query_params.get("type", "")
+        if view == "roaming":
+            return response.Response({"results": services.roaming_users()})
+        subs = Subscription.objects.filter(package__category="internet").select_related("customer__user", "package__internet", "pppoe__router")
+        if stype in ("pppoe", "static"):
+            subs = subs.filter(package__internet__service_type=stype)
+        online = services.online_logins() if view in ("online", "offline") else {}
+        rows = []
+        if view in ("online", "offline", "active"):
+            subs = subs.filter(status__in=("active", "grace"))
+        elif view == "expired":
+            subs = subs.filter(status__in=("expired", "suspended"))
+        elif view == "grace":
+            subs = subs.filter(status="grace")
+        elif view == "fup":
+            subs = subs.filter(fup_applied=True, status__in=("active", "grace"))
+        for s in subs[:3000]:
+            acct = getattr(s, "pppoe", None)
+            is_on = bool(acct and acct.username in online)
+            if view == "online" and not is_on or view == "offline" and is_on:
+                continue
+            rows.append({"id": s.id, "username": acct.username if acct else "", "customer": str(s.customer),
+                         "plan": s.package.name, "type": getattr(getattr(s.package, "internet", None), "service_type", "pppoe"),
+                         "created_at": s.created_at, "expires_at": s.expires_at, "status": s.status,
+                         "router": (online.get(acct.username, {}).get("router") if acct and is_on else str(getattr(acct, "router", "") or "")),
+                         "online": is_on, "grace_until": getattr(s, "grace_until", None)})
+        if stype in ("", "hotspot") and view in ("online", "active", "expired", "offline"):
+            hs = HotspotSession.objects.select_related("voucher__product", "location__router")
+            if view in ("online", "active"):
+                hs = hs.filter(status="active", expires_at__gt=now)
+            elif view == "expired":
+                hs = hs.filter(status__in=("expired", "terminated"), ended_at__gte=now - timedelta(days=7))
+            else:
+                hs = hs.none()
+            for h in hs[:2000]:
+                rows.append({"id": f"h{h.id}", "username": h.voucher.code if h.voucher else "free time", "customer": h.phone or h.mac_address,
+                             "plan": h.voucher.product.name if h.voucher else "Free access", "type": "hotspot",
+                             "created_at": h.started_at, "expires_at": h.expires_at, "status": h.status,
+                             "router": str(getattr(h.location, "router", "") or h.location.name), "online": h.status == "active"})
+        return response.Response({"count": len(rows), "results": rows})
+
+
+class RadiusLogView(views.APIView):
+    def get(self, request):
+        need(request.user, "network.view")
+        from django.conf import settings
+
+        url = (settings.RADIUS or {}).get("DATABASE_URL")
+        if not url:
+            return response.Response({"rows": [], "note": "RADIUS server not connected yet."})
+        try:
+            import psycopg
+
+            with psycopg.connect(url, connect_timeout=5) as conn, conn.cursor() as cur:
+                cur.execute("SELECT username, reply, authdate FROM radpostauth ORDER BY id DESC LIMIT 300")
+                rows = [{"username": u, "result": r, "at": a} for u, r, a in cur.fetchall()]
+            return response.Response({"rows": rows})
+        except Exception as exc:  # noqa: BLE001
+            return response.Response({"rows": [], "note": f"Couldn't read the RADIUS log: {str(exc)[:120]}"})
+
+
+class ReportsView(views.APIView):
+    def get(self, request, name):
+        q = request.query_params
+        if name == "dashboard":
+            need(request.user, "dashboard.view", "network.view")
+            return response.Response(reports.dashboard(to_int(q.get("router"), 0) or None))
+        need(request.user, "reports.view", "finance.view", "network.view")
+        router = to_int(q.get("router"), 0) or None
+        if name == "data-usage":
+            return response.Response(reports.data_usage(q.get("period", "daily"), router, q.get("type") or None,
+                                                        q.get("order", "highest"), q.get("q", "")))
+        if name == "income":
+            return response.Response(reports.income_overview(q.get("granularity", "daily"), q.get("service") or None, router))
+        if name == "period":
+            start = _dt(q.get("from") or (timezone.now() - timedelta(days=7)).isoformat(), "from")
+            end = _dt(q.get("to") or timezone.now().isoformat(), "to")
+            return response.Response(reports.by_period(start, end, q.get("service") or None, router))
+        if name == "activations":
+            return response.Response({"results": reports.activations(to_int(q.get("days"), 30))})
+        if name == "transactions":
+            return response.Response(reports.transactions_graph())
+        if name == "stk":
+            return response.Response(reports.stk_status())
+        raise ValidationError("Unknown report.")
+
+
+class MySessionsView(views.APIView):
+    """Every place your account is signed in; sign out the others."""
+
+    def get(self, request):
+        from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
+
+        black = set(BlacklistedToken.objects.filter(token__user=request.user).values_list("token_id", flat=True))
+        rows = OutstandingToken.objects.filter(user=request.user, expires_at__gt=timezone.now()).order_by("-created_at")[:50]
+        return response.Response([{"id": t.id, "signed_in_at": t.created_at, "expires_at": t.expires_at,
+                                   "active": t.id not in black} for t in rows])
+
+    def post(self, request):
+        from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
+
+        keep = str(request.data.get("keep_refresh") or "")
+        n = 0
+        for t in OutstandingToken.objects.filter(user=request.user, expires_at__gt=timezone.now()):
+            if keep and t.token == keep:
+                continue
+            _, created = BlacklistedToken.objects.get_or_create(token=t)
+            n += int(created)
+        audit("auth.signed_out_elsewhere", category="security", metadata={"sessions": n})
+        return response.Response({"signed_out": n})
+
+
+class PlanOptionsView(views.APIView):
+    """Per-package options copied from hotspot panels: when it's offered (night plans), TV/device pass, app-only bundle."""
+
+    def get(self, request):
+        need(request.user, "hotspot.view", "catalog.view")
+        from apps.catalog.models import Product
+
+        rows = []
+        for p in Product.objects.filter(category__in=("hotspot", "internet")).select_related("internet").order_by("category", "price"):
+            pkg = getattr(p, "internet", None)
+            rows.append({"id": p.id, "name": p.name, "category": p.category, "price": p.price, "minutes": p.service_minutes,
+                         "is_active": p.is_active, "visible_from": p.visible_from, "visible_until": p.visible_until,
+                         "visible_days": p.visible_days, "device_pass": p.device_pass,
+                         "allowed_apps": pkg.allowed_apps if pkg else [], "visible_now": services.package_visible(p)})
+        return response.Response({"results": rows, "apps": list(services.APP_DOMAINS)})
+
+    def post(self, request):
+        need(request.user, "hotspot.manage", "catalog.manage")
+        from apps.catalog.models import InternetPackage, Product
+
+        p = get_object_or_404(Product, pk=request.data.get("id"))
+        d = request.data
+        changed = {}
+        for f in ("visible_from", "visible_until"):
+            if f in d:
+                setattr(p, f, d[f] or None)
+                changed[f] = d[f]
+        if "visible_days" in d:
+            p.visible_days = "".join(sorted({c for c in str(d["visible_days"] or "") if c in "0123456"}))
+            changed["visible_days"] = p.visible_days
+        if "device_pass" in d:
+            p.device_pass = d["device_pass"] in (True, "true", 1, "1")
+            changed["device_pass"] = p.device_pass
+        p.save()
+        if "allowed_apps" in d:
+            apps = [a for a in (d.get("allowed_apps") or []) if a in services.APP_DOMAINS]
+            InternetPackage.objects.filter(product=p).update(allowed_apps=apps)
+            changed["allowed_apps"] = apps
+        audit("catalog.plan_options", category="catalog", target=p, changes={k: str(v) for k, v in changed.items()})
+        return self.get(request)

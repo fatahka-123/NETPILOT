@@ -31,6 +31,11 @@ class HotspotLocation(TimeStampedModel):
     max_devices_per_voucher = models.PositiveSmallIntegerField(default=1)
     commission_percent = models.DecimalField(max_digits=5, decimal_places=2, default=20)
     login_url = models.CharField(max_length=255, blank=True, help_text="MikroTik hotspot login URL, e.g. http://10.5.50.1/login")
+    help_phone = models.CharField(max_length=20, blank=True, help_text="Shown on the sign-in page: where to get help")
+    help_note = models.CharField(max_length=255, blank=True)
+    advert_text = models.CharField(max_length=255, blank=True, help_text="A short promotion shown on the sign-in page")
+    social_links = models.JSONField(default=dict, blank=True, help_text='{"facebook": "...", "instagram": "...", "tiktok": "..."}')
+    allow_device_pass = models.BooleanField(default=False, help_text="Offer TV / device passes on the sign-in page")
     allowed_free_devices = models.TextField(blank=True, help_text="MAC addresses allowed online without paying (the venue's "
                                             "own till, camera or access point), one per line. Anything else that gets free "
                                             "access on the router is flagged.")
@@ -51,6 +56,8 @@ class VoucherBatch(TimeStampedModel):
     # print free internet for themselves or friends.
     approved_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     approved_at = models.DateTimeField(null=True, blank=True)
+    agent = models.ForeignKey("ops.VoucherAgent", on_delete=models.SET_NULL, null=True, blank=True, related_name="batches")
+    prefix = models.CharField(max_length=6, blank=True)
 
 
 class Voucher(TimeStampedModel):

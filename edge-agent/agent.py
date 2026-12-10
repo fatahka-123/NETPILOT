@@ -71,10 +71,16 @@ def collect_starlink():
     return [{"terminal_id": int(terminal), "metrics": {k: v for k, v in metrics.items() if v is not None}}]
 
 
-VERSION = "2.2"
+VERSION = "2.3"
 ALLOWED = {"upsert_ppp_secret", "set_ppp_secret_disabled", "remove_ppp_secret", "kick_active_session", "ensure_ppp_profile",
            "ensure_hotspot_profile", "upsert_hotspot_user", "remove_hotspot_user", "kick_hotspot_device",
-           "replace_policy_rules", "poe_cycle"}
+           "replace_policy_rules", "poe_cycle", "add_ip_binding", "remove_ip_binding", "set_hotspot_enabled", "reboot",
+           "read_path"}
+READABLE = {"ip/pool", "ip/address", "ip/dhcp-server/lease", "ip/arp", "ip/route", "ip/neighbor", "ip/firewall/nat",
+            "ppp/active", "ppp/secret", "ppp/profile", "ip/hotspot", "ip/hotspot/active", "ip/hotspot/user",
+            "ip/hotspot/ip-binding", "ip/hotspot/host", "queue/simple", "queue/tree", "interface", "interface/bridge",
+            "interface/bridge/port", "interface/wireless", "interface/wifi", "file", "user", "log", "system/resource",
+            "system/routerboard", "system/health", "ip/dns", "radius"}
 WATCH = {}  # router id -> access point addresses NetPilot asked us to ping (from its last reply)
 
 
@@ -289,6 +295,45 @@ class Router:
                 active.remove(a[".id"])
                 n += 1
         return f"{n} device(s) signed out"
+
+    def add_ip_binding(self, mac, comment=""):
+        path, mac = self.p("ip", "hotspot", "ip-binding"), str(mac).upper()
+        row = self.find(path, **{"mac-address": mac})
+        data = {"type": "bypassed", "comment": (comment or "NetPilot device pass")[:200], "disabled": "no"}
+        path.update(**{".id": row[".id"], **data}) if row else path.add(**{"mac-address": mac, **data})
+        return "device pass on"
+
+    def remove_ip_binding(self, mac):
+        path, n = self.p("ip", "hotspot", "ip-binding"), 0
+        for b in list(path):
+            if str(b.get("mac-address", "")).upper() == str(mac).upper():
+                path.remove(b[".id"])
+                n += 1
+        return f"{n} removed"
+
+    def set_hotspot_enabled(self, enabled):
+        path = self.p("ip", "hotspot")
+        for h in list(path):
+            path.update(**{".id": h[".id"], "disabled": "no" if enabled else "yes"})
+        return "hotspot on" if enabled else "hotspot off"
+
+    def reboot(self):
+        try:
+            tuple(self.api("/system/reboot"))
+        except Exception:  # noqa: BLE001 — the connection drops while it restarts
+            pass
+        return "rebooting"
+
+    def read_path(self, path):
+        """Read-only view NetPilot asked for (passwords and keys are blanked before sending)."""
+        path = str(path).strip("/")
+        if path not in READABLE:
+            raise ValueError("not readable")
+        rows = []
+        for r in list(self.p(*path.split("/")))[:500]:
+            rows.append({k: ("****" if any(x in k for x in ("password", "secret", "passphrase", "key", "pre-shared")) else v)
+                         for k, v in dict(r).items() if not k.startswith(".")})
+        return json.dumps(rows, default=str)
 
     def poe_cycle(self, port):
         """Restart the device this PoE port powers (an access point): power off 5 s, then back on."""

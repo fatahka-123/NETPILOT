@@ -69,7 +69,8 @@ def handle_report(tok, data):
         else:
             cmd.status = "queued" if cmd.attempts < MAX_ATTEMPTS else "failed"
             failed += cmd.status == "failed"
-        cmd.result = {"ok": bool(res.get("ok")), "detail": str(res.get("detail") or res.get("error") or "")[:300]}
+        keep = 200000 if cmd.action == "read_path" else 300  # a router table someone asked to see
+        cmd.result = {"ok": bool(res.get("ok")), "detail": str(res.get("detail") or res.get("error") or "")[:keep]}
         if cmd.status in ("done", "failed"):
             _scrub(cmd)
         cmd.save()

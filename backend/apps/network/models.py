@@ -93,6 +93,8 @@ class Router(TimeStampedModel):
     memory_alert_percent = models.PositiveSmallIntegerField(default=90)
     latitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     longitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    auto_reboot_at = models.TimeField(null=True, blank=True, help_text="Restart this router every day at this time (blank = never)")
+    last_auto_reboot_on = models.DateField(null=True, blank=True)
 
     def __str__(self):
         return self.name
@@ -431,7 +433,8 @@ class RouterCommand(TimeStampedModel):
                       ("failed", "Failed"), ("superseded", "Replaced by a newer instruction")]
     ACTIONS = ("upsert_ppp_secret", "set_ppp_secret_disabled", "remove_ppp_secret", "kick_active_session",
                "ensure_ppp_profile", "ensure_hotspot_profile", "upsert_hotspot_user", "remove_hotspot_user",
-               "kick_hotspot_device", "replace_policy_rules")
+               "kick_hotspot_device", "replace_policy_rules", "poe_cycle", "add_ip_binding", "remove_ip_binding",
+               "set_hotspot_enabled", "reboot", "read_path")
     router = models.ForeignKey(Router, on_delete=models.CASCADE, related_name="commands")
     action = models.CharField(max_length=40)
     args = models.JSONField(default=list, blank=True)

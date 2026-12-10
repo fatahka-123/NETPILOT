@@ -1,7 +1,7 @@
 "use client";
 import { accountHref, canOpen, portalFor } from "@/lib/portals";
 import clsx from "clsx";
-import { Bell, ExternalLink, LogOut, Menu, RefreshCw, Search, X } from "lucide-react";
+import { Bell, ChevronRight, ExternalLink, LogOut, Menu, RefreshCw, Search, Star, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -19,7 +19,17 @@ function areaOf(href: string) {
 }
 
 export type NavItem = { href: string; label: string; icon: any; code?: string };
-export type NavGroup = { title?: string; items: NavItem[] };
+export type NavGroup = { title?: string; icon?: any; items: NavItem[] };
+
+/** Big side panels (the admin one) fold into sections, like other ISP panels: menu search, favourites and sections
+ *  that open and close. Small panels stay as plain lists. */
+const COLLAPSE_AT = 25;
+function useStored<T>(key: string, initial: T): [T, (v: T) => void] {
+  const [v, setV] = useState<T>(initial);
+  useEffect(() => { try { const s = localStorage.getItem(key); if (s) setV(JSON.parse(s)); } catch { /* private mode */ } }, [key]);
+  const set = (nv: T) => { setV(nv); try { localStorage.setItem(key, JSON.stringify(nv)); } catch { /* private mode */ } };
+  return [v, set];
+}
 
 function GlobalSearch() {
   const [q, setQ] = useState("");
@@ -112,6 +122,9 @@ export default function AppShell({ nav, children, portal, allow }: { nav: NavGro
   const router = useRouter();
   const path = usePathname();
   const [open, setOpen] = useState(false);
+  const [menuQ, setMenuQ] = useState("");
+  const [favs, setFavs] = useStored<string[]>(`np-favs-${portal}`, []);
+  const [shut, setShut] = useStored<Record<string, boolean>>(`np-sections-${portal}`, {});
 
   useEffect(() => { if (!loading && !user) router.replace(`/login?next=${encodeURIComponent(path)}`); }, [loading, user, router, path]);
   useEffect(() => { setOpen(false); }, [path]);
@@ -160,31 +173,73 @@ export default function AppShell({ nav, children, portal, allow }: { nav: NavGro
     .sort((a, b) => b.href.length - a.href.length)[0];
   const blocked = !!page?.code && !allowed(page.code);
   const firstAllowed = visible[0]?.items[0];
+  const isActive = (href: string) => path === href || (href.split("/").length > 2 && path.startsWith(href + "/"));
+  const collapsible = all.length > COLLAPSE_AT;
+  const allVisible = visible.flatMap((g) => g.items);
+  const favGroup: NavGroup[] = collapsible && favs.length ? [{ title: "Favourites", icon: Star,
+    items: favs.map((h) => allVisible.find((i) => i.href === h)).filter(Boolean) as NavItem[] }].filter((g) => g.items.length) : [];
+  const q = menuQ.trim().toLowerCase();
+  const shown: NavGroup[] = q
+    ? [{ title: "Results", items: allVisible.filter((i, idx, arr) => i.label.toLowerCase().includes(q) && arr.findIndex((x) => x.href === i.href) === idx) }]
+    : [...(visible[0] && !visible[0].title ? [visible[0]] : []), ...favGroup, ...visible.filter((g, gi) => !(gi === 0 && !g.title))];
   const Sidebar = (
     <nav aria-label={`${portal} navigation`} className="flex h-full flex-col">
       <div className="flex h-16 items-center gap-2 px-5"><Link href="/" aria-label="NetPilot home"><Logo /></Link></div>
       <p className="px-5 pb-2 text-xs font-semibold uppercase tracking-wider text-navy-200/70">{portal}</p>
       <div className="relative min-h-0 flex-1">
-      <div ref={navRef} onScroll={measure} className="np-sidebar-scroll h-full space-y-5 overflow-y-auto px-3 pb-6">
-        {visible.map((g, gi) => (
-          <div key={gi}>
-            {g.title && <p className="mb-1 px-3 text-[11px] font-semibold uppercase tracking-wider text-navy-300/60">{g.title}</p>}
+      <div ref={navRef} onScroll={measure} className={clsx("np-sidebar-scroll h-full overflow-y-auto px-3 pb-6", collapsible ? "space-y-1" : "space-y-5")}>
+        {collapsible && (
+          <div className="relative mb-2 px-1" data-no-edit-pause>
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-navy-300" />
+            <input aria-label="Search menu" value={menuQ} onChange={(e) => setMenuQ(e.target.value)} placeholder="Search menu…"
+              className="w-full rounded-lg border border-white/10 bg-white/5 py-1.5 pl-8 pr-2 text-sm text-white placeholder:text-navy-300 focus:border-electric-400 focus:outline-none" />
+          </div>
+        )}
+        {shown.map((g, gi) => {
+          const key = g.title || `g${gi}`;
+          const hasActive = g.items.some((i) => isActive(i.href));
+          const folded = collapsible && !!g.title && !menuQ && (shut[key] ?? !hasActive) && g.title !== "Favourites";
+          const GIcon = g.icon;
+          return (
+          <div key={key}>
+            {g.title && (collapsible ? (
+              <button type="button" onClick={() => setShut({ ...shut, [key]: !folded })} aria-expanded={!folded}
+                className={clsx("flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm font-medium transition hover:bg-white/10",
+                  hasActive ? "text-white" : "text-navy-100")}>
+                {GIcon ? <GIcon className="h-4 w-4 shrink-0" /> : <span className="h-4 w-4" />}
+                <span className="flex-1">{g.title}</span>
+                <span className="text-[10px] text-navy-300">{g.items.length}</span>
+                <ChevronRight className={clsx("h-3.5 w-3.5 shrink-0 transition-transform", !folded && "rotate-90")} />
+              </button>
+            ) : <p className="mb-1 px-3 text-[11px] font-semibold uppercase tracking-wider text-navy-300/60">{g.title}</p>)}
+            {!folded && <div className={clsx(collapsible && g.title && "ml-3 border-l border-white/10 pl-2")}>
             {g.items.map((i) => {
-              const active = path === i.href || (i.href.split("/").length > 2 && path.startsWith(i.href + "/"));
+              const active = isActive(i.href);
               // A link into a different portal opens in a new tab, so this portal (and its side panel) stays put.
               const elsewhere = STAFF_ROLES.includes(user.role) && !!areaOf(i.href) && areaOf(i.href) !== areaOf(path);
+              const fav = favs.includes(i.href);
               return (
-                <Link key={i.href} href={i.href} aria-current={active ? "page" : undefined} onClick={() => { fromPanel.current = true; setOpen(false); }}
+                <div key={`${key}-${i.href}-${i.label}`} className="group relative">
+                <Link href={i.href} aria-current={active ? "page" : undefined} onClick={() => { fromPanel.current = true; setOpen(false); }}
                   target={elsewhere ? "_blank" : undefined} rel={elsewhere ? "noopener" : undefined}
                   title={elsewhere ? `Opens the ${portalFor(i.href)?.name ?? "AI Intelligence Centre"} in a new tab` : undefined}
-                  className={clsx("flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition", active ? "bg-electric-500 text-white shadow" : "text-navy-100 hover:bg-white/10 hover:text-white")}>
-                  <i.icon className="h-4 w-4 shrink-0" /><span className="flex-1">{i.label}</span>
+                  className={clsx("flex items-center gap-3 rounded-xl px-3 font-medium transition", collapsible && g.title ? "py-1.5 text-[13px]" : "py-2 text-sm",
+                    active ? "bg-electric-500 text-white shadow" : "text-navy-100 hover:bg-white/10 hover:text-white")}>
+                  <i.icon className="h-4 w-4 shrink-0" /><span className="flex-1 pr-4">{i.label}</span>
                   {elsewhere && <ExternalLink aria-label="opens in a new tab" className="h-3.5 w-3.5 shrink-0 opacity-60" />}
                 </Link>
+                {collapsible && <button type="button" aria-label={fav ? `Remove ${i.label} from favourites` : `Add ${i.label} to favourites`}
+                  onClick={() => setFavs(fav ? favs.filter((f) => f !== i.href) : [...favs, i.href])}
+                  className={clsx("absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5", fav ? "text-amber-300" : "text-navy-300 opacity-0 group-hover:opacity-100 focus:opacity-100")}>
+                  <Star className="h-3 w-3" fill={fav ? "currentColor" : "none"} />
+                </button>}
+                </div>
               );
             })}
+            </div>}
           </div>
-        ))}
+          );
+        })}
       </div>
       {moreBelow && <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-navy-800 to-transparent dark:from-navy-900" />}
       </div>

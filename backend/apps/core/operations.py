@@ -103,6 +103,9 @@ def audit_hotspot_routers():
     for router in Router.objects.filter(is_managed=True, hotspotlocation__isnull=False).distinct():
         locs = list(HotspotLocation.objects.filter(router=router))
         allowed = set().union(*(_macs(l.allowed_free_devices) for l in locs)) if locs else set()
+        from apps.ops.services import allowed_binding_macs
+
+        allowed |= allowed_binding_macs(router)  # paid TV / device passes
         try:
             hs = mikrotik.call(router, "active_hotspot")
         except Exception:  # noqa: BLE001 — router offline / no API: RADIUS still refuses unknown logins

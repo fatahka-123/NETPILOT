@@ -482,6 +482,9 @@ def fulfil_payment(payment_id):
             from apps.catalog.services import redeem_promotion
 
             redeem_promotion(pay.promo_code, pay.customer, pay.reference, pay.discount_amount)
+        from apps.ops.services import on_payment_completed
+
+        on_payment_completed(pay)  # device passes, shop sales, loyalty points
         issue_receipt(pay)
         pay.fulfilled_at = timezone.now()
         pay.fulfilment_error = ""
