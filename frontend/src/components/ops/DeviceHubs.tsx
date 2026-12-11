@@ -146,12 +146,12 @@ const HUB = {
   omada: {
     title: "TP-Link Omada", vendorName: "Omada",
     intro: "Connect your Omada Controller: NetPilot reads its access points and gateways, watches them every 2 minutes, restarts them through the controller, and runs your paid Wi-Fi portal on them — no MikroTik needed for the Wi-Fi.",
-    add: "Add controller", accountWord: "Controller", tabs: ["Overview", "Controller", "Devices", "Hotspot & portal", "WAN & static", "Events"],
+    add: "Add controller", accountWord: "Controller", tabs: ["Overview", "Controller", "Devices", "Hotspot & portal", "WAN & static", "Automatic setup", "Events"],
   },
   ruijie: {
     title: "Ruijie / Reyee Cloud", vendorName: "Ruijie",
     intro: "Connect your Ruijie / Reyee Cloud account: NetPilot reads your Ruijie access points and gateways, watches them, and runs your M-Pesa & voucher Wi-Fi portal on them — no MikroTik needed for the Wi-Fi.",
-    add: "Add Ruijie Cloud account", accountWord: "Cloud account", tabs: ["Overview", "Cloud account", "Devices", "Hotspot & portal", "Events"],
+    add: "Add Ruijie Cloud account", accountWord: "Cloud account", tabs: ["Overview", "Cloud account", "Devices", "Hotspot & portal", "Automatic setup", "Events"],
   },
 } as const;
 const REGIONS = [{ value: "https://cloud-eu.ruijienetworks.com", label: "Europe / Africa (cloud-eu.ruijienetworks.com)" }, { value: "https://cloud-us.ruijienetworks.com", label: "Americas (cloud-us.ruijienetworks.com)" },
@@ -294,6 +294,8 @@ export function ControllerHub({ vendor }: { vendor: "omada" | "ruijie" }) {
           </Card>
         </div>}
 
+        {tab === "Automatic setup" && <AutoSetup c={cur} vendor={vendor} reload={ctrls.reload} venues={results<any>(locs.data)} />}
+
         {tab === "Events" && <Card title="Events" subtitle="Who added, changed, tested or imported — newest first">
           {ev.error ? <ErrorState error={ev.error} /> : !ev.data ? <Loading /> : (
             <Table rows={ev.data} noDetails empty="Nothing yet." columns={[
@@ -322,6 +324,130 @@ export function ControllerHub({ vendor }: { vendor: "omada" | "ruijie" }) {
           <div className="flex gap-2"><Button type="submit" loading={busy}>{form.id ? "Save" : "Add"}</Button><Button type="button" variant="outline" onClick={() => setForm(null)}>Cancel</Button></div>
         </form>}
       </Modal>
+    </div>
+  );
+}
+
+/* =================================================================== Automatic setup (push to controller) */
+const PUSH_ACTIONS = [
+  { id: "hotspot", title: "Paid Wi-Fi portal (hotspot)", text: "Adds NetPilot's RADIUS server and creates the NetPilot portal on your SSID, then allows the portal before sign-in." },
+  { id: "wan", title: "WAN PPPoE (your uplink)", text: "Sets the gateway's internet port to PPPoE with your upstream login." },
+  { id: "static", title: "Static IPs (DHCP reservations)", text: "Reserves each paid static customer's IP for their device's MAC on the LAN." },
+];
+
+function StepList({ steps }: { steps: any[] }) {
+  return (
+    <ol className="space-y-2" data-testid="push-steps">{steps.map((s, i) => (
+      <li key={i} className={clsx("rounded-lg border p-3 text-sm", s.skipped ? "border-slate-200 opacity-60 dark:border-white/10" : s.ok ? "border-emerald-200 dark:border-emerald-500/30" : "border-red-300 dark:border-red-500/40")}>
+        <div className="flex items-center justify-between gap-2"><span className="font-medium">{i + 1}. {s.name}</span>
+          <Badge tone={s.skipped ? "slate" : s.ok ? "green" : "red"}>{s.skipped ? "skipped" : s.ok ? (s.status_code ? `OK ${s.status_code}` : "OK") : "failed"}</Badge></div>
+        {s.method && <p className="mt-1 font-mono text-xs text-slate-500">{s.method} {s.path}</p>}
+        {(s.body || s.answer) && <details className="mt-1 text-xs"><summary className="cursor-pointer text-slate-500">Details</summary>
+          {s.body && <pre className="mt-1 overflow-x-auto rounded bg-slate-50 p-2 dark:bg-white/5">{JSON.stringify(s.body, null, 2)}</pre>}
+          {s.answer && <pre className="mt-1 overflow-x-auto rounded bg-slate-50 p-2 dark:bg-white/5">{typeof s.answer === "string" ? s.answer : JSON.stringify(s.answer, null, 2)}</pre>}
+        </details>}
+      </li>))}</ol>
+  );
+}
+
+function AutoSetup({ c, vendor, reload, venues }: { c: any; vendor: "omada" | "ruijie"; reload: () => void; venues: any[] }) {
+  const { can, user } = useAuth();
+  const owner = can("permissions.manage") || ["isp_owner", "super_admin"].includes(user?.role || "");
+  const manage = can("network.manage");
+  const toast = useToast();
+  const ps = c.push_settings || {};
+  const [f, setF] = useState<any>({ admin_username: c.admin_username || "", admin_password: "", ssid: ps.ssid || "", venue: ps.venue || "", lan_network: ps.lan_network || "LAN", wan_username: ps.wan_username || "", wan_password: "" });
+  const [busy, setBusy] = useState("");
+  const [result, setResult] = useState<any>(null);
+  const runs = useApi<any[]>(`/network/ap-controllers/${c.id}/push-runs/`, [c.id]);
+  const defs = useApi<any>(`/network/ap-controllers/${c.id}/push-defaults/`, [c.id]);
+  const [adv, setAdv] = useState(false);
+  const [json, setJson] = useState("");
+  const save = async (e?: React.FormEvent) => {
+    e?.preventDefault(); setBusy("save");
+    const body: any = { admin_username: f.admin_username, push_settings: { ssid: f.ssid, venue: f.venue, lan_network: f.lan_network, wan_username: f.wan_username } };
+    if (f.admin_password) body.admin_password = f.admin_password;
+    if (f.wan_password) body.wan_password = f.wan_password;
+    try { await patch(`/network/ap-controllers/${c.id}/`, body); toast("Saved", "success"); setF({ ...f, admin_password: "", wan_password: "" }); reload(); } catch (err: any) { toast(err.message, "error"); }
+    setBusy("");
+  };
+  const toggle = async () => {
+    const on = !c.push_enabled;
+    if (on && !(await confirmAction(`Switch on automatic setup for ${c.name}? NetPilot will be allowed to change this ${vendor === "omada" ? "controller's" : "Ruijie account's"} settings when someone presses Push.`))) return;
+    try { await patch(`/network/ap-controllers/${c.id}/`, { push_enabled: on }); toast(on ? "Automatic setup is on" : "Automatic setup is off", "success"); reload(); } catch (e: any) { toast(e.message, "error"); }
+  };
+  const go = async (action: string, dry: boolean) => {
+    if (!dry && !(await confirmAction(`Push "${PUSH_ACTIONS.find((a) => a.id === action)?.title}" to ${c.name} now? This changes the controller's settings.`))) return;
+    setBusy(action + dry); setResult(null);
+    try { const r = await post(`/network/ap-controllers/${c.id}/push/`, { action, dry_run: dry }); setResult({ action, dry, ...r }); toast(dry ? "Preview ready — nothing was sent" : r.status === "ok" ? "Pushed to the controller" : "The controller refused a step — see below", dry || r.status === "ok" ? "success" : "error"); }
+    catch (e: any) { toast(e.message, "error"); }
+    setBusy(""); runs.reload();
+  };
+  const saveSteps = async (reset = false) => {
+    let steps: any = {};
+    if (!reset) { try { steps = JSON.parse(json || "{}"); } catch { return toast("That isn't valid JSON", "error"); } }
+    try { await patch(`/network/ap-controllers/${c.id}/`, { push_steps: steps }); toast(reset ? "Back to the built-in steps" : "Steps saved", "success"); reload(); defs.reload(); } catch (e: any) { toast(e.message, "error"); }
+  };
+  const actions = PUSH_ACTIONS;
+  return (
+    <div className="space-y-6" data-testid="auto-setup">
+      <Card>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div><p className="font-semibold">Automatic setup is {c.push_enabled ? <span className="text-emerald-600">ON</span> : <span className="text-slate-500">OFF</span>}</p>
+            <p className="text-sm text-slate-500">When on, NetPilot fills in the hotspot portal, WAN PPPoE and static IPs on {c.name} for you. Preview always works and never changes anything.</p></div>
+          {owner ? <Button variant={c.push_enabled ? "outline" : "primary"} onClick={toggle} data-testid="push-toggle">{c.push_enabled ? "Switch off" : "Switch on"}</Button> : <span className="text-xs text-slate-500">Only the owner can switch it on.</span>}
+        </div>
+        {vendor === "ruijie" && <Alert tone="info" className="mt-3">Ruijie Cloud's settings API differs between accounts and regions, so NetPilot can't fill in Ruijie's setup steps for you. Ask Ruijie for their Open API documentation, then add the steps under Advanced, using the placeholders listed there. Until you do, Preview and Push will say no steps are set.</Alert>}
+        {vendor === "omada" && <p className="mt-3 text-xs text-slate-500">These steps follow Omada's documented controller API, but haven't been tried on a real controller yet. Press <b>Preview</b> first, then <b>Push</b> one action at a time. If your controller version answers differently, change the steps under Advanced.</p>}
+      </Card>
+
+      <Card title="What to set" subtitle="Passwords are stored encrypted and never shown again.">
+        <form className="grid gap-3 md:grid-cols-2" onSubmit={save} data-testid="push-settings">
+          {vendor === "omada" && <>
+            <Field label="Controller admin username" hint="A separate admin user for NetPilot is best"><Input value={f.admin_username} onChange={(e) => setF({ ...f, admin_username: e.target.value })} autoComplete="off" /></Field>
+            <Field label="Controller admin password" hint={c.has_admin_password ? "Saved — leave blank to keep it" : "Needed to change settings"}><Input type="password" autoComplete="new-password" value={f.admin_password} onChange={(e) => setF({ ...f, admin_password: e.target.value })} /></Field>
+          </>}
+          <Field label="SSID (Wi-Fi name) for the paid portal"><Input value={f.ssid} onChange={(e) => setF({ ...f, ssid: e.target.value })} placeholder="e.g. NetPilot WiFi" /></Field>
+          <Field label="Wi-Fi venue" hint="Decides which NetPilot portal page customers see"><Select value={String(f.venue || "")} onChange={(e) => setF({ ...f, venue: e.target.value })} placeholder="Choose venue" options={venues.map((v) => ({ value: String(v.id), label: v.name }))} /></Field>
+          <Field label="LAN network name (for static IPs)"><Input value={f.lan_network} onChange={(e) => setF({ ...f, lan_network: e.target.value })} /></Field>
+          <div />
+          <Field label="WAN PPPoE username (from your upstream)"><Input value={f.wan_username} onChange={(e) => setF({ ...f, wan_username: e.target.value })} autoComplete="off" /></Field>
+          <Field label="WAN PPPoE password" hint={c.has_wan_password ? "Saved — leave blank to keep it" : ""}><Input type="password" autoComplete="new-password" value={f.wan_password} onChange={(e) => setF({ ...f, wan_password: e.target.value })} /></Field>
+          {manage && <div className="md:col-span-2"><Button type="submit" loading={busy === "save"}>Save settings</Button></div>}
+        </form>
+      </Card>
+
+      <div className="grid gap-4 lg:grid-cols-3">{actions.map((a) => (
+        <Card key={a.id} title={a.title} subtitle={a.text}>
+          {a.id === "static" && <p className="mb-2 text-xs text-slate-500">{defs.data?.static_customers ?? "…"} paid static customer(s) have an IP and a device MAC.</p>}
+          <div className="flex gap-2">
+            <Button size="sm" variant="outline" onClick={() => go(a.id, true)} loading={busy === a.id + "true"} data-testid={`preview-${a.id}`}>Preview</Button>
+            {manage && <Button size="sm" onClick={() => go(a.id, false)} loading={busy === a.id + "false"} disabled={!c.push_enabled} title={c.push_enabled ? "" : "Switched off"} data-testid={`push-${a.id}`}>Push now</Button>}
+          </div>
+        </Card>))}</div>
+
+      {result && <Card title={`${result.dry ? "Preview" : "Push"}: ${PUSH_ACTIONS.find((a) => a.id === result.action)?.title}`}
+        action={<Badge tone={result.status === "failed" ? "red" : result.status === "ok" ? "green" : "slate"}>{result.status}</Badge>}>
+        {result.missing?.length > 0 && <Alert tone="warning" className="mb-3">Before pushing, fill in: {result.missing.join(", ")}.</Alert>}
+        <StepList steps={result.steps} />
+      </Card>}
+
+      <Card title="History" subtitle="Last 30 previews and pushes">
+        {!runs.data ? <Loading /> : <Table rows={runs.data} detailTitle={(r: any) => `${r.dry_run ? "Preview" : "Push"} · ${r.action}`} empty="Nothing yet." columns={[
+          { key: "at", label: "When", render: (r: any) => dt(r.at) }, { key: "action", label: "What", render: (r: any) => PUSH_ACTIONS.find((a) => a.id === r.action)?.title || r.action },
+          { key: "dry_run", label: "Type", render: (r: any) => r.dry_run ? "Preview" : "Push" },
+          { key: "status", label: "Result", render: (r: any) => <Badge tone={r.status === "failed" ? "red" : r.status === "ok" ? "green" : "slate"}>{r.status}</Badge> },
+          { key: "by", label: "By" }, { key: "s", label: "", render: (r: any) => <Button size="sm" variant="outline" onClick={() => setResult({ action: r.action, dry: r.dry_run, status: r.status, steps: r.steps })}>Show steps</Button> }]} />}
+      </Card>
+
+      {owner && <Card title="Advanced: API steps" subtitle="For your developer: the exact calls each push makes. Placeholders like {site_id}, {portal_url}, {radius_host}, {radius_secret}, {ssid}, {wan_username}, {mac}, {ip} are filled in when it runs."
+        action={<Button size="sm" variant="outline" onClick={() => { setAdv(!adv); setJson(JSON.stringify(Object.keys(c.push_steps || {}).length ? c.push_steps : defs.data?.defaults || {}, null, 2)); }}>{adv ? "Hide" : "Show / edit"}</Button>}>
+        {adv && <div className="space-y-2">
+          <textarea aria-label="API steps (JSON)" className="input h-80 font-mono text-xs" value={json} onChange={(e) => setJson(e.target.value)} />
+          <div className="flex gap-2"><Button size="sm" onClick={() => saveSteps(false)}>Save steps</Button><Button size="sm" variant="outline" onClick={() => saveSteps(true)}>Use built-in steps</Button></div>
+          <p className="text-xs text-slate-500">{Object.keys(c.push_steps || {}).length ? "Using your own steps." : "Using the built-in steps."} Each step: name, method, path; optional body, save ({"{"}"var": "result.data[name=X].id"{"}"}), for_each ("reservations"), set_headers, skip_if.</p>
+        </div>}
+      </Card>}
     </div>
   );
 }

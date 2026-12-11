@@ -53,17 +53,45 @@ class AccessPointSerializer(serializers.ModelSerializer):
 
 class APControllerSerializer(serializers.ModelSerializer):
     password = serializers.CharField(write_only=True, required=False, allow_blank=True, style={"input_type": "password"})
+    admin_password = serializers.CharField(write_only=True, required=False, allow_blank=True)
+    wan_password = serializers.CharField(write_only=True, required=False, allow_blank=True)
     has_password = serializers.SerializerMethodField()
+    has_admin_password = serializers.SerializerMethodField()
+    has_wan_password = serializers.SerializerMethodField()
     vendor_label = serializers.CharField(source="get_vendor_display", read_only=True)
     access_points = serializers.SerializerMethodField()
 
     class Meta:
         model = APController
-        exclude = ["_password"]
+        exclude = ["_password", "_admin_password", "_wan_password"]
         read_only_fields = ["public_id", "created_at", "updated_at", "is_demo", "last_ok_at", "last_error"]
 
     def get_has_password(self, obj):
         return bool(obj._password)
+
+    def get_has_admin_password(self, obj):
+        return bool(obj._admin_password)
+
+    def get_has_wan_password(self, obj):
+        return bool(obj._wan_password)
+
+    def validate_push_settings(self, v):
+        allowed = {"ssid", "venue", "lan_network", "wan_username"}
+        if not isinstance(v, dict) or set(v) - allowed:
+            raise serializers.ValidationError("Unknown setting.")
+        return {k: (str(x)[:120] if x is not None else "") for k, x in v.items()}
+
+    def validate_push_steps(self, v):
+        if not isinstance(v, dict) or set(v) - {"hotspot", "wan", "static", "_login"}:
+            raise serializers.ValidationError("Steps must be grouped by hotspot, wan, static or _login.")
+        for action, steps in v.items():
+            if not isinstance(steps, list):
+                raise serializers.ValidationError(f"{action}: a list of steps.")
+            for st in steps:
+                if not isinstance(st, dict) or not st.get("name") or st.get("method") not in ("GET", "POST", "PUT", "PATCH", "DELETE") \
+                        or not str(st.get("path", "")).startswith("/"):
+                    raise serializers.ValidationError(f"{action}: each step needs a name, a method (GET/POST/PUT/PATCH/DELETE) and a path starting with /.")
+        return v
 
     def get_access_points(self, obj):
         return obj.access_points.count()
@@ -74,19 +102,24 @@ class APControllerSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Start with https:// (e.g. https://192.168.88.5:8443).")
         return v
 
+    SECRETS = ("password", "admin_password", "wan_password")
+
     def create(self, data):
-        pw = data.pop("password", "")
+        secrets = {k: data.pop(k, "") for k in self.SECRETS}
         obj = APController(**data)
-        obj.password = pw
+        for k, v in secrets.items():
+            if v:
+                setattr(obj, k, v)
         obj.save()
         return obj
 
     def update(self, obj, data):
-        pw = data.pop("password", None)
+        secrets = {k: data.pop(k, None) for k in self.SECRETS}
         for k, v in data.items():
             setattr(obj, k, v)
-        if pw:
-            obj.password = pw
+        for k, v in secrets.items():
+            if v:
+                setattr(obj, k, v)
         obj.save()
         return obj
 NetworkInterfaceSerializer = model_serializer(NetworkInterface)

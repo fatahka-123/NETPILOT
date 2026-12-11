@@ -200,6 +200,10 @@ class AccessPointViewSet(NetworkViewSet):
         return response.Response({"detail": f"{ap.name} is restarting ({how}). It should be back within 2 minutes.", **result})
 
 
+def request_is_owner(user):
+    return user.role in ("isp_owner", "super_admin") or user.has_code("permissions.manage")
+
+
 class APControllerViewSet(NetworkViewSet):
     """UniFi / Omada controllers that NetPilot reads access point status from (and restarts through)."""
 
@@ -302,6 +306,40 @@ class APControllerViewSet(NetworkViewSet):
                        "secret": rad.get("NAS_SECRET", "") if owner else "", "secret_set": bool(rad.get("NAS_SECRET")),
                        "live": rad.get("MODE") == "live"},
         })
+
+    def perform_update(self, serializer):
+        # Switching automatic setup on is the owner's decision (it changes the controller's configuration).
+        if "push_enabled" in serializer.validated_data and serializer.validated_data["push_enabled"] != serializer.instance.push_enabled \
+                and not request_is_owner(self.request.user):
+            raise PermissionDenied("Only the owner can switch automatic setup on or off.")
+        super().perform_update(serializer)
+
+    @decorators.action(detail=True, methods=["post"])
+    def push(self, request, pk=None):
+        """Automatic setup. {"action": "hotspot" | "wan" | "static", "dry_run": true} — dry_run only shows the calls."""
+        from .controller_push import PushError, run
+
+        dry = request.data.get("dry_run", True) not in (False, "false", 0, "0")
+        if not dry:
+            self.require("network.manage")
+        try:
+            return response.Response(run(self.get_object(), request.data.get("action"), dry_run=dry, by=request.user))
+        except PushError as exc:
+            raise ValidationError({"detail": str(exc)})
+
+    @decorators.action(detail=True, methods=["get"], url_path="push-runs")
+    def push_runs(self, request, pk=None):
+        rows = self.get_object().push_runs.select_related("by")[:30]
+        return response.Response([{"id": r.pk, "action": r.action, "dry_run": r.dry_run, "status": r.status, "steps": r.steps,
+                                   "by": getattr(r.by, "email", ""), "at": r.created_at} for r in rows])
+
+    @decorators.action(detail=True, methods=["get"], url_path="push-defaults")
+    def push_defaults(self, request, pk=None):
+        from .controller_push import DEFAULTS, reservations
+
+        c = self.get_object()
+        return response.Response({"defaults": DEFAULTS.get(c.vendor, {}), "custom": c.push_steps or {},
+                                  "static_customers": len(reservations())})
 
     @decorators.action(detail=True, methods=["get"])
     def events(self, request, pk=None):

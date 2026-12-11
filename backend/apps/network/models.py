@@ -153,6 +153,21 @@ class AccessPoint(TimeStampedModel):
         return self.name
 
 
+class ControllerPushRun(models.Model):
+    """One automatic-setup run (or preview) against a Wi-Fi controller, with every step's result."""
+
+    controller = models.ForeignKey("network.APController", on_delete=models.CASCADE, related_name="push_runs")
+    action = models.CharField(max_length=20)
+    dry_run = models.BooleanField(default=True)
+    status = models.CharField(max_length=10, default="ok")  # ok / failed / preview
+    steps = models.JSONField(default=list, blank=True)
+    by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+
 class APController(TimeStampedModel):
     """The management controller of an access point brand (UniFi Network, Omada), when the brand uses one."""
 
@@ -167,6 +182,14 @@ class APController(TimeStampedModel):
     verify_tls = models.BooleanField(default=True)
     last_ok_at = models.DateTimeField(null=True, blank=True)
     last_error = models.CharField(max_length=255, blank=True)
+    # Automatic setup (push hotspot portal, WAN PPPoE and DHCP reservations to the controller). Off until the owner
+    # switches it on. The admin login and WAN password are stored encrypted and never shown again.
+    admin_username = models.CharField(max_length=120, blank=True)
+    _admin_password = models.TextField(blank=True, db_column="admin_password")
+    _wan_password = models.TextField(blank=True, db_column="wan_password")
+    push_enabled = models.BooleanField(default=False)
+    push_settings = models.JSONField(default=dict, blank=True, help_text="ssid, venue, lan_network, wan_username …")
+    push_steps = models.JSONField(default=dict, blank=True, help_text="Per-action API step overrides (advanced)")
 
     def __str__(self):
         return self.name
@@ -178,6 +201,22 @@ class APController(TimeStampedModel):
     @password.setter
     def password(self, value):
         self._password = encrypt_value(value)
+
+    @property
+    def admin_password(self):
+        return decrypt_value(self._admin_password)
+
+    @admin_password.setter
+    def admin_password(self, value):
+        self._admin_password = encrypt_value(value)
+
+    @property
+    def wan_password(self):
+        return decrypt_value(self._wan_password)
+
+    @wan_password.setter
+    def wan_password(self, value):
+        self._wan_password = encrypt_value(value)
 
 
 class NetworkInterface(TimeStampedModel):
