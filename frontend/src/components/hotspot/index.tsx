@@ -69,7 +69,7 @@ export function Overview() {
 export function SetupWizard({ open, onClose, onDone }: { open: boolean; onClose: () => void; onDone: (r: any) => void }) {
   const toast = useToast();
   const { data: pk } = useApi<any>(open ? "/hotspot/admin/packages/" : null);
-  const { data: rt } = useApi<any>(open ? "/network/routers/?page_size=200" : null);
+  const { data: rt } = useApi<any>(open ? "/network/router-choices/" : null);
   const [f, setF] = useState<any>({ venue_type: "restaurant", free_minutes: 0, packages: [], router_mode: "existing", new_router: { method: "radius", api_port: 8729 } });
   const [busy, setBusy] = useState(false);
   const set = (k: string, v: any) => setF((x: any) => ({ ...x, [k]: v }));

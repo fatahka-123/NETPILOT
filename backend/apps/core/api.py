@@ -59,6 +59,8 @@ class NetPilotViewSet(viewsets.ModelViewSet):
     owner_create = False
     view_code = None
     manage_code = None
+    extra_view_codes = ()     # other roles' codes that may also read this (e.g. finance reading stock)
+    extra_manage_codes = ()   # … or also change it
     public_actions = set()
     audit_category = "general"
     permission_classes = [ModulePermission]
@@ -70,8 +72,12 @@ class NetPilotViewSet(viewsets.ModelViewSet):
     def _manage_code(self):
         return self.manage_code or f"{self.module}.manage"
 
+    def can_manage(self, user):
+        return user.has_code(self._manage_code()) or any(user.has_code(c) for c in self.extra_manage_codes)
+
     def is_staff_reader(self, user):
-        return user.is_authenticated and (user.has_code(self._view_code()) or user.has_code(self._manage_code()))
+        return user.is_authenticated and (user.has_code(self._view_code()) or self.can_manage(user)
+                                          or any(user.has_code(c) for c in self.extra_view_codes))
 
     def is_allowed(self, action, user):
         if action in self.public_actions:
@@ -79,7 +85,7 @@ class NetPilotViewSet(viewsets.ModelViewSet):
         if action in READ_ACTIONS or self.is_read_only_action(action):
             if self.is_staff_reader(user):
                 return True
-        elif user.has_code(self._manage_code()):
+        elif self.can_manage(user):
             return True
         if self.owner_field:
             if action == "create":
@@ -98,7 +104,7 @@ class NetPilotViewSet(viewsets.ModelViewSet):
         if action in READ_ACTIONS or self.is_read_only_action(action):
             if self.is_staff_reader(user):
                 return True
-        elif user.has_code(self._manage_code()):
+        elif self.can_manage(user):
             return True
         if self.owner_field and action in self.owner_actions:
             return self.is_owner(user, obj)

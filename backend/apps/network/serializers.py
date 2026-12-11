@@ -150,6 +150,14 @@ class RouterSerializer(serializers.ModelSerializer):
     def get_has_credentials(self, obj):
         return bool(obj.api_username and obj._api_password)
 
+    def validate_name(self, value):
+        """Two routers with the same name make alerts, reports and the RADIUS tunnel list ambiguous."""
+        value = (value or "").strip()
+        clash = Router.objects.filter(name__iexact=value).exclude(pk=getattr(self.instance, "pk", None))
+        if clash.exists():
+            raise serializers.ValidationError(f"Another router is already called {value}. Give this one its own name, e.g. {value}-2.")
+        return value
+
     def validate_host(self, value):
         from .validators import validate_router_host
 

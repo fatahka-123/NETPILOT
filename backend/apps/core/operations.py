@@ -368,7 +368,7 @@ def watch():
 
 WATCH_PREFIXES = ("ops.payments_", "ops.mpesa_", "ops.activation_failed", "ops.router_offline", "ops.codes_waiting", "ops.cutoff_stuck",
                   "ops.reconnect_stuck", "ops.not_live", "ops.scheduler", "ops.starlink_silent", "ops.agent_silent",
-                  "ops.commands_", "ops.installs_", "ops.messages_", "ops.unanswered")
+                  "ops.radius_", "ops.commands_", "ops.installs_", "ops.messages_", "ops.unanswered")
 
 
 def _silence(now):
@@ -400,6 +400,32 @@ def _silence(now):
         found.append((f"ops.agent_silent.{tok.pk}", "critical", f"Site agent '{tok.name}' is silent",
                       f"Last report {timezone.localtime(tok.last_used_at):%d %b %H:%M}. The whole site may be without power "
                       "or internet, or the agent device has stopped."))
+    # The RADIUS server (e.g. the DigitalOcean droplet) reports every minute; silence means logins may be failing.
+    from apps.network import radius_server
+
+    rad = radius_server.config_row()
+    cfg = (rad.config if rad else {}) or {}
+    if cfg.get("public_ip"):
+        hb = cfg.get("heartbeat_at")
+        last = timezone.datetime.fromisoformat(hb) if hb else None
+        live = integration_mode("freeradius") == "live"
+        if not last or last < quiet:
+            found.append(("ops.radius_silent", "critical" if live else "warning",
+                          f"RADIUS server {cfg['public_ip']} is silent" + (" — customers may not be able to sign in" if live else ""),
+                          (f"No report since {timezone.localtime(last):%d %b %H:%M}. " if last else "It has never reported. ")
+                          + "Check the droplet in DigitalOcean (is it on?) and Devices → RADIUS server."))
+        else:
+            h = cfg.get("health") or {}
+            down = [n for n, k in (("FreeRADIUS", "freeradius"), ("its database", "postgres"), ("the router tunnel", "wireguard"))
+                    if h.get(k) is False]
+            if down:
+                found.append(("ops.radius_unhealthy", "critical" if live else "warning",
+                              f"RADIUS server: {', '.join(down)} not running",
+                              "The server is reachable but part of it has stopped. Restart the droplet from DigitalOcean, or "
+                              "open its console and run: systemctl restart freeradius postgresql wg-quick@wg0"))
+            if h.get("disk_free_mb") is not None and h["disk_free_mb"] < 2048:
+                found.append(("ops.radius_disk", "warning", "RADIUS server is running out of disk space",
+                              f"{h['disk_free_mb']} MB free. Resize the droplet in DigitalOcean (Droplet → Resize)."))
     stuck = RouterCommand.objects.filter(status__in=("queued", "sent"), created_at__lt=now - timedelta(minutes=10)).count()
     if stuck:
         found.append(("ops.commands_waiting", "warning", f"{stuck} router instruction(s) waiting 10+ minutes",

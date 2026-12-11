@@ -110,6 +110,35 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument("--once", action="store_true")
 
+    LOCK_KEY = 74_656_331  # any fixed number; shared by every NetPilot scheduler on this database
+
+    def _hold_single_runner_lock(self):
+        """Only one scheduler may run against the database at a time. During a deploy the old and the new server
+        overlap for a minute or two; without this, both would send reminders, cut-offs and messages. The lock is
+        held by a dedicated connection for as long as this process lives and is freed automatically when it stops."""
+        import psycopg
+
+        db = settings.DATABASES["default"]
+        waited = False
+        while True:
+            try:
+                self._lock_conn = psycopg.connect(dbname=db["NAME"], user=db.get("USER") or None, password=db.get("PASSWORD") or None,
+                                                  host=db.get("HOST") or None, port=db.get("PORT") or None, autocommit=True,
+                                                  **{k: v for k, v in (db.get("OPTIONS") or {}).items() if k in ("sslmode", "sslrootcert", "connect_timeout")})
+                got = self._lock_conn.execute("SELECT pg_try_advisory_lock(%s)", (self.LOCK_KEY,)).fetchone()[0]
+            except psycopg.Error as exc:
+                log.warning("Scheduler lock check failed (%s); running without it", exc)
+                return
+            if got:
+                if waited:
+                    self.stdout.write("The previous scheduler has stopped; taking over.")
+                return
+            self._lock_conn.close()
+            if not waited:
+                self.stdout.write("Another scheduler is still running (deploy overlap); waiting for it to stop.")
+                waited = True
+            time.sleep(15)
+
     def handle(self, *args, once=False, **opts):
         skip = {s.strip() for s in os.environ.get("NETPILOT_SCHEDULER_SKIP", "").split(",") if s.strip()}
         jobs = {name: spec for name, spec in settings.CELERY_BEAT_SCHEDULE.items() if name not in skip}
@@ -118,6 +147,8 @@ class Command(BaseCommand):
         # SQLite allows one writer at a time: run jobs one by one there; side by side on PostgreSQL.
         sqlite = "sqlite" in settings.DATABASES["default"]["ENGINE"]
         workers = 1 if (sqlite or once) else int(os.environ.get("NETPILOT_SCHEDULER_WORKERS", "4"))
+        if not sqlite and not once:
+            self._hold_single_runner_lock()
         pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="np-job")
         self.stdout.write(f"Scheduler running {len(jobs)} jobs ({workers} at a time): {', '.join(sorted(jobs))}")
         last_beat = 0.0

@@ -14,7 +14,7 @@ set -euo pipefail
 NETPILOT_URL="${1:-}"; CODE="${2:-}"
 PUBLIC_RADIUS="${PUBLIC_RADIUS:-no}"
 TEST_MODE="${NETPILOT_RADIUS_TEST_MODE:-0}"     # used by NetPilot's own tests: no apt, firewall, tunnel or systemd
-VERSION="1.0"
+VERSION="1.1"
 CONF=/etc/netpilot-radius
 RADDB=/etc/freeradius/3.0
 
@@ -320,6 +320,48 @@ EOF
   systemctl daemon-reload
   systemctl enable --now netpilot-radius-sync.timer
   /usr/local/sbin/netpilot-radius-sync || true
+fi
+
+say "Installing housekeeping (every 5 minutes: close dead sessions, keep the database small)"
+cat > /usr/local/sbin/netpilot-radius-housekeeping <<'HK'
+#!/bin/bash
+# A router that loses power never says "session ended". Each Wi-Fi code / PPPoE login may only be used once at a time,
+# so that customer would stay locked out. Close sessions that have gone quiet:
+#  - MikroTik routers in the tunnel send an update every 5 minutes: quiet for 20 minutes = gone.
+#  - Other devices (Omada / Ruijie) may not send updates: close after 24 hours.
+# Then drop old history: sessions after 13 months, login attempts after 90 days.
+set -euo pipefail
+cd /
+sudo -u postgres psql -q -d radius -v ON_ERROR_STOP=1 <<'SQL'
+UPDATE radacct SET acctstoptime = now(), acctterminatecause = 'Stale-Session'
+ WHERE acctstoptime IS NULL
+   AND ((nasipaddress << '10.88.0.0/24' AND COALESCE(acctupdatetime, acctstarttime) < now() - interval '20 minutes')
+     OR (COALESCE(acctupdatetime, acctstarttime) < now() - interval '24 hours'));
+DELETE FROM radacct WHERE acctstoptime < now() - interval '13 months';
+DELETE FROM radpostauth WHERE authdate < now() - interval '90 days';
+SQL
+HK
+chmod 700 /usr/local/sbin/netpilot-radius-housekeeping
+if [ "$TEST_MODE" != 1 ]; then
+  cat > /etc/systemd/system/netpilot-radius-housekeeping.service <<'HK'
+[Unit]
+Description=NetPilot RADIUS housekeeping (dead sessions, old history)
+After=postgresql.service
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/netpilot-radius-housekeeping
+HK
+  cat > /etc/systemd/system/netpilot-radius-housekeeping.timer <<'HK'
+[Unit]
+Description=Run NetPilot RADIUS housekeeping every 5 minutes
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+[Install]
+WantedBy=timers.target
+HK
+  systemctl daemon-reload
+  systemctl enable --now netpilot-radius-housekeeping.timer
 fi
 
 say "Done. This RADIUS server is registered with NetPilot."

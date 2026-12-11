@@ -25,7 +25,7 @@ export default function Page() {
           { key: "packages", label: "Packages", render: (l: any) => (l.packages?.length ?? 0) }, { key: "free_minutes", label: "Free min/day" }, { key: "commission_percent", label: "Owner %" }]}
         actions={[{ label: "Router setup", onClick: (l: any) => setConfig(l) }]}
         fields={[{ name: "name", required: true }, { name: "venue_type", type: "select", options: ["mall", "restaurant", "campus", "transport", "estate", "public", "event", "other"] },
-          { name: "router", type: "select", optionsFrom: { endpoint: "/network/routers/", label: "name" } }, { name: "address", required: true }, { name: "latitude" }, { name: "longitude" },
+          { name: "router", type: "select", optionsFrom: { endpoint: "/network/router-choices/", label: "name" } }, { name: "address", required: true }, { name: "latitude" }, { name: "longitude" },
           { name: "status", type: "select", options: ["online", "offline", "maintenance", "unknown"] }, { name: "is_public", type: "checkbox", label: "Show in nearby-hotspot search" },
           { name: "portal_title", label: "Sign-in page title" }, { name: "portal_welcome", label: "Welcome message" }, { name: "portal_color", label: "Brand colour" }, { name: "terms_url" },
           { name: "login_url", hint: "Optional; normally passed by the router automatically" }, { name: "free_minutes", type: "number" }, { name: "commission_percent", type: "number", label: "Venue owner's share %" },

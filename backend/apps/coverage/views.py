@@ -124,6 +124,8 @@ class InventoryItemViewSet(NetPilotViewSet):
     queryset = InventoryItem.objects.all()
     serializer_class = InventoryItemSerializer
     module = "coverage"
+    extra_view_codes = ("finance.view", "payments.view")  # Stock & assets and the shop till live in the finance menu
+    extra_manage_codes = ("finance.manage",)
     filterset_fields = ["status", "category"]
     search_fields = ["sku", "name", "serial_number"]
 

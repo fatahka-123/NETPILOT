@@ -21,4 +21,7 @@ fi
 useradd --create-home netpilot
 mkdir -p /app/backend/media
 chown -R netpilot /app
+# The web server (Caddy) keeps small lock/state files under the user's home: make sure that folder is the user's own.
+mkdir -p /home/netpilot/.local/share /home/netpilot/.config
+chown -R netpilot /home/netpilot
 chmod +x /app/start.sh

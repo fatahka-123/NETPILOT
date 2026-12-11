@@ -135,7 +135,7 @@ function SendForm({ onDone }: { onDone: () => void }) {
   const toast = useToast();
   const groups = useApi<any>("/ops/sms-groups/?page_size=200");
   const plans = useApi<any>("/catalog/products/?page_size=300");
-  const routers = useApi<any>("/network/routers/?page_size=200");
+  const routers = useApi<any>("/network/router-choices/");
   const bal = useApi<any>("/ops/messages/balance/");
   const [f, setF] = useState<any>({ target: "active", channel: "sms", body: "" });
   const [count, setCount] = useState<number | null>(null);

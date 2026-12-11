@@ -15,7 +15,7 @@ import { QRCodeSVG } from "qrcode.react";
 
 const err = (e: any) => e?.message || "Something went wrong";
 const isOwner = (u: any) => ["super_admin", "isp_owner"].includes(u?.role || "");
-function useRouters() { return (useApi<any>("/network/routers/?page_size=200").data?.results || []) as any[]; }
+function useRouters() { return (useApi<any>("/network/router-choices/").data?.results || []) as any[]; }
 
 /* ------------------------------------------------------------------ automatic messages & reminders */
 export function AutoNotifications() {

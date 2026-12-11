@@ -94,7 +94,7 @@ function RouterToolsInner() {
 
 export function Backups() {
   return <ResourcePage title="Router backups" subtitle="Each router's settings are saved once a day (the latest 7 are kept). Download one as a script to rebuild a router." endpoint="/ops/router-backups/"
-    filters={[{ name: "router", label: "Router", optionsFrom: { endpoint: "/network/routers/", label: "name" } }]}
+    filters={[{ name: "router", label: "Router", optionsFrom: { endpoint: "/network/router-choices/", label: "name" } }]}
     columns={[dateCol("created_at", "Saved"), { key: "router_name", label: "Router" }, { key: "sections", label: "Sections" }, { key: "ok", label: "OK", render: (b: any) => b.ok ? <Badge tone="green">yes</Badge> : <Badge tone="red">failed</Badge> }, { key: "error", label: "Problems" }]}
     actions={[{ label: "Download script", onClick: (b: any) => download(`/ops/router-backups/${b.id}/script/`, `${b.router_name}-backup.rsc`) }]} />;
 }

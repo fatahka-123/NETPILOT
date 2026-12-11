@@ -48,7 +48,7 @@ function UsersInner({ view }: { view: string }) {
   useEffect(() => { const t = setTimeout(() => { setQq(q); setPage(1); }, 400); return () => clearTimeout(t); }, [q]);
   const qs = new URLSearchParams(Object.entries({ type, router, status, fup_source: source, q: qq }).filter(([, v]) => v) as any).toString();
   const { data, loading, error, reload } = useApi<any>(`/ops/lists/${view}/${qs ? `?${qs}` : ""}`, [view, qs]);
-  const routers = useApi<any>("/network/routers/?page_size=200");
+  const routers = useApi<any>("/network/router-choices/");
   useEffect(() => { if (!live) return; const t = setInterval(reload, 30000); return () => clearInterval(t); }, [live, reload]);
   const [title, sub] = VIEWS[view] || ["Users", ""];
   const rows: any[] = data?.results || [];

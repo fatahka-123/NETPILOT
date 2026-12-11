@@ -204,7 +204,7 @@ export function PlanOptions({ mode }: { mode: "schedule" | "apps" }) {
 /* ------------------------------------------------------------------ compensation */
 export function Compensate() {
   const toast = useToast();
-  const routers = useApi<any>("/network/routers/?page_size=200");
+  const routers = useApi<any>("/network/router-choices/");
   const [f, setF] = useState<any>({ service_type: "all", minutes: 60 });
   const [run, setRun] = useState<any>(null);
   const [k, setK] = useState(0);
@@ -246,7 +246,7 @@ export function Compensate() {
 export function Bulk() {
   const toast = useToast();
   const { user } = useAuth();
-  const routers = useApi<any>("/network/routers/?page_size=200");
+  const routers = useApi<any>("/network/router-choices/");
   const plans = useApi<any>("/catalog/products/?category=internet&page_size=200");
   const [kind, setKind] = useState("plan");
   const [f, setF] = useState<any>({});
@@ -296,7 +296,7 @@ export function ImportFromRouter() {
 function ImportRouterInner() {
   const toast = useToast();
   const { user } = useAuth();
-  const routers = useApi<any>("/network/routers/?page_size=200");
+  const routers = useApi<any>("/network/router-choices/");
   const plans = useApi<any>("/catalog/products/?category=internet&page_size=200");
   const [router, setRouter] = useState("");
   const [rows, setRows] = useState<any[] | null>(null);

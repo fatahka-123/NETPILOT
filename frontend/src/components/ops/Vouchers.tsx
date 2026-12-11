@@ -41,7 +41,7 @@ export function Strength({ fmt, len }: { fmt: string; len: number }) {
 /* ================================================================= Add vouchers */
 export function AddVouchers() {
   const toast = useToast();
-  const routers = useApi<any>("/network/routers/?page_size=200");
+  const routers = useApi<any>("/network/router-choices/");
   const locs = useApi<any>("/hotspot/locations/?page_size=200");
   const plans = useApi<any>("/catalog/products/?category=hotspot&page_size=200");
   const [f, setF] = useState<any>({ type: "hotspot", router: "", location: "", product: "", quantity: 10, name: "", code_format: "upper", prefix: "", length: 10, valid_days: 90 });

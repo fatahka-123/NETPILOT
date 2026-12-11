@@ -1119,3 +1119,16 @@ class RadiusServerPublicView(views.APIView):
             radius_server.heartbeat(row, request.data if isinstance(request.data, dict) else {})
             return response.Response({"peers": radius_server.peers()})
         return response.Response(status=404)
+
+
+class RouterChoicesView(views.APIView):
+    """Router names for filters and pickers, readable by any staff member (no addresses, passwords or settings)."""
+
+    def get(self, request):
+        from apps.accounts.rbac import STAFF_ROLES
+
+        if not (request.user.is_authenticated and (request.user.role in STAFF_ROLES or request.user.is_superuser)):
+            raise PermissionDenied("This isn't part of your role.")
+        rows = [{"id": r.id, "name": r.name, "role": r.role, "status": r.status}
+                for r in Router.objects.order_by("name").only("id", "name", "role", "status")]
+        return response.Response({"count": len(rows), "results": rows})

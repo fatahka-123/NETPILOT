@@ -725,7 +725,10 @@ class RouterToolsView(views.APIView):
             "offline-history"}
 
     def get(self, request, pk, tool):
-        need(request.user, "network.view", "hotspot.view")
+        if tool == "app-bundles":  # a ready-made script, no router data: also for whoever manages packages
+            need(request.user, "network.view", "hotspot.view", "catalog.view")
+        else:
+            need(request.user, "network.view", "hotspot.view")
         from apps.network import mikrotik
 
         router = None if tool == "app-bundles" else _router(pk)
