@@ -8,7 +8,9 @@ class Ticket(TimeStampedModel):
     CATEGORY_CHOICES = [("no_internet", "No internet"), ("slow", "Slow internet"), ("intermittent", "Intermittent connection"),
                         ("billing", "Billing / payment"), ("installation", "Installation"), ("router", "Router / Wi-Fi"),
                         ("account", "Account"), ("relocation", "Relocation"), ("complaint", "Complaint"),
-                        ("hotspot", "Hotspot"), ("security", "Security / CCTV"), ("other", "Other")]
+                        ("hotspot", "Hotspot / vouchers"), ("security", "Security / CCTV"), ("payments", "Payments / M-Pesa"),
+                        ("pppoe", "PPPoE / Static / OLT"), ("sms", "SMS"), ("feature", "Feature request"), ("general", "General"),
+                        ("other", "Other")]
     PRIORITY_CHOICES = [("low", "Low"), ("normal", "Normal"), ("high", "High"), ("urgent", "Urgent")]
     STATUS_CHOICES = [("open", "Open"), ("assigned", "Assigned"), ("in_progress", "In progress"),
                       ("awaiting_customer", "Awaiting customer"), ("escalated", "Escalated"), ("resolved", "Resolved"),
@@ -37,6 +39,9 @@ class Ticket(TimeStampedModel):
     resolution_summary = models.TextField(blank=True)
     satisfaction_rating = models.PositiveSmallIntegerField(null=True, blank=True)
     satisfaction_comment = models.TextField(blank=True)
+    contact_preference = models.CharField(max_length=10, blank=True, choices=[("", "Any"), ("call", "Phone call"), ("whatsapp", "WhatsApp"),
+                                                                              ("sms", "SMS"), ("email", "Email")],
+                                          help_text="How the customer prefers to be reached")
     sentiment = models.CharField(max_length=10, blank=True, help_text="AI feedback intelligence")
 
     def __str__(self):
@@ -109,7 +114,8 @@ class WorkOrder(TimeStampedModel):
                     ("maintenance", "Preventive maintenance"), ("inspection", "Router inspection"),
                     ("equipment_replacement", "Equipment replacement"), ("relocation", "Relocation"),
                     ("network_incident", "Network incident"), ("cctv_install", "CCTV installation"),
-                    ("smart_home_install", "Smart home installation"), ("collection", "Equipment collection")]
+                    ("smart_home_install", "Smart home installation"), ("collection", "Equipment collection"),
+                    ("fault", "Fault / outage"), ("billing", "Billing visit"), ("upgrade", "Upgrade")]
     STATUS_CHOICES = [("open", "Open"), ("scheduled", "Scheduled"), ("en_route", "En route"), ("on_site", "On site"),
                       ("completed", "Completed"), ("awaiting_parts", "Awaiting parts"), ("cancelled", "Cancelled")]
     number = models.CharField(max_length=20, unique=True)
@@ -138,6 +144,12 @@ class WorkOrder(TimeStampedModel):
     customer_confirmed_at = models.DateTimeField(null=True, blank=True)
     customer_signature_name = models.CharField(max_length=120, blank=True)
     fee = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    # Field ticket details (installations and faults, also for people not yet registered as customers)
+    contact_name = models.CharField(max_length=120, blank=True)
+    contact_phone = models.CharField(max_length=20, blank=True)
+    area = models.CharField(max_length=150, blank=True, help_text="Estate / location")
+    cable_meters = models.PositiveIntegerField(default=0, help_text="Cable used, in metres")
+    onu_serial = models.CharField(max_length=60, blank=True)
 
     def __str__(self):
         return f"{self.number} {self.title}"

@@ -28,6 +28,7 @@ urlpatterns = [
     path("lists/<str:view>/", views.CustomerListsView.as_view()),
     path("hotspot-pauses/", views.HotspotPausesView.as_view()),
     path("agent-sales/", views.AgentSalesView.as_view()),
+    path("insights/<str:name>/", views.InsightsView.as_view()),
     path("radius-log/", views.RadiusLogView.as_view()),
     path("reports/<str:name>/", views.ReportsView.as_view()),
     path("sessions/", views.MySessionsView.as_view()),

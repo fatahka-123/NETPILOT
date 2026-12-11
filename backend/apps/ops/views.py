@@ -1317,3 +1317,20 @@ class AgentSalesView(views.APIView):
                                  batch=qp.get("batch") or None, q=qp.get("q", "").strip())
         d["batches"] = [{"id": i, "name": n} for i, n in d["batches"]]
         return response.Response(d)
+
+
+class InsightsView(views.APIView):
+    """/ops/insights/dashboard/ · /ops/insights/analytics/?year= · /ops/insights/company-progress/?year="""
+
+    def get(self, request, name):
+        need(request.user, "dashboard.view", "reports.view")
+        from . import insights
+
+        qp = request.query_params
+        if name == "dashboard":
+            return response.Response(insights.dashboard_extras(request.user, to_int(qp.get("router"), 0) or None))
+        if name == "analytics":
+            return response.Response(insights.analytics(qp.get("year")))
+        if name == "company-progress":
+            return response.Response(insights.company_progress(qp.get("year")))
+        raise ValidationError("Unknown report.")

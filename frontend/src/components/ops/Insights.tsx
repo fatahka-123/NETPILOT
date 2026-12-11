@@ -1,0 +1,214 @@
+"use client";
+/** Dashboard additions (getting-started checklist, greeting, per-type tiles, live router cards, traffic in the last
+ *  hour, top users, yearly analytics, per-router data and revenue, recent transactions) and Company Progress. */
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { CheckCircle2, Circle, Cpu, MemoryStick, Moon, Sun, X } from "lucide-react";
+import { Bars, Lines, MoneyChart } from "@/components/Charts";
+import { Badge, Card, ErrorState, Loading, PageHeader, Select, Stat, Table } from "@/components/ui";
+import { dt, money, num } from "@/lib/format";
+import { useApi } from "@/lib/hooks";
+
+export const bytes = (n: number) => { if (!n) return "0 B"; const u = ["B", "KB", "MB", "GB", "TB"]; const i = Math.min(4, Math.floor(Math.log(n) / Math.log(1024))); return `${(n / 1024 ** i).toFixed(i ? 1 : 0)} ${u[i]}`; };
+const gb = (n: number) => +(n / 1e9).toFixed(2);
+
+/* ---------------------------------------------------------------- getting started + greeting */
+export function WelcomeStrip({ data }: { data: any }) {
+  const [hidden, setHidden] = useState(true);
+  useEffect(() => { try { setHidden(localStorage.getItem("np-checklist-skipped") === "1"); } catch { setHidden(false); } }, []);
+  const g = data.greeting;
+  const c = data.checklist;
+  const Icon = g.shift === "Day shift" ? Sun : Moon;
+  return (
+    <div className="space-y-4">
+      <div className="card flex flex-wrap items-center gap-4 p-5" data-testid="greeting">
+        <span className="rounded-xl bg-amber-50 p-3 text-amber-500 dark:bg-amber-500/10"><Icon className="h-6 w-6" /></span>
+        <div className="min-w-0 flex-1">
+          <p className="text-lg font-semibold">{g.text}</p>
+          <p className="text-sm text-slate-500">{g.note}</p>
+        </div>
+        <div className="flex gap-2"><Badge tone="green">{num(g.online_now)} online right now</Badge><Badge>{g.shift}</Badge></div>
+      </div>
+      {c.done < c.total && !hidden && (
+        <Card title="Getting started checklist" subtitle="Complete these steps to launch. You can skip for now and come back anytime."
+          action={<button className="flex items-center gap-1 text-sm text-slate-500 hover:text-slate-800" onClick={() => { setHidden(true); try { localStorage.setItem("np-checklist-skipped", "1"); } catch { /* */ } }}><X className="h-4 w-4" />Skip for now</button>}>
+          <div className="mb-3 h-2 rounded-full bg-slate-100 dark:bg-white/10"><div className="h-2 rounded-full bg-electric-500" style={{ width: `${(100 * c.done) / c.total}%` }} /></div>
+          <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">{c.steps.map((s: any) => (
+            <li key={s.key} className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 p-3 text-sm dark:border-white/10">
+              <span className="flex items-center gap-2">{s.done ? <CheckCircle2 className="h-4 w-4 text-emerald-500" /> : <Circle className="h-4 w-4 text-slate-300" />}<span className={s.done ? "text-slate-400 line-through" : ""}>{s.label}</span></span>
+              {!s.done && <Link className="link shrink-0 text-xs" href={s.href}>Open</Link>}
+            </li>))}</ul>
+          <p className="mt-2 text-xs text-slate-500">{c.done}/{c.total} completed</p>
+        </Card>)}
+      {c.done < c.total && hidden && <button className="text-xs link" onClick={() => { setHidden(false); try { localStorage.removeItem("np-checklist-skipped"); } catch { /* */ } }}>Show getting-started checklist ({c.done}/{c.total})</button>}
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------- status by service type */
+export function TypeTiles({ t }: { t: any }) {
+  const box = (label: string, x: any) => (
+    <Card key={label} title={label}>
+      <dl className="grid grid-cols-3 gap-2 text-center text-sm">
+        <div><dt className="text-xs text-slate-500">Online</dt><dd className="text-xl font-bold text-emerald-600">{num(x.online)}</dd></div>
+        <div><dt className="text-xs text-slate-500">Offline</dt><dd className="text-xl font-bold text-amber-600">{num(x.offline)}</dd></div>
+        <div><dt className="text-xs text-slate-500">Expired</dt><dd className="text-xl font-bold text-red-600">{num(x.expired)}</dd></div>
+      </dl>
+    </Card>
+  );
+  return (
+    <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-5" data-testid="type-tiles">
+      {box("Hotspot users", t.hotspot)}{box("PPPoE users", t.pppoe)}{box("Static users", t.static)}
+      <Stat label="Total subscribers" value={num(t.total_subscribers)} /><Stat label="Total active users" value={num(t.total_active)} tone="green" />
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------- router cards */
+export function RouterCards({ routers }: { routers: any[] }) {
+  return (
+    <Card title="Routers status" subtitle="Live from each router's check-in — online/offline, users, CPU, memory and uptime">
+      {routers.length === 0 ? <p className="text-sm text-slate-500">No routers yet.</p> : (
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3" data-testid="router-cards">{routers.map((r) => {
+          const on = r.status === "online";
+          return (
+            <div key={r.id} className="rounded-xl border border-slate-200 p-4 dark:border-white/10">
+              <div className="flex items-center justify-between"><p className="font-semibold">{r.name}</p><Badge tone={on ? "green" : "red"}>{on ? "ONLINE" : "OFFLINE"}</Badge></div>
+              <p className="mt-1 text-xs text-slate-500">Users now: {r.hotspot_now} Hotspot · {r.pppoe_now} PPPoE</p>
+              <dl className="mt-3 grid grid-cols-2 gap-2 text-xs">
+                <div><dt className="text-slate-500">{on ? "Uptime" : "Offline for"}</dt><dd className="font-semibold">{(on ? r.uptime : r.offline_for) || "N/A"}</dd></div>
+                <div><dt className="text-slate-500">Reached by</dt><dd className="font-semibold">{r.link}</dd></div>
+                <div><dt className="flex items-center gap-1 text-slate-500"><Cpu className="h-3 w-3" />CPU</dt><dd className="font-semibold">{r.cpu != null ? `${Math.round(r.cpu)}%` : "N/A"}</dd>
+                  {r.cpu != null && <div className="mt-1 h-1.5 rounded-full bg-slate-100 dark:bg-white/10"><div className={`h-1.5 rounded-full ${r.cpu > 85 ? "bg-red-500" : r.cpu > 60 ? "bg-amber-500" : "bg-emerald-500"}`} style={{ width: `${Math.min(100, r.cpu)}%` }} /></div>}</div>
+                <div><dt className="flex items-center gap-1 text-slate-500"><MemoryStick className="h-3 w-3" />Memory free</dt><dd className="font-semibold">{r.memory_free != null ? `${r.memory_free}%` : "N/A"}</dd></div>
+              </dl>
+            </div>);
+        })}</div>)}
+    </Card>
+  );
+}
+
+/* ---------------------------------------------------------------- traffic, top users, recent */
+export function TrafficHour({ tr }: { tr: any }) {
+  const has = tr.points.some((p: any) => p.download_mbps || p.upload_mbps);
+  return (
+    <Card title="Traffic · last hour" subtitle={`5-minute steps · average ${tr.avg_mbps} Mbps`}>
+      <div className="mb-2 grid grid-cols-3 gap-2 text-center text-sm">
+        <div><p className="text-xs text-slate-500">↓ Download</p><p className="font-semibold">{bytes(tr.download_bytes)}</p></div>
+        <div><p className="text-xs text-slate-500">↑ Upload</p><p className="font-semibold">{bytes(tr.upload_bytes)}</p></div>
+        <div><p className="text-xs text-slate-500">Total</p><p className="font-semibold">{bytes(tr.download_bytes + tr.upload_bytes)}</p></div>
+      </div>
+      {has ? <Lines data={tr.points} x="time" ys={[{ key: "download_mbps", name: "Download Mbps", color: "var(--chart-1)" }, { key: "upload_mbps", name: "Upload Mbps", color: "var(--chart-2)" }]} height={200} />
+        : <p className="py-10 text-center text-sm text-slate-500">Live traffic appears here once your routers report usage.</p>}
+    </Card>
+  );
+}
+
+export function TopUsers({ title, sub, rows }: { title: string; sub: string; rows: any[] }) {
+  return <Card title={title} subtitle={sub}><Table rows={rows.map((r, i) => ({ id: i, ...r }))} noDetails empty="No users yet." columns={[
+    { key: "phone", label: "Phone" }, { key: "package", label: "Package" }, { key: "bytes", label: "Data used", render: (r: any) => bytes(r.bytes) }]} /></Card>;
+}
+
+export function RecentTransactions({ rows }: { rows: any[] }) {
+  return <Card title="Recent transactions" subtitle="Last 5 completed payments" action={<Link className="text-sm link" href="/admin/finance">All payments</Link>}>
+    <Table rows={rows.map((r, i) => ({ id: i, ...r }))} noDetails empty="No transactions yet." columns={[
+      { key: "phone", label: "Phone" }, { key: "amount", label: "Amount", render: (r: any) => money(r.amount) }, { key: "method", label: "Method" },
+      { key: "at", label: "Date & time", render: (r: any) => dt(r.at) }, { key: "status", label: "Status", render: (r: any) => <Badge tone="green">{r.status}</Badge> }]} /></Card>;
+}
+
+/* ---------------------------------------------------------------- yearly analytics + per router */
+export function Analytics({ a }: { a: any }) {
+  const months = a.months.map((m: any) => ({ ...m, earnings_n: Number(m.earnings), data_gb: gb(m.data_bytes) }));
+  return (
+    <div className="space-y-6">
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Card title="Monthly registered customers" subtitle={`New customers · Jan–Dec ${a.year}`}><Bars data={months} x="month" y="customers" height={220} /></Card>
+        <Card title="Total monthly earnings" subtitle="Completed payments · Jan–Dec"><MoneyChart height={220}><Bars data={months} x="month" y="earnings_n" height={220} format={(v: number) => `${(v / 1000).toFixed(0)}k`} /></MoneyChart></Card>
+        <Card title="Weekly data usage" subtitle="This week · Mon–Sun"><Bars data={a.week.map((w: any) => ({ ...w, gb: gb(w.data_bytes) }))} x="day" y="gb" height={220} format={(v: number) => `${v} GB`} /></Card>
+        <Card title="Monthly data usage" subtitle="Hotspot + PPPoE + Static · Jan–Dec"><Bars data={months} x="month" y="data_gb" height={220} format={(v: number) => `${v} GB`} /></Card>
+      </div>
+      <Card title="Customer growth" subtitle="Total customers at the end of each month"><Lines data={months} x="month" ys={[{ key: "cumulative_customers", name: "Customers", color: "var(--chart-1)" }]} height={220} /></Card>
+      <div className="grid gap-6 xl:grid-cols-2">
+        <Card title="Average data usage per router"><Table rows={a.routers.filter((r: any) => r.daily_avg != null).map((r: any, i: number) => ({ id: i, ...r }))} noDetails empty="No routers yet." columns={[
+          { key: "router", label: "Router" }, { key: "status", label: "Status", render: (r: any) => <Badge tone={r.status === "online" ? "green" : "red"}>{r.status}</Badge> },
+          { key: "daily_avg", label: "Daily average", render: (r: any) => bytes(r.daily_avg) }, { key: "weekly_avg", label: "Weekly average", render: (r: any) => bytes(r.weekly_avg) },
+          { key: "monthly_avg", label: "Monthly average", render: (r: any) => bytes(r.monthly_avg) }]} /></Card>
+        <Card title="Revenue per router"><Table rows={[...a.routers.map((r: any, i: number) => ({ id: i, ...r })), { id: "t", router: "Total (all routers)", status: "", ...a.revenue_totals }]} noDetails empty="No router revenue yet." columns={[
+          { key: "router", label: "Router" }, { key: "today", label: "Today", render: (r: any) => money(r.today) }, { key: "yesterday", label: "Yesterday", render: (r: any) => money(r.yesterday) },
+          { key: "month", label: "This month", render: (r: any) => money(r.month) }, { key: "year", label: "This year", render: (r: any) => money(r.year) }]} /></Card>
+      </div>
+    </div>
+  );
+}
+
+/** Everything new on the dashboard, in one block (used by the admin dashboard). */
+export function DashboardMore({ router }: { router: string }) {
+  const { data, error, reload } = useApi<any>(`/ops/insights/dashboard/${router ? `?router=${router}` : ""}`, [router]);
+  const an = useApi<any>("/ops/insights/analytics/");
+  useEffect(() => { const t = setInterval(reload, 60000); return () => clearInterval(t); }, [reload]);
+  if (error) return <ErrorState error={error} retry={reload} />;
+  if (!data) return <Loading />;
+  return (
+    <div className="space-y-6" data-testid="dashboard-more">
+      <TypeTiles t={data.tiles} />
+      <RouterCards routers={data.routers} />
+      <div className="grid gap-6 xl:grid-cols-3">
+        <div className="xl:col-span-1"><TrafficHour tr={data.traffic} /></div>
+        <TopUsers title="Top users of the day" sub="Top 5 by data used today" rows={data.top_today} />
+        <TopUsers title="Top users of the week" sub="Top 5 by data used (last 7 days)" rows={data.top_week} />
+      </div>
+      <h2 className="pt-2 text-lg font-semibold">Performance analytics</h2>
+      {an.data ? <Analytics a={an.data} /> : <Loading />}
+      <RecentTransactions rows={data.recent} />
+    </div>
+  );
+}
+
+export function DashboardWelcome() {
+  const { data } = useApi<any>("/ops/insights/dashboard/");
+  return data ? <WelcomeStrip data={data} /> : null;
+}
+
+/* ================================================================= Company progress */
+export function CompanyProgress() {
+  const [year, setYear] = useState(String(new Date().getFullYear()));
+  const { data: d, error, reload } = useApi<any>(`/ops/insights/company-progress/?year=${year}`, [year]);
+  if (error) return <ErrorState error={error} retry={reload} />;
+  const years = Array.from({ length: 5 }, (_, i) => String(new Date().getFullYear() - i));
+  const best = (title: string, rows: any[]) => <Card title={title}><Table rows={rows.map((r, i) => ({ id: i, ...r }))} noDetails empty="No sales yet." columns={[
+    { key: "package", label: "Package" }, { key: "price", label: "Price", render: (r: any) => money(r.price) }, { key: "sales", label: "Sales" }, { key: "revenue", label: "Revenue", render: (r: any) => money(r.revenue) }]} /></Card>;
+  return (
+    <div className="space-y-6">
+      <PageHeader title="Company progress" subtitle={`Performance insights for ${year} across customers, sales, vouchers, routers and services.`}
+        actions={<div className="w-32"><Select aria-label="Year" value={year} onChange={(e) => setYear(e.target.value)} options={years} /></div>} />
+      {!d ? <Loading /> : <>
+        <Card title="Monthly registered customers"><MonthRow months={d.months} k="customers" /></Card>
+        <Card title="Monthly sales (KES)"><MonthRow months={d.months} k="earnings" isMoney /></Card>
+        <Card title="Customer growth curve" subtitle="Cumulative, Jan–Dec"><Lines data={d.months} x="month" ys={[{ key: "cumulative_customers", name: "Customers", color: "var(--chart-1)" }]} height={220} /><MonthRow months={d.months} k="cumulative_customers" /></Card>
+        <div className="grid gap-6 lg:grid-cols-3">
+          <Card title="Voucher stock (unused)" action={<Link className="text-sm link" href="/admin/ops/voucher-stock">Automatic stock</Link>}>
+            <Table rows={d.voucher_stock.map((r: any, i: number) => ({ id: i, ...r }))} noDetails empty="No unused vouchers." columns={[{ key: "package", label: "Package" }, { key: "count", label: "Vouchers in stock" }]} /></Card>
+          <Card title="Users by service type" className="lg:col-span-2">
+            <div className="grid gap-3 sm:grid-cols-3" data-testid="by-type">{d.by_service_type.map((t: any) => (
+              <div key={t.type} className="rounded-xl border border-slate-200 p-4 text-center dark:border-white/10">
+                <p className="text-xs uppercase text-slate-500">{t.type}</p><p className="text-3xl font-bold">{num(t.count)}</p>
+                <div className="mt-2 h-2 rounded-full bg-slate-100 dark:bg-white/10"><div className="h-2 rounded-full bg-electric-500" style={{ width: `${t.percent}%` }} /></div>
+                <p className="mt-1 text-xs text-slate-500">{t.percent}%</p></div>))}</div>
+          </Card>
+        </div>
+        <div className="grid gap-6 xl:grid-cols-3">{best("Best selling packages (day)", d.best_day)}{best("Best selling packages (week)", d.best_week)}{best("Best selling packages (month)", d.best_month)}</div>
+        <Card title="Transactions per router (this month)"><Table rows={d.transactions_per_router.map((r: any, i: number) => ({ id: i, ...r }))} noDetails empty="No routers yet." columns={[
+          { key: "router", label: "Router name" }, { key: "transactions", label: "Transactions" }, { key: "completed_percent", label: "Completed %", render: (r: any) => `${r.completed_percent}%` },
+          { key: "amount", label: "Amount received", render: (r: any) => money(r.amount) }]} /></Card>
+        <Analytics a={d} />
+      </>}
+    </div>
+  );
+}
+
+function MonthRow({ months, k, isMoney }: { months: any[]; k: string; isMoney?: boolean }) {
+  return (
+    <div className="overflow-x-auto"><table className="w-full text-center text-sm"><thead><tr>{months.map((m) => <th key={m.month} className="px-2 py-1 text-xs font-medium uppercase text-slate-500">{m.month}</th>)}</tr></thead>
+      <tbody><tr>{months.map((m) => <td key={m.month} className="px-2 py-1 font-semibold">{isMoney ? money(m[k]) : num(m[k])}</td>)}</tr></tbody></table></div>
+  );
+}

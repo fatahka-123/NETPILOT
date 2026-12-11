@@ -55,6 +55,8 @@ export default function Job() {
           {j.customer_contact && <Card title="Customer"><p className="font-medium">{j.customer_contact.name}</p><p className="text-sm text-slate-500">{j.customer_contact.account_number}</p><a href={`tel:+${j.customer_contact.phone}`} className="link mt-2 flex items-center gap-1 text-sm"><Phone className="h-4 w-4" />{j.customer_contact.phone}</a></Card>}
           {j.site && <Card title="Site"><p className="text-sm">{j.site.address}</p><p className="text-sm text-slate-500">{[j.site.estate, j.site.town, j.site.landmark].filter(Boolean).join(" · ")}</p>
             {j.site.latitude && <a className="link mt-2 flex items-center gap-1 text-sm" target="_blank" href={`https://www.google.com/maps/dir/?api=1&destination=${j.site.latitude},${j.site.longitude}`}><MapPin className="h-4 w-4" />Navigate</a>}</Card>}
+          {!j.customer_contact && (j.contact_name || j.contact_phone) && <Card title="Customer"><p className="font-medium">{j.contact_name || "—"}</p>{j.contact_phone && <a href={`tel:${j.contact_phone}`} className="link mt-2 flex items-center gap-1 text-sm"><Phone className="h-4 w-4" />{j.contact_phone}</a>}</Card>}
+          <FieldDetails j={j} id={id} reload={reload} />
           <Card title="Job description"><p className="whitespace-pre-line text-sm">{j.description || "—"}</p></Card>
           <Card title={<span className="flex items-center gap-2"><Bot className="h-5 w-5 text-electric-500" />AI technician assistant</span>}>
             <form className="flex gap-2" onSubmit={async (e) => { e.preventDefault(); setAi(await post(`/support/work-orders/${id}/ai_help/`, { question: q })); }}><Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="e.g. PPPoE won't authenticate" aria-label="Question" /><Button type="submit">Ask</Button></form>
@@ -69,5 +71,21 @@ export default function Job() {
         </div>
       </div>
     </div>
+  );
+}
+
+function FieldDetails({ j, id, reload }: { j: any; id: any; reload: () => void }) {
+  const [m, setM] = useState<string>(String(j.cable_meters || ""));
+  const [onu, setOnu] = useState<string>(j.onu_serial || "");
+  const closed = ["completed", "cancelled"].includes(j.status);
+  return (
+    <Card title="Installation details">
+      {j.area && <p className="mb-2 flex items-center gap-1 text-sm"><MapPin className="h-4 w-4" />{j.area}</p>}
+      <div className="grid grid-cols-2 gap-2">
+        <Field label="Cable used (m)"><Input type="number" min={0} value={m} onChange={(e) => setM(e.target.value)} disabled={closed} /></Field>
+        <Field label="ONU serial"><Input value={onu} onChange={(e) => setOnu(e.target.value)} disabled={closed} /></Field>
+      </div>
+      {!closed && <Button className="mt-2" size="sm" variant="outline" onClick={async () => { await patch(`/support/work-orders/${id}/`, { cable_meters: Number(m) || 0, onu_serial: onu }); reload(); }}>Save details</Button>}
+    </Card>
   );
 }

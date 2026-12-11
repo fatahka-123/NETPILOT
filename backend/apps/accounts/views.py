@@ -287,6 +287,8 @@ class UserAdminViewSet(NetPilotViewSet):
 
     def staff_queryset(self, qs, user):
         # Only people who can manage permissions see every account; others see staff only.
+        if self.request.query_params.get("staff") == "1":
+            return qs.filter(role__in=STAFF_ROLES)
         return qs if user.has_code("permissions.manage") else qs.filter(role__in=STAFF_ROLES)
 
     PROTECTED_ROLES = ("super_admin", "isp_owner")
@@ -341,6 +343,34 @@ class UserAdminViewSet(NetPilotViewSet):
         if extra is not None:
             changes["extra_permissions"] = list(extra)
         audit("staff.update", category="permission", target=user, changes=changes)
+
+    AREA_LABELS = [  # permission prefix -> plain area name shown as a chip
+        ("dashboard", "Dashboard"), ("customers", "Users"), ("subscriptions", "Activation"), ("network", "Routers"),
+        ("hotspot", "Vouchers & hotspot"), ("catalog", "Packages"), ("notifications", "SMS"), ("support", "Tickets"),
+        ("fieldops", "Field jobs"), ("payments", "Payments"), ("finance", "Finance"), ("expenses", "Expenses"),
+        ("reports", "Reports"), ("staff", "Staff"), ("audit", "Audit log"), ("coverage", "Coverage"), ("sales", "Sales"),
+        ("partners", "Partners"), ("quality", "Network quality"), ("ai", "AI assistant"),
+    ]
+
+    @decorators.action(detail=False, methods=["get"], url_path="role-catalog")
+    def role_catalog(self, request):
+        """Staff roles with the areas each can open, for the Staff & roles page. Owner-level roles are listed as
+        protected and can't be handed out from there."""
+        self.require("staff.view")
+        rows = []
+        for code, label in ROLE_CHOICES:
+            if code not in STAFF_ROLES:
+                continue
+            perms = Role.permissions_for(code)
+            if "*" in perms:
+                areas = ["Everything"]
+            else:
+                areas = [lbl for pre, lbl in self.AREA_LABELS if any(p.split(".")[0] == pre for p in perms)]
+            powerful = "*" in perms or any(p in self.POWERFUL_CODES for p in perms)
+            rows.append({"code": code, "label": label, "areas": areas, "protected": code in self.PROTECTED_ROLES,
+                         "assignable": code not in self.PROTECTED_ROLES and (not powerful or self._is_owner()),
+                         "members": User.objects.filter(role=code, is_active=True).count()})
+        return response.Response(rows)
 
     def perform_destroy(self, instance):
         if instance.role in self.PROTECTED_ROLES and not self._is_owner():

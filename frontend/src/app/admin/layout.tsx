@@ -87,6 +87,7 @@ const NAV = [
     { href: `${O}/app-bundles`, label: "App-only & social bundles", icon: MessageSquare, code: "hotspot.view|catalog.view" },
   ] },
   { title: "Reports", icon: BarChart3, items: [
+    { href: `${O}/company-progress`, label: "Company progress", icon: TrendingUp, code: "reports.view" },
     { href: `${O}/reports`, label: "Sales reports", icon: Receipt, code: "reports.view|finance.view" },
     { href: "/admin/reports", label: "Reports & BI", icon: BarChart3, code: "reports.view" },
   ] },
@@ -96,8 +97,12 @@ const NAV = [
     { href: `${O}/payment-backup`, label: "M-Pesa backup phone", icon: Phone, code: "payments.view" },
     { href: `${O}/payroll`, label: "Salaries & pay", icon: CreditCard, code: "finance.manage" },
   ] },
+  { title: "Tickets", icon: TicketCheck, items: [
+    { href: `${O}/field-tickets`, label: "Field tickets & installations", icon: Wrench, code: "fieldops.view" },
+    { href: `${O}/support-tickets`, label: "Support tickets", icon: Ticket, code: "support.view" },
+  ] },
   { title: "Support", icon: LifeBuoy, items: [
-    { href: "/support-desk", label: "Support tickets & jobs", icon: Ticket, code: "support.view" },
+    { href: "/support-desk", label: "Support desk & jobs", icon: Ticket, code: "support.view" },
     { href: "/admin/whatsapp", label: "WhatsApp", icon: MessageCircle, code: "support.view" },
     { href: `${O}/technicians`, label: "Track technicians", icon: Truck, code: "support.view|fieldops.manage" },
     { href: `${O}/troubleshoot`, label: "Troubleshooting guide", icon: Search, code: "network.view|support.view" },
@@ -145,7 +150,8 @@ const NAV = [
   ] },
   { title: "Settings", icon: Settings, items: [
     { href: "/admin/settings", label: "Settings & integrations", icon: Settings, code: "settings.manage" },
-    { href: "/admin/employees", label: "Employees & roles", icon: Briefcase, code: "staff.view" },
+    { href: `${O}/staff-roles`, label: "Staff & roles", icon: Users, code: "staff.view" },
+    { href: "/admin/employees", label: "Employees, shifts & permissions", icon: Briefcase, code: "staff.view" },
     { href: `${O}/pages`, label: "Site pages (terms, info)", icon: BookOpen, code: "settings.manage" },
     { href: "/admin/go-live", label: "Go live & health", icon: Rocket, code: "permissions.manage" },
     { href: `${O}/sessions`, label: "Where I'm signed in", icon: ShieldCheck, code: "" },

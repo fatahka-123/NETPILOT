@@ -18,6 +18,8 @@ ROLE_CHOICES = [
     ("support_agent", "Customer Support Agent"),
     ("field_technician", "Field Technician"),
     ("sales_agent", "Sales Agent"),
+    ("cashier", "Cashier"),
+    ("accountant", "Accountant"),
     ("business_partner", "Business Partner"),
     ("residential_customer", "Residential Customer"),
     ("business_customer", "Business Customer"),
@@ -30,7 +32,7 @@ ROLE_CHOICES = [
 
 STAFF_ROLES = {
     "super_admin", "isp_owner", "operations_manager", "network_admin",
-    "finance_manager", "support_agent", "field_technician", "sales_agent",
+    "finance_manager", "support_agent", "field_technician", "sales_agent", "cashier", "accountant",
 }
 CUSTOMER_ROLES = {"residential_customer", "business_customer", "institutional_customer", "hotspot_customer"}
 
@@ -56,6 +58,7 @@ PERMISSIONS = {
     "finance.view": "View financial reports",
     "finance.vouchers": "Release Wi-Fi voucher batches (printed codes for cash sales)",
     "finance.manage": "Manage expenses, suppliers, invoices",
+    "expenses.manage": "Record and edit business expenses (nothing that touches customers' service)",
     "finance.adjust": "Refunds, balance and credit adjustments",
     "staff.view": "View employees",
     "staff.manage": "Create employees, shifts, departments",
@@ -107,7 +110,7 @@ DEFAULT_ROLE_PERMISSIONS = {
     "isp_owner": ["*"],
     "operations_manager": [
         "dashboard.view", "customers.*", "catalog.*", "subscriptions.*", "network.view", "network.manage",
-        "payments.view", "finance.view", "staff.view", "staff.manage", "support.*", "fieldops.*",
+        "payments.view", "finance.view", "expenses.manage", "staff.view", "staff.manage", "support.*", "fieldops.*",
         "notifications.manage", "integrations.view", "audit.view", "reports.view", "ai.use_staff",
         "ai.business", "ai.network", "quality.view", "coverage.*", "sales.manage", "hotspot.*",
         "rewards.*", "partners.view", "business.manage", "secure.manage", "home.manage",
@@ -120,7 +123,7 @@ DEFAULT_ROLE_PERMISSIONS = {
         "ai.use_staff", "ai.network", "ai.approve", "reports.view", "home.manage", "secure.manage",
     ],
     "finance_manager": [
-        "dashboard.view", "payments.*", "finance.*", "customers.view", "subscriptions.view",
+        "dashboard.view", "payments.*", "finance.*", "expenses.manage", "customers.view", "subscriptions.view",
         "reports.view", "rewards.view", "partners.view", "partners.manage", "ai.use_staff", "ai.business",
         "audit.view", "catalog.view",
     ],
@@ -136,6 +139,15 @@ DEFAULT_ROLE_PERMISSIONS = {
     "sales_agent": [
         "customers.create", "catalog.view", "coverage.view", "coverage.manage", "sales.manage",
         "partners.view",
+    ],
+    # Front-desk: sees customers, prints and hands out vouchers already released, looks up payments. Can't
+    # release vouchers, record or adjust money, or change routers — so a cashier can't give free internet.
+    "cashier": [
+        "dashboard.view", "customers.view", "subscriptions.view", "hotspot.view", "payments.view", "catalog.view",
+    ],
+    # Books only: payments, reports and expenses — read and record expenses, nothing that turns internet on.
+    "accountant": [
+        "dashboard.view", "payments.view", "finance.view", "reports.view", "expenses.manage", "audit.view", "catalog.view",
     ],
     "business_partner": ["partners.portal", "hotspot.partner"],
     "residential_customer": [],

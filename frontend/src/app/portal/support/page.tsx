@@ -1,5 +1,6 @@
 "use client";
 import { MessageSquare, Paperclip, Star, Wrench } from "lucide-react";
+import { CONTACT_PREFS, SUPPORT_CATEGORIES } from "@/components/ops/TeamTickets";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import AssistantChat from "@/components/AssistantChat";
@@ -9,7 +10,7 @@ import { get, post, upload } from "@/lib/api";
 import { dt } from "@/lib/format";
 import { useApi, usePoll } from "@/lib/hooks";
 
-const CATS = ["no_internet", "slow", "intermittent", "billing", "installation", "router", "account", "relocation", "complaint", "hotspot", "security", "other"];
+const CATS = SUPPORT_CATEGORIES.filter((c) => !["sms", "pppoe", "feature"].includes(c.value));
 
 function TicketDetail({ id, onClose }: { id: number; onClose: () => void }) {
   const toast = useToast();
@@ -20,7 +21,7 @@ function TicketDetail({ id, onClose }: { id: number; onClose: () => void }) {
   if (!t) return <Loading />;
   return (
     <div>
-      <div className="mb-3 flex flex-wrap items-center gap-2"><Badge>{t.status}</Badge><Badge tone="blue">{t.category}</Badge><span className="text-sm text-slate-500">Priority {t.priority}</span>
+      <div className="mb-3 flex flex-wrap items-center gap-2"><Badge>{t.status}</Badge><Badge tone="blue">{SUPPORT_CATEGORIES.find((c) => c.value === t.category)?.label || t.category}</Badge><span className="text-sm text-slate-500">Priority {t.priority}</span>
         {t.network_incident && <Badge tone="amber">Linked to network incident</Badge>}</div>
       <p className="mb-4 whitespace-pre-line text-sm">{t.description}</p>
       <div className="max-h-72 space-y-3 overflow-y-auto">{(t.messages ?? []).map((m: any) => (
@@ -106,8 +107,9 @@ function SupportInner() {
       <Modal open={open} onClose={() => setOpen(false)} title="Open a support ticket" wide>
         <form onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
           <Field label="Category"><Select value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} options={CATS} /></Field>
-          <Field label="Subject"><Input required value={form.subject} onChange={(e) => setForm({ ...form, subject: e.target.value })} /></Field>
-          <Field label="Describe the issue" className="sm:col-span-2"><Textarea required value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></Field>
+          <Field label="How should we reach you?"><Select value={form.contact_preference || ""} onChange={(e) => setForm({ ...form, contact_preference: e.target.value })} options={CONTACT_PREFS} /></Field>
+          <Field label="Subject"><Input required maxLength={200} value={form.subject} onChange={(e) => setForm({ ...form, subject: e.target.value })} /></Field>
+          <Field label="Describe the issue" hint={`${(form.description || "").length}/5000`} className="sm:col-span-2"><Textarea required maxLength={5000} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></Field>
           <Field label="Screenshots (optional)" hint="PNG/JPG/PDF up to 50 MB"><input type="file" multiple accept="image/*,.pdf" onChange={(e) => setFiles(e.target.files)} className="text-sm" /></Field>
           <label className="flex items-center gap-2 self-end text-sm"><input type="checkbox" checked={form.attach_diagnostics} onChange={(e) => setForm({ ...form, attach_diagnostics: e.target.checked })} /><Paperclip className="h-4 w-4" />Attach a diagnostic report</label>
           {["no_internet", "slow", "intermittent"].includes(form.category) && <Alert tone="info" className="sm:col-span-2">Tip: running diagnostics first often solves it instantly. We'll also check for outages in your area.</Alert>}

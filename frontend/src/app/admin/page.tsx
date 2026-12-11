@@ -11,6 +11,7 @@ import { dt, kes, mbps, num } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 import { useHideMoney } from "@/lib/hideMoney";
 import { useAuth } from "@/lib/auth";
+import { DashboardMore, DashboardWelcome } from "@/components/ops/Insights";
 
 function SecurityBanner() {
   const { can } = useAuth();
@@ -184,6 +185,7 @@ function OperationsBoard() {
             { key: "username", label: "User" }, { key: "type", label: "Type" }, { key: "download", label: "Downloaded", render: (b: any) => bytes(b.download) }]} />
         </Card>
       </div>
+      <DashboardMore router={router} />
     </div>
   );
 }
@@ -193,6 +195,7 @@ export default function Dashboard() {
     <div>
       <SecurityBanner />
       <PageHeader title="Dashboard" subtitle="Routers, money and who's online right now" actions={<HideAmountsButton />} />
+      <div className="mb-6"><DashboardWelcome /></div>
       <div className="mb-6"><QuickActions /></div>
       <OperationsBoard />
       <h2 className="mb-4 mt-10 text-lg font-bold">Business overview</h2>

@@ -22,7 +22,7 @@ type Ctx = {
 
 const AuthContext = createContext<Ctx>(null as any);
 
-export const STAFF_ROLES = ["super_admin", "isp_owner", "operations_manager", "network_admin", "finance_manager", "support_agent", "field_technician", "sales_agent"];
+export const STAFF_ROLES = ["super_admin", "isp_owner", "operations_manager", "network_admin", "finance_manager", "support_agent", "field_technician", "sales_agent", "cashier", "accountant"];
 
 export function matches(granted: string[], code: string) {
   return granted.some((g) => g === "*" || g === code || (g.endsWith(".*") && code.startsWith(g.slice(0, -1))));
@@ -122,6 +122,8 @@ export function homeFor(user: User): string {
   if (user.role === "support_agent") return "/support-desk";
   if (user.role === "field_technician") return "/tech";
   if (user.role === "sales_agent") return "/admin/sales";
+  if (user.role === "cashier") return "/admin/ops/vouchers-unused";
+  if (user.role === "accountant") return "/admin/finance";
   if (user.role === "business_partner") return "/partner-portal";
   if (user.role === "marketplace_vendor") return "/market/vendor";
   if (user.role === "academy_instructor") return "/learn/teach";

@@ -50,8 +50,9 @@ class TicketSerializer(serializers.ModelSerializer):
 
 class TicketCreateSerializer(serializers.Serializer):
     subject = serializers.CharField(max_length=200)
-    description = serializers.CharField()
+    description = serializers.CharField(max_length=5000)
     category = serializers.ChoiceField(choices=[c[0] for c in Ticket.CATEGORY_CHOICES], default="other")
+    contact_preference = serializers.ChoiceField(choices=["", "call", "whatsapp", "sms", "email"], default="", required=False)
     priority = serializers.ChoiceField(choices=[c[0] for c in Ticket.PRIORITY_CHOICES], default="normal")
     subscription = serializers.IntegerField(required=False, allow_null=True)
     customer = serializers.IntegerField(required=False, allow_null=True, help_text="Staff only")

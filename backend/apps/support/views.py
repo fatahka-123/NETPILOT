@@ -73,6 +73,9 @@ class TicketViewSet(NetPilotViewSet):
         t = services.open_ticket(customer=customer, subject=d["subject"], description=d["description"], category=d["category"],
                                  priority=d["priority"], channel=d["channel"], author=request.user, subscription=sub,
                                  diagnostic_report=report)
+        if d.get("contact_preference"):
+            t.contact_preference = d["contact_preference"]
+            t.save(update_fields=["contact_preference"])
         if d.get("attachments"):
             from apps.core.models import Attachment
 
@@ -351,6 +354,75 @@ class WorkOrderViewSet(NetPilotViewSet):
                                    "label": f"{u.get_full_name() or u.email} · {u.open_jobs} open job{'s' if u.open_jobs != 1 else ''}"}
                                   for u in rows])
 
+    @decorators.action(detail=False, methods=["get"], url_path="field-summary")
+    def field_summary(self, request):
+        """Counters for the Field tickets page: open, in progress, resolved and installations."""
+        qs = self.staff_queryset(self.get_queryset(), request.user)
+        return response.Response({
+            "open": qs.filter(status__in=("open", "scheduled")).count(),
+            "in_progress": qs.filter(status__in=("en_route", "on_site", "awaiting_parts")).count(),
+            "resolved": qs.filter(status="completed").count(),
+            "installations": qs.filter(work_type="installation").count(),
+        })
+
+    @decorators.action(detail=False, methods=["post"], url_path="field-ticket")
+    def field_ticket(self, request):
+        """Quick field ticket: installation, fault, billing visit or upgrade — for a registered customer or just a
+        name and phone. Assigning a technician sends them the job."""
+        self.require("fieldops.manage")
+        from django.contrib.auth import get_user_model
+
+        from apps.customers.models import Customer
+
+        d = request.data
+        kind = d.get("work_type") or "installation"
+        if kind not in dict(WorkOrder.TYPE_CHOICES):
+            raise ValidationError({"work_type": "Pick a ticket type."})
+        name = (d.get("contact_name") or "").strip()
+        phone = (d.get("contact_phone") or "").strip()
+        customer = None
+        if d.get("customer"):
+            customer = Customer.objects.filter(pk=d["customer"]).select_related("user").first()
+        elif phone:
+            from apps.accounts.validators import normalize_ke_phone
+
+            try:
+                norm = normalize_ke_phone(phone)
+            except Exception:
+                norm = phone
+            customer = Customer.objects.filter(user__phone=norm).select_related("user").first()
+        if not (customer or name or phone):
+            raise ValidationError({"contact_name": "Enter the customer's name or phone."})
+        if customer:
+            name = name or customer.display_name
+            phone = phone or customer.user.phone
+        tech = None
+        if d.get("technician"):
+            tech = get_user_model().objects.filter(pk=d["technician"], is_active=True, role__in=("field_technician", "network_admin", "operations_manager")).first()
+            if not tech:
+                raise ValidationError({"technician": "That technician isn't available."})
+        priority = {"medium": "normal"}.get(d.get("priority"), d.get("priority") or "normal")
+        if priority not in dict(Ticket.PRIORITY_CHOICES):
+            priority = "normal"
+        try:
+            meters = max(0, int(d.get("cable_meters") or 0))
+        except (TypeError, ValueError):
+            raise ValidationError({"cable_meters": "Enter cable length in metres."})
+        label = dict(WorkOrder.TYPE_CHOICES)[kind]
+        wo = services.create_work_order(
+            work_type=kind, title=f"{label} – {name or phone}", customer=customer, technician=tech, priority=priority,
+            description=(d.get("notes") or "")[:5000], contact_name=name[:120], contact_phone=phone[:20],
+            area=(d.get("area") or "")[:150], cable_meters=meters, onu_serial=(d.get("onu_serial") or "")[:60])
+        if tech:
+            from apps.notifications.services import notify
+
+            try:
+                notify(tech, "generic", {"title": f"New job {wo.number}", "body": f"{label} for {name or phone} at {wo.area or 'site'}"})
+            except Exception:  # noqa: BLE001 — never lose the ticket because a message failed
+                pass
+        audit("fieldops.ticket_created", target=wo, metadata={"type": kind})
+        return response.Response(self.get_serializer(wo).data, status=201)
+
     def staff_queryset(self, qs, user):
         # Technicians only ever see their own jobs (and therefore only those customers).
         if not user.has_code("fieldops.manage"):
@@ -371,7 +443,7 @@ class WorkOrderViewSet(NetPilotViewSet):
     def perform_update(self, serializer):
         user = self.request.user
         if not user.has_code("fieldops.manage"):
-            allowed = {"repair_notes", "signal_readings", "equipment_used", "checklist", "status"}
+            allowed = {"repair_notes", "signal_readings", "equipment_used", "checklist", "status", "cable_meters", "onu_serial"}
             if set(serializer.validated_data) - allowed:
                 raise PermissionDenied("Technicians can only update job notes, readings, equipment and checklist.")
         super().perform_update(serializer)

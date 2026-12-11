@@ -455,6 +455,7 @@ class ExpenseViewSet(NetPilotViewSet):
     queryset = Expense.objects.select_related("supplier")
     serializer_class = ExpenseSerializer
     module = "finance"
+    manage_code = "expenses.manage"  # accountants record expenses without being able to touch customer payments
     filterset_fields = ["category", "supplier", "is_capital"]
     audit_category = "payment"
 
