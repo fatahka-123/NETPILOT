@@ -59,6 +59,8 @@ export default function LoginPage() {
         <div className="grid-bg absolute inset-0 opacity-40" aria-hidden />
         <Link href="/" className="relative"><Logo /></Link>
         <div className="relative">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/brand/netpilot-mark-512.png" alt="NetPilot" width={112} height={112} className="mb-8 h-28 w-28 rounded-full shadow-2xl shadow-electric-500/20" />
           <h1 className="text-4xl font-bold text-white">Intelligent Connectivity.<br />Smarter Living.</h1>
           <p className="mt-4 max-w-md text-navy-100">One sign-in for your internet, payments, smart home, support and every NetPilot service — and for our team's operations portals.</p>
         </div>

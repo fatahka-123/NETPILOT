@@ -1,7 +1,7 @@
 // NetPilot app: works offline for the basic screens, and shows notifications (plan reminders, payments, outages).
 // API calls and signed-in data always go to the network — nothing private is stored here.
-const CACHE = "netpilot-shell-v2";
-const SHELL = ["/offline.html", "/icon.svg", "/icons/icon-192.png", "/icons/badge-96.png"];
+const CACHE = "netpilot-shell-v3";
+const SHELL = ["/offline.html", "/icon.svg", "/brand/netpilot-mark.png", "/icons/icon-192.png", "/icons/badge-96.png"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

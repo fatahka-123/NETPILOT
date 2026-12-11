@@ -13,7 +13,7 @@ export const metadata: Metadata = {
   manifest: "/manifest.webmanifest",
   applicationName: "NetPilot",
   appleWebApp: { capable: true, title: "NetPilot", statusBarStyle: "black-translucent" },
-  icons: { icon: [{ url: "/icon.svg", type: "image/svg+xml" }, { url: "/icons/icon-192.png", sizes: "192x192" }],
+  icons: { icon: [{ url: "/favicon.ico", sizes: "any" }, { url: "/brand/favicon-32.png", type: "image/png", sizes: "32x32" }, { url: "/icons/icon-192.png", sizes: "192x192" }],
            apple: [{ url: "/icons/apple-touch-icon.png", sizes: "180x180" }] },
   metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || "https://netpilot.co.ke"),
   openGraph: { type: "website", siteName: "NetPilot", locale: "en_KE" },

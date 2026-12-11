@@ -1,6 +1,7 @@
 """Reporting engine: CSV and PDF exports for any queryset/rows."""
 import csv
 import io
+from pathlib import Path
 
 from django.http import HttpResponse
 from django.utils import timezone
@@ -26,7 +27,12 @@ def pdf_bytes(title, headers, rows, subtitle=""):
     buf = io.BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=landscape(A4) if len(headers) > 6 else A4, title=title)
     styles = getSampleStyleSheet()
-    story = [Paragraph(f"NetPilot — {title}", styles["Title"])]
+    story = []
+    mark = Path(__file__).resolve().parent / "assets" / "netpilot-mark.png"
+    if mark.exists():
+        from reportlab.platypus import Image
+        story.append(Image(str(mark), width=42, height=42))
+    story.append(Paragraph(f"NetPilot — {title}", styles["Title"]))
     story.append(Paragraph(subtitle or f"Generated {timezone.localtime():%d %b %Y %H:%M}", styles["Normal"]))
     story.append(Spacer(1, 12))
     data = [list(headers)] + [[("" if v is None else str(v))[:60] for v in r] for r in rows]
