@@ -1,6 +1,6 @@
 "use client";
 import {
-  Activity, AlertOctagon, Award, BarChart3, Ban, Bot, Plus, BookOpen, Boxes, Briefcase, Building2, Calculator, CalendarClock, Cable, ClipboardList,
+  Activity, AlertOctagon, AlertTriangle, Award, Box, Satellite, BarChart3, Ban, Bot, Plus, BookOpen, Boxes, Briefcase, Building2, Calculator, CalendarClock, Cable, ClipboardList,
   Cpu, CreditCard, Database, FileText, Gauge, Gift, Handshake, HardDrive, HeartPulse, Inbox, LayoutDashboard, LifeBuoy, ListChecks,
   Map, MapPin, MessageCircle, MessageSquare, MonitorDot, Navigation, NotebookPen, Package, PackageOpen, Phone, Radio, RadioTower,
   Receipt, Recycle, Rocket, Router as RouterIcon, Search, Send, Server, Settings, ShieldAlert, ShieldCheck, ShoppingCart, Smartphone,
@@ -112,6 +112,20 @@ const NAV = [
     { href: `${O}/auto-notifications`, label: "Automatic messages & reminders", icon: CalendarClock, code: "notifications.manage|settings.manage" },
     { href: `${O}/sms-setup`, label: "SMS & WhatsApp setup", icon: MessageSquare, code: "notifications.manage|settings.manage" },
     { href: "/admin/communications", label: "Broadcasts & templates", icon: Inbox, code: "permissions.manage" },
+  ] },
+  { title: "Devices", icon: HardDrive, items: [
+    { href: "/admin/devices", label: "All devices", icon: LayoutDashboard, code: "network.view" },
+    { href: "/admin/devices/add", label: "Add a device", icon: Plus, code: "network.view" },
+    { href: "/admin/devices/starlink", label: "Starlink dishes", icon: Satellite, code: "network.view" },
+    { href: `${O}/routers`, label: "MikroTik routers", icon: RouterIcon, code: "network.view" },
+    { href: "/admin/devices/access-points", label: "Access points", icon: Wifi, code: "network.view" },
+    { href: "/admin/customer-routers", label: "Customer routers", icon: Smartphone, code: "network.view" },
+    { href: `${O}/olt`, label: "OLT & fibre boxes (ONU)", icon: Box, code: "network.view" },
+    { href: `${O}/acs`, label: "TR-069 customer routers", icon: Cpu, code: "network.view" },
+    { href: "/admin/network-health", label: "Performance (live)", icon: Activity, code: "network.view" },
+    { href: "/admin/devices/map", label: "Network map", icon: Map, code: "network.view" },
+    { href: "/admin/devices/alerts", label: "Device alerts", icon: AlertTriangle, code: "network.view" },
+    { href: `${O}/backups`, label: "Router backups", icon: Database, code: "network.view" },
   ] },
   { title: "Network", icon: Server, items: [
     { href: "/admin/network", label: "Network overview", icon: Radio, code: "network.view" },

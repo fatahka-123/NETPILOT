@@ -1334,3 +1334,24 @@ class InsightsView(views.APIView):
         if name == "company-progress":
             return response.Response(insights.company_progress(qp.get("year")))
         raise ValidationError("Unknown report.")
+
+
+class DevicesView(views.APIView):
+    """/ops/devices/?type=&health=&q= — every network device with its health and performance (read-only)."""
+
+    def get(self, request):
+        need(request.user, "network.view")
+        from . import devices
+
+        qp = request.query_params
+        kind = qp.get("type") or None
+        if kind and kind not in devices.TYPES:
+            raise ValidationError("Unknown device type.")
+        everything = devices.collect()
+        rows = [r for r in everything if not kind or r["type"] == kind]
+        if qp.get("health"):
+            rows = [r for r in rows if r["health"] == qp["health"]]
+        q = (qp.get("q") or "").strip().lower()
+        if q:
+            rows = [r for r in rows if q in f"{r['name']} {r['where']} {r['model']} {r['ip']}".lower()]
+        return response.Response({"summary": devices.summary(everything), "results": rows[:1000], "count": len(rows)})
