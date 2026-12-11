@@ -21,7 +21,8 @@ const FAVOURITES = [`${O}/auto-notifications`, `${O}/acs`, `${O}/tutorials`, `${
 const QUICK = ["/admin/customers", `${O}/users-directory`, "/admin/hotspot/vouchers", `${O}/print-vouchers`, `${O}/messages`, `${O}/routers`];
 
 const NAV = [
-  { items: [{ href: "/admin", label: "Dashboard", icon: LayoutDashboard, code: "dashboard.view" }] },
+  { items: [{ href: "/admin", label: "Dashboard", icon: LayoutDashboard, code: "dashboard.view" },
+    { href: `${O}/company-progress`, label: "Company progress", icon: TrendingUp, code: "reports.view|dashboard.view" }] },
   { title: "Customers", icon: Users, items: [
     { href: `${O}/add-user`, label: "Add new user", icon: UserPlus, code: "customers.create|customers.manage" },
     { href: `${O}/users-directory`, label: "All users", icon: Users, code: "customers.view" },
@@ -87,7 +88,6 @@ const NAV = [
     { href: `${O}/app-bundles`, label: "App-only & social bundles", icon: MessageSquare, code: "hotspot.view|catalog.view" },
   ] },
   { title: "Reports", icon: BarChart3, items: [
-    { href: `${O}/company-progress`, label: "Company progress", icon: TrendingUp, code: "reports.view" },
     { href: `${O}/reports`, label: "Sales reports", icon: Receipt, code: "reports.view|finance.view" },
     { href: "/admin/reports", label: "Reports & BI", icon: BarChart3, code: "reports.view" },
   ] },
