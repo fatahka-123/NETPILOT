@@ -122,6 +122,7 @@ const NAV = [
     { href: "/admin/devices/omada", label: "TP-Link Omada", icon: RadioTower, code: "network.view" },
     { href: "/admin/devices/ruijie", label: "Ruijie / Reyee Cloud", icon: Radio, code: "network.view" },
     { href: "/admin/devices/olts", label: "OLTs", icon: Server, code: "network.view" },
+    { href: "/admin/devices/radius", label: "RADIUS server", icon: ShieldCheck, code: "network.view" },
     { href: "/admin/customer-routers", label: "Customer routers", icon: Smartphone, code: "network.view" },
     { href: `${O}/olt`, label: "OLT & fibre boxes (ONU)", icon: Box, code: "network.view" },
     { href: `${O}/acs`, label: "TR-069 customer routers", icon: Cpu, code: "network.view" },

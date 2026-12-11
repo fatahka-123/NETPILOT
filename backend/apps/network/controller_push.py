@@ -157,15 +157,16 @@ def reservations():
 def context(c, action):
     from apps.hotspot.models import HotspotLocation
 
+    from . import radius_server
+
     ps = c.push_settings or {}
     loc = HotspotLocation.objects.filter(pk=ps.get("venue")).first() if ps.get("venue") else None
     site_url = settings.PUBLIC_SITE_URL
-    rad = settings.RADIUS
     ctx = {
         "base_url": c.url.rstrip("/"), "omadac_id": (c.extra or {}).get("omadac_id", ""), "site": c.site, "site_id": c.site,
         "client_id": c.username, "client_secret": c.password, "admin_username": c.admin_username, "admin_password": c.admin_password,
         "ssid": ps.get("ssid", ""), "venue_name": loc.name if loc else "", "portal_url": f"{site_url}/wifi/{loc.slug}" if loc else "",
-        "portal_host": site_url.split("://", 1)[-1].split("/", 1)[0], "radius_host": rad.get("PUBLIC_HOST", ""), "radius_secret": rad.get("NAS_SECRET", ""),
+        "portal_host": site_url.split("://", 1)[-1].split("/", 1)[0], "radius_host": radius_server.public_host(), "radius_secret": radius_server.nas_secret(),
         "wan_username": ps.get("wan_username", ""), "wan_password": c.wan_password, "lan_network": ps.get("lan_network", "LAN"),
     }
     if (c.extra or {}).get("token_type") == "personal":

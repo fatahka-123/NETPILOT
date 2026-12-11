@@ -21,9 +21,11 @@ from .models import RadiusAccount
 
 
 def _connect():
-    url = settings.RADIUS["DATABASE_URL"]
+    from .radius_server import database_url
+
+    url = database_url()
     if not url:
-        raise IntegrationError("RADIUS_DATABASE_URL is not configured", kind="freeradius", retryable=False)
+        raise IntegrationError("No RADIUS server is connected (NetPilot → RADIUS server)", kind="freeradius", retryable=False)
     import psycopg
 
     return psycopg.connect(url, connect_timeout=5)

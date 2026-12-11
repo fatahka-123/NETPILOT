@@ -299,12 +299,15 @@ class APControllerViewSet(NetworkViewSet):
             n = aps.filter(location=loc).count()
             venues.append({"id": loc.pk, "name": loc.name, "portal_url": f"{site}/wifi/{loc.slug}", "access_points": n})
         owner = request.user.has_code("permissions.manage")
-        rad = settings.RADIUS
+        from apps.core.integrations import integration_mode
+
+        from . import radius_server
+
+        sec = radius_server.nas_secret()
         return response.Response({
             "vendor": c.vendor, "venues": venues, "unlinked_access_points": aps.filter(location=None).count(),
-            "radius": {"host": rad.get("PUBLIC_HOST") or "", "auth_port": 1812, "acct_port": 1813,
-                       "secret": rad.get("NAS_SECRET", "") if owner else "", "secret_set": bool(rad.get("NAS_SECRET")),
-                       "live": rad.get("MODE") == "live"},
+            "radius": {"host": radius_server.public_host(), "auth_port": 1812, "acct_port": 1813,
+                       "secret": sec if owner else "", "secret_set": bool(sec), "live": integration_mode("freeradius") == "live"},
         })
 
     def perform_update(self, serializer):
@@ -1031,3 +1034,88 @@ class SelfHealView(views.APIView):
             changed["job_after_minutes"] = mins
         audit("network.self_heal_settings", category="network", metadata=changed)
         return self.get(request)
+
+
+# ----------------------------------------------------------------------------------------------- RADIUS server
+class RadiusServerView(views.APIView):
+    """NetPilot → Devices → RADIUS server: status, one-time setup command, test, go live, router tunnel keys."""
+
+    def _owner(self, request):
+        return request_is_owner(request.user)
+
+    def get(self, request, action=None):
+        if not request.user.has_code("network.view"):
+            raise PermissionDenied("This isn't part of your role.")
+        from . import radius_server
+
+        return response.Response(radius_server.status(owner=self._owner(request)))
+
+    def post(self, request, action=None):
+        from . import radius_server
+
+        if action == "router-key":
+            if not request.user.has_code("network.manage"):
+                raise PermissionDenied("This isn't part of your role.")
+            router = Router.objects.filter(pk=request.data.get("router")).first()
+            if not router:
+                raise ValidationError({"router": "Pick a router."})
+            key = str(request.data.get("public_key", "")).strip()
+            if key and not radius_server.valid_wg_key(key):
+                raise ValidationError({"public_key": "That isn't a WireGuard public key (44 characters ending in =). Copy it from /interface wireguard print."})
+            router.wg_public_key = key
+            router.save(update_fields=["wg_public_key", "updated_at"])
+            audit("network.router_tunnel_key", category="network", target=router)
+            return response.Response({"detail": f"Saved. The RADIUS server lets {router.name} into the tunnel within a minute." if key else "Removed."})
+        if not self._owner(request):
+            raise PermissionDenied("Only the owner can change the RADIUS server.")
+        try:
+            if action == "enrolment":
+                return response.Response(radius_server.new_enrolment(request.user))
+            if action == "test":
+                r = radius_server.test(request.user)
+                return response.Response({**r, "detail": f"Working — NetPilot wrote and removed a test login ({r['logins']} logins stored)."})
+            if action in ("live", "demo"):
+                mode = radius_server.set_mode(action, request.user)
+                return response.Response({"mode": mode, "detail": "RADIUS is live: logins now go to your RADIUS server." if mode == "live"
+                                          else "RADIUS is back in demo mode."})
+        except RuntimeError as exc:
+            raise ValidationError({"detail": str(exc)})
+        raise ValidationError({"detail": "Unknown action."})
+
+
+class RadiusServerPublicView(views.APIView):
+    """Used by the RADIUS server itself: the installer script, one-time registration, and the every-minute sync."""
+
+    permission_classes = [permissions.AllowAny]
+    authentication_classes = []
+
+    def get(self, request, action=None):
+        if action != "install.sh":
+            return response.Response(status=404)
+        from pathlib import Path
+
+        from django.http import HttpResponse
+
+        script = (Path(__file__).parent / "scripts" / "radius_install.sh").read_text()
+        return HttpResponse(script, content_type="text/x-shellscript; charset=utf-8")
+
+    def post(self, request, action=None):
+        from . import radius_server
+
+        if action == "enroll":
+            from apps.core.middleware import client_ip
+
+            try:
+                token = radius_server.enrol(str(request.data.get("code", "")), request.data, client_ip(request) or "")
+            except PermissionError as exc:
+                return response.Response({"detail": str(exc)}, status=403)
+            except ValueError as exc:
+                return response.Response({"detail": f"The server sent incomplete details ({exc})."}, status=400)
+            return response.Response({"token": token, "detail": "Registered."}, status=201)
+        if action == "sync":
+            row = radius_server.check_token(request.META.get("HTTP_AUTHORIZATION", ""))
+            if not row:
+                return response.Response({"detail": "Unknown RADIUS server."}, status=401)
+            radius_server.heartbeat(row, request.data if isinstance(request.data, dict) else {})
+            return response.Response({"peers": radius_server.peers()})
+        return response.Response(status=404)

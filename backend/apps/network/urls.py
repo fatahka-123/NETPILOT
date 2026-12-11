@@ -34,4 +34,8 @@ urlpatterns = [
     path("cpe/setup/", views.CPESetupView.as_view()),
     path("cpe/checkin/", views.CPECheckinView.as_view()),
     path("self-heal/", views.SelfHealView.as_view()),
+    path("radius-server/", views.RadiusServerView.as_view()),
+    path("radius-server/manage/<str:action>/", views.RadiusServerView.as_view()),
+    path("radius-server/install.sh", views.RadiusServerPublicView.as_view(), {"action": "install.sh"}),
+    path("radius-server/<str:action>/", views.RadiusServerPublicView.as_view()),
 ] + router.urls

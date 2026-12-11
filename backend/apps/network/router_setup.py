@@ -19,7 +19,10 @@ def tunnel_address(router):
 def core_router_script(router):
     ident = router.identity or f"netpilot-{router.pk}"
     me = tunnel_address(router)
-    radius_endpoint = getattr(settings, "RADIUS_SERVER_ADDRESS", "") or "<RADIUS-SERVER-PUBLIC-IP>"
+    from .radius_server import server_address, server_wg_key
+
+    radius_endpoint = server_address() or "<RADIUS-SERVER-PUBLIC-IP>"
+    server_key = server_wg_key() or "<RADIUS-SERVER-PUBLIC-KEY>"
     netpilot_host = settings.PUBLIC_SITE_URL.split("://", 1)[-1].split("/")[0].split(":")[0] or "<NETPILOT-ADDRESS>"
     lines = [
         f"# NetPilot site router — {router.name} (NetPilot router #{router.pk})",
@@ -39,9 +42,9 @@ def core_router_script(router):
         "# 2. Private tunnel to the NetPilot RADIUS server (works behind Starlink's shared addresses).",
         "/interface wireguard add name=wg-netpilot listen-port=13231 comment=\"NetPilot RADIUS tunnel\"",
         f"/ip address add address={me}/24 interface=wg-netpilot",
-        f"/interface wireguard peers add interface=wg-netpilot public-key=\"<RADIUS-SERVER-PUBLIC-KEY>\" endpoint-address={radius_endpoint} "
+        f"/interface wireguard peers add interface=wg-netpilot public-key=\"{server_key}\" endpoint-address={radius_endpoint} "
         "endpoint-port=51820 allowed-address=10.88.0.1/32 persistent-keepalive=25s comment=\"NetPilot RADIUS\"",
-        "# Then copy this router's public key (/interface wireguard print) into NetPilot → Network → RADIUS server,",
+        "# Then copy this router's public key (/interface wireguard print) into NetPilot → Devices → RADIUS server,",
         f"# so the server lets {me} in.",
         "",
         "# 3. RADIUS: NetPilot decides who may connect, at what speed, for how long and how much data.",

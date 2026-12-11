@@ -20,5 +20,6 @@ CREATE INDEX IF NOT EXISTS radreply_UserName ON radreply (UserName, Attribute);
 CREATE TABLE IF NOT EXISTS radusergroup (id serial PRIMARY KEY, UserName text NOT NULL DEFAULT '', GroupName text NOT NULL DEFAULT '', priority integer NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS radusergroup_UserName ON radusergroup (UserName);
 CREATE TABLE IF NOT EXISTS radpostauth (id bigserial PRIMARY KEY, username text NOT NULL, pass text, reply text, CalledStationId text, CallingStationId text, authdate timestamp with time zone NOT NULL default now(), Class text);
+CREATE TABLE IF NOT EXISTS nasreload (NASIPAddress inet PRIMARY KEY, ReloadTime timestamp with time zone NOT NULL);  -- FreeRADIUS 3.2 session counting
 CREATE TABLE IF NOT EXISTS nas (id serial PRIMARY KEY, nasname text NOT NULL, shortname text NOT NULL, type text NOT NULL DEFAULT 'other', ports integer, secret text NOT NULL, server text, community text, description text);
 CREATE INDEX IF NOT EXISTS nas_nasname ON nas (nasname);

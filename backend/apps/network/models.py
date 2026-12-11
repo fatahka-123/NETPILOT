@@ -94,6 +94,7 @@ class Router(TimeStampedModel):
     latitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     longitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     auto_reboot_at = models.TimeField(null=True, blank=True, help_text="Restart this router every day at this time (blank = never)")
+    wg_public_key = models.CharField(max_length=60, blank=True, help_text="This router's WireGuard public key (RADIUS tunnel)")
     last_auto_reboot_on = models.DateField(null=True, blank=True)
 
     def __str__(self):

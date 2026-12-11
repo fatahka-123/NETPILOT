@@ -270,11 +270,11 @@ export function ControllerHub({ vendor }: { vendor: "omada" | "ruijie" }) {
               "Save, then connect a phone to the SSID: your NetPilot page should open.",
             ]).map((s) => <li key={s}>{s}</li>)}</ol>
             <div className="grid gap-3 sm:grid-cols-3 text-sm" data-testid="hub-radius">
-              <div><p className="label">RADIUS server</p><p className="font-mono">{hs.data.radius.host || "Not set yet"}</p>{!hs.data.radius.host && <p className="text-xs text-amber-600">Ask your developer to set RADIUS_PUBLIC_HOST in Render.</p>}</div>
+              <div><p className="label">RADIUS server</p><p className="font-mono">{hs.data.radius.host || "Not set yet"}</p>{!hs.data.radius.host && <p className="text-xs text-amber-600">Connect your RADIUS server first: <Link className="link" href="/admin/devices/radius">Devices → RADIUS server</Link>.</p>}</div>
               <div><p className="label">Ports</p><p className="font-mono">{hs.data.radius.auth_port} (sign-in) · {hs.data.radius.acct_port} (accounting)</p></div>
               <div><p className="label">Shared secret</p>{hs.data.radius.secret ? <Secret value={hs.data.radius.secret} /> : <p className="text-slate-500">{hs.data.radius.secret_set ? "Only the owner can see it" : "Not set yet"}</p>}</div>
             </div>
-            {!hs.data.radius.live && <Alert tone="info">RADIUS is in demo mode on this system. Switch it to live before real customers use the Omada / Ruijie Wi-Fi.</Alert>}
+            {!hs.data.radius.live && <Alert tone="info">RADIUS is in demo mode. Connect and test your RADIUS server, then switch it to live (<Link className="link" href="/admin/devices/radius">Devices → RADIUS server</Link>) before real customers use the Omada / Ruijie Wi-Fi.</Alert>}
             <Table rows={hs.data.venues} noDetails empty="No Wi-Fi venues yet — add one under Hotspot." columns={[
               { key: "name", label: "Venue" }, { key: "portal_url", label: "Portal link", render: (v: any) => <span className="font-mono text-xs">{v.portal_url}</span> },
               { key: "access_points", label: `${H.vendorName} APs at this venue` },
@@ -448,6 +448,84 @@ function AutoSetup({ c, vendor, reload, venues }: { c: any; vendor: "omada" | "r
           <p className="text-xs text-slate-500">{Object.keys(c.push_steps || {}).length ? "Using your own steps." : "Using the built-in steps."} Each step: name, method, path; optional body, save ({"{"}"var": "result.data[name=X].id"{"}"}), for_each ("reservations"), set_headers, skip_if.</p>
         </div>}
       </Card>}
+    </div>
+  );
+}
+
+/* =================================================================== RADIUS server (DigitalOcean etc.) */
+export function RadiusServerPage() {
+  const { can, user } = useAuth();
+  const owner = can("permissions.manage") || ["isp_owner", "super_admin"].includes(user?.role || "");
+  const manage = can("network.manage");
+  const toast = useToast();
+  const { data: s, error, reload } = useApi<any>("/network/radius-server/");
+  const [cmd, setCmd] = useState<any>(null);
+  const [busy, setBusy] = useState("");
+  const [keys, setKeys] = useState<Record<number, string>>({});
+  if (error) return <ErrorState error={error} retry={reload} />;
+  if (!s) return <Loading />;
+  const act = async (a: string, body: any = {}) => {
+    if (a === "live" && !(await confirmAction("Switch RADIUS to live? From now on every login is checked by your RADIUS server. NetPilot will also only let real (live M-Pesa) payments switch internet on — sandbox and demo payments stop working for customers. Make sure M-Pesa is live first."))) return;
+    setBusy(a);
+    try { const r = await post(`/network/radius-server/manage/${a}/`, body); if (a === "enrolment") setCmd(r); else toast(r.detail, "success"); reload(); }
+    catch (e: any) { toast(e.message, "error"); }
+    setBusy("");
+  };
+  const h = s.health || {};
+  const steps: [string, boolean][] = [["Server registered", s.registered], ["Server reporting in (every minute)", s.online], ["Tested from NetPilot", !!s.tested_ok_at], ["RADIUS live", s.mode === "live"]];
+  return (
+    <div className="space-y-6">
+      <PageHeader title="RADIUS server" subtitle="Your own FreeRADIUS server (e.g. a DigitalOcean droplet). It checks every hotspot and PPPoE login against what customers paid for — for MikroTik, Omada and Ruijie." />
+      <div className="grid gap-4 sm:grid-cols-4" data-testid="radius-status">
+        <Stat label="Mode" value={s.mode === "live" ? "Live" : s.mode === "demo" ? "Demo" : s.mode} tone={s.mode === "live" ? "green" : "slate"} />
+        <Stat label="Server" value={s.registered ? (s.online ? "Online" : "Not reporting") : "Not connected"} tone={s.online ? "green" : s.registered ? "red" : "slate"} />
+        <Stat label="Routers in the tunnel" value={`${h.peers_up ?? 0} / ${s.routers.filter((r: any) => r.key_ok).length}`} tone="blue" />
+        <Stat label="Last test" value={s.tested_ok_at ? dt(s.tested_ok_at) : "Not yet"} tone={s.tested_ok_at ? "green" : "amber"} />
+      </div>
+
+      <Card title="Setup" subtitle="Four steps. Nothing secret is ever copied by hand: the server makes its own passwords and hands them to NetPilot over HTTPS.">
+        <ul className="mb-4 space-y-1.5 text-sm" data-testid="radius-steps">{steps.map(([l, d]) => (
+          <li key={l} className="flex items-center gap-2"><span className={clsx("flex h-5 w-5 items-center justify-center rounded-full text-white", d ? "bg-emerald-500" : "bg-slate-300")}>{d && <Check className="h-3 w-3" />}</span>{l}</li>))}</ul>
+        {s.last_error && s.mode !== "live" && <Alert tone={s.registered ? "info" : "warning"} className="mb-3">{s.last_error}</Alert>}
+        {!s.registered && <ol className="mb-4 list-decimal space-y-1.5 pl-5 text-sm">
+          <li>In DigitalOcean: <b>Create → Droplets</b> → Ubuntu 24.04, Basic, the smallest plan (1 GB is enough), a region close to Kenya (e.g. Frankfurt or London). Pick a strong root password or an SSH key.</li>
+          <li>Open the droplet → <b>Access → Launch Droplet Console</b>.</li>
+          <li>Press <b>Make setup command</b> below, copy it, paste it into the console and press Enter. It takes about 3 minutes.</li>
+          <li>Come back here and press <b>Test</b>, then <b>Go live</b>.</li>
+        </ol>}
+        {owner && <div className="flex flex-wrap gap-2">
+          <Button variant={s.registered ? "outline" : "primary"} onClick={() => act("enrolment")} loading={busy === "enrolment"} data-testid="radius-enrol">{s.registered ? "Reinstall / move server" : "Make setup command"}</Button>
+          <Button variant="outline" onClick={() => act("test")} loading={busy === "test"} disabled={!s.registered && !s.env_configured} data-testid="radius-test">Test</Button>
+          {s.mode !== "live" ? <Button onClick={() => act("live")} loading={busy === "live"} disabled={!s.tested_ok_at} data-testid="radius-live">Go live</Button>
+            : <Button variant="outline" onClick={() => act("demo")} loading={busy === "demo"}>Back to demo</Button>}
+        </div>}
+        {!owner && <p className="text-xs text-slate-500">Only the owner can set up or switch the RADIUS server.</p>}
+        {cmd && <div className="mt-4 space-y-2" data-testid="radius-command">
+          <Alert tone="warning">This command works once and expires in {cmd.expires_in_hours} hours. Paste it only into your new server's console.</Alert>
+          <CopyBox label="Paste into the droplet console" text={cmd.command} />
+          <p className="text-xs text-slate-500">For Omada / Ruijie sites without a NetPilot MikroTik, put <span className="font-mono">PUBLIC_RADIUS=yes </span>before <span className="font-mono">sudo</span> — the server then also answers from the internet (protected by the shared secret).</p>
+        </div>}
+      </Card>
+
+      {s.registered && <Card title="Server details">
+        <dl className="grid gap-3 text-sm sm:grid-cols-3">
+          {[["Public address", s.public_ip], ["Tunnel endpoint", s.wg_endpoint], ["Server tunnel key", s.wg_public_key], ["RADIUS address for Wi-Fi (Omada/Ruijie)", s.radius_host_for_wifi],
+            ["Answers from the internet", s.public_radius ? "Yes" : "No — tunnel only"], ["Last report", dt(s.heartbeat_at)],
+            ["FreeRADIUS", h.freeradius ? "running" : "—"], ["Database", h.postgres ? "running" : "—"], ["Free disk", h.disk_free_mb ? `${Math.round(h.disk_free_mb / 1024 * 10) / 10} GB` : "—"]].map(([k, v]) => (
+            <div key={k as string}><dt className="text-xs text-slate-500">{k}</dt><dd className="break-all font-medium">{v || "—"}</dd></div>))}
+          {owner && <div><dt className="text-xs text-slate-500">Shared secret (for router / Wi-Fi settings)</dt><dd>{s.nas_secret ? <Secret value={s.nas_secret} /> : "—"}</dd></div>}
+        </dl>
+      </Card>}
+
+      <Card title="Routers in the private tunnel" subtitle="Each MikroTik's router setup script creates its tunnel. Paste the router's public key here (Winbox → New Terminal → /interface wireguard print) — the server lets it in within a minute.">
+        <Table rows={s.routers} noDetails empty="No routers yet." columns={[
+          { key: "name", label: "Router" }, { key: "tunnel_ip", label: "Tunnel address", render: (r: any) => <span className="font-mono">{r.tunnel_ip}</span> },
+          { key: "wg_public_key", label: "Router's public key", render: (r: any) => manage ? (
+            <div className="flex gap-2"><Input aria-label={`Key for ${r.name}`} className="font-mono text-xs" value={keys[r.id] ?? r.wg_public_key} onChange={(e) => setKeys({ ...keys, [r.id]: e.target.value })} placeholder="44 characters ending in =" />
+              <Button size="sm" variant="outline" onClick={async () => { try { const x = await post("/network/radius-server/manage/router-key/", { router: r.id, public_key: keys[r.id] ?? r.wg_public_key }); toast(x.detail, "success"); reload(); } catch (e: any) { toast(e.message, "error"); } }}>Save</Button></div>)
+            : <span className="font-mono text-xs">{r.wg_public_key || "—"}</span> },
+          { key: "key_ok", label: "", render: (r: any) => r.key_ok ? <Badge tone="green">in tunnel list</Badge> : <Badge tone="slate">no key</Badge> }]} />
+      </Card>
     </div>
   );
 }
