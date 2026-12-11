@@ -45,7 +45,7 @@ export function Button({ variant = "primary", size = "md", loading, className, c
 /* ---------------------------------------------------------------- Card / layout */
 export function Card({ className, children, title, action, subtitle }: { className?: string; children?: React.ReactNode; title?: React.ReactNode; action?: React.ReactNode; subtitle?: React.ReactNode }) {
   return (
-    <section className={clsx("card p-5", className)}>
+    <section className={clsx("card np-pad", className)}>
       {(title || action) && (
         <header className="mb-4 flex items-start justify-between gap-3">
           <div>
@@ -75,20 +75,19 @@ export function PageHeader({ title, subtitle, actions, back }: { title: React.Re
 
 /** A figure on a tile. Money figures (shown as "KES …") get an eye: it hides or shows every amount on every page. */
 export function Stat({ label, value, hint, icon: Icon, tone = "blue", eye }: { label: string; value: React.ReactNode; hint?: React.ReactNode; icon?: any; tone?: "blue" | "green" | "amber" | "red" | "slate"; eye?: boolean }) {
-  const tones = { blue: "bg-electric-50 text-electric-600 dark:bg-electric-500/10", green: "bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10", amber: "bg-amber-50 text-amber-600 dark:bg-amber-500/10", red: "bg-red-50 text-red-600 dark:bg-red-500/10", slate: "bg-slate-100 text-slate-600 dark:bg-white/5" };
   const isMoney = eye ?? ((typeof value === "string" && value.startsWith("KES")) || (isValidElement(value) && value.type === MoneyText));
   const { hidden, toggle } = useHideMoney();
   return (
-    <div className="card relative flex items-start gap-4 p-5">
-      {Icon && <div className={clsx("rounded-xl p-2.5", tones[tone])}><Icon className="h-5 w-5" /></div>}
+    <div className="card np-stat relative flex items-start gap-4" data-tone={tone}>
+      {Icon && <div className="np-stat-icon rounded-xl p-2.5"><Icon className="h-5 w-5" /></div>}
       <div className="min-w-0">
-        <p className="text-sm text-slate-500">{label}</p>
-        <p className="mt-1 truncate text-2xl font-bold text-navy-800 dark:text-white">{value}</p>
-        {hint && <p className="mt-1 text-xs text-slate-500">{hint}</p>}
+        <p className="np-stat-label text-sm">{label}</p>
+        <p className="np-stat-value mt-1 truncate text-2xl font-bold">{value}</p>
+        {hint && <p className="np-stat-hint mt-1 text-xs">{hint}</p>}
       </div>
       {isMoney && <button type="button" onClick={(e) => { e.preventDefault(); e.stopPropagation(); toggle(); }} data-money-eye
         aria-label={hidden ? `Show ${label.toLowerCase()}` : `Hide ${label.toLowerCase()}`} title={hidden ? "Show all amounts" : "Hide all amounts"}
-        className="absolute right-3 top-3 rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white">
+        className="np-stat-eye absolute right-3 top-3 rounded-lg p-1.5 hover:bg-black/5 dark:hover:bg-white/10">
         {hidden ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button>}
     </div>
   );

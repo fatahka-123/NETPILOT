@@ -1,6 +1,8 @@
 "use client";
 import clsx from "clsx";
 import { Check, Monitor, Moon, Palette, Sun } from "lucide-react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { THEMES, useAppearance, type Mode } from "@/lib/theme";
 
@@ -47,6 +49,7 @@ export function AppearancePicker() {
 export default function ThemeSwitcher({ onDark = false }: { onDark?: boolean }) {
   const { dark, toggleDark } = useAppearance();
   const [open, setOpen] = useState(false);
+  const pathname = usePathname();
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -67,6 +70,10 @@ export default function ThemeSwitcher({ onDark = false }: { onDark?: boolean }) 
       {open && (
         <div role="dialog" aria-label="Appearance" className="absolute right-0 top-11 z-50 w-80 rounded-2xl border border-slate-200 bg-white p-4 text-slate-800 shadow-xl dark:border-white/10 dark:bg-charcoal-800 dark:text-slate-200">
           <AppearancePicker />
+          {pathname?.startsWith("/admin") && (
+            <Link href="/admin/ops/layout-settings" onClick={() => setOpen(false)} data-testid="more-layout"
+              className="mt-4 block rounded-xl bg-electric-50 px-3 py-2 text-sm font-medium text-electric-700 hover:bg-electric-100 dark:bg-electric-500/10 dark:text-electric-300">
+              More: card styles, backgrounds, corners →</Link>)}
         </div>
       )}
     </div>

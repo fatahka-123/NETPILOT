@@ -1,5 +1,6 @@
 "use client";
 import { usePathname } from "next/navigation";
+import { adoptAccountLayout } from "./layout";
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { ApiError, api, post, tokens } from "./api";
 import { canOpen, portalFor } from "./portals";
@@ -7,6 +8,7 @@ import { canOpen, portalFor } from "./portals";
 export type User = {
   id: number; email: string; phone: string; first_name: string; last_name: string; full_name: string;
   role: string; role_label: string; permissions: string[]; mfa_enabled: boolean; language: string; is_demo: boolean;
+  ui_settings?: Record<string, any>;
 };
 
 type Ctx = {
@@ -58,6 +60,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       tokens.remember(me);
       if (fitTo(where, me)) continue;               // this tab now uses another account (or none): load that
+      adoptAccountLayout(me.ui_settings);
       setUser(me); setLoading(false); return;
     }
     setUser(null); setLoading(false);

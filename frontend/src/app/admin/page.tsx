@@ -143,7 +143,7 @@ function OperationsBoard() {
           <div key={label} className="relative">
             <Link href={href} className="block transition hover:-translate-y-0.5"><Stat label={label} value={value} icon={icon} tone={tone as any} hint="View all →" eye={false} /></Link>
             {toggle && <button onClick={toggle} aria-label={hidden ? `Show ${label.toLowerCase()}` : `Hide ${label.toLowerCase()}`} title={hidden ? "Show all amounts" : "Hide all amounts"}
-              className="absolute right-3 top-3 rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white">
+              className="np-on-stat absolute right-3 top-3 rounded-lg p-1.5 hover:bg-black/5 dark:hover:bg-white/10">
               {hidden ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button>}
           </div>
         ))}

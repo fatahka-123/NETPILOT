@@ -17,6 +17,17 @@ from .rbac import CUSTOMER_ROLES
 from .validators import validate_ke_phone
 
 
+UI_CHOICES = {
+    "cards": {"nordic", "classic", "pearl", "ocean", "warm", "emerald", "midnight", "velvet", "pastel", "neon"},
+    "canvas": {"clean", "pearl", "ocean", "cream", "forest", "midnight", "aurora"},
+    "radius": {"standard", "smooth", "soft"},
+    "depth": {"flat", "soft", "elevated"},
+    "density": {"compact", "comfortable", "spacious"},
+    "text": {"normal", "large"},
+    "auto_canvas": {True, False},
+}
+
+
 class UserSerializer(serializers.ModelSerializer):
     full_name = serializers.CharField(source="get_full_name", read_only=True)
     permissions = serializers.SerializerMethodField()
@@ -26,9 +37,20 @@ class UserSerializer(serializers.ModelSerializer):
         model = User
         fields = ["id", "email", "phone", "first_name", "last_name", "full_name", "role", "role_label", "language",
                   "is_active", "phone_verified", "email_verified", "mfa_enabled", "marketing_consent",
-                  "privacy_consent_at", "date_joined", "last_login", "permissions", "is_demo"]
+                  "privacy_consent_at", "date_joined", "last_login", "permissions", "is_demo", "ui_settings"]
         read_only_fields = ["role", "is_active", "phone_verified", "email_verified", "mfa_enabled",
                             "privacy_consent_at", "date_joined", "last_login", "is_demo"]
+
+    def validate_ui_settings(self, value):
+        """Only known look-and-layout choices are stored; anything else is refused."""
+        if not isinstance(value, dict):
+            raise serializers.ValidationError("Expected a set of layout choices.")
+        clean = {}
+        for k, v in value.items():
+            if k not in UI_CHOICES or v not in UI_CHOICES[k]:
+                raise serializers.ValidationError(f"Unknown layout choice: {k}")
+            clean[k] = v
+        return clean
 
     def get_permissions(self, obj):
         return obj.permission_codes

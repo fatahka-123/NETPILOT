@@ -4,7 +4,7 @@ import {
   Cpu, CreditCard, Database, FileText, Gauge, Gift, Handshake, HardDrive, HeartPulse, Inbox, LayoutDashboard, LifeBuoy, ListChecks,
   Map, MapPin, MessageCircle, MessageSquare, MonitorDot, Navigation, NotebookPen, Package, PackageOpen, Phone, Radio, RadioTower,
   Receipt, Recycle, Rocket, Router as RouterIcon, Search, Send, Server, Settings, ShieldAlert, ShieldCheck, ShoppingCart, Smartphone,
-  Sparkles, Ticket, TicketCheck, Download, TimerOff, TrendingUp, Truck, Tv, Upload, UserCheck, UserPlus, UserX, Users, Wallet, Wifi, WifiOff, Wrench, Zap,
+  Palette, Sparkles, Ticket, TicketCheck, Download, TimerOff, TrendingUp, Truck, Tv, Upload, UserCheck, UserPlus, UserX, Users, Wallet, Wifi, WifiOff, Wrench, Zap,
 } from "lucide-react";
 import AppShell from "@/components/AppShell";
 import { STAFF_ROLES } from "@/lib/auth";
@@ -150,6 +150,7 @@ const NAV = [
   ] },
   { title: "Settings", icon: Settings, items: [
     { href: "/admin/settings", label: "Settings & integrations", icon: Settings, code: "settings.manage" },
+    { href: `${O}/layout-settings`, label: "Look & layout", icon: Palette, code: "" },
     { href: `${O}/staff-roles`, label: "Staff & roles", icon: Users, code: "staff.view" },
     { href: "/admin/employees", label: "Employees, shifts & permissions", icon: Briefcase, code: "staff.view" },
     { href: `${O}/pages`, label: "Site pages (terms, info)", icon: BookOpen, code: "settings.manage" },

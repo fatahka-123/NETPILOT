@@ -63,6 +63,7 @@ class User(AbstractBaseUser, PermissionsMixin):
     last_name = models.CharField(max_length=80, blank=True)
     role = models.CharField(max_length=40, choices=ROLE_CHOICES, default="residential_customer", db_index=True)
     extra_permissions = models.JSONField(default=list, blank=True)
+    ui_settings = models.JSONField(default=dict, blank=True, help_text="Look & layout choices (card theme, canvas, corners…)")
     tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT, null=True, blank=True)
     language = models.CharField(max_length=5, default="en", choices=[("en", "English"), ("sw", "Kiswahili")])
     is_active = models.BooleanField(default=True)

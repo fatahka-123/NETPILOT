@@ -96,3 +96,15 @@ def test_support_ticket_categories_and_contact_preference(seeded):
     assert c.post("/api/v1/support/tickets/", {"subject": "x", "description": "y" * 5001}, format="json").status_code == 400
     for cat in ("general", "sms", "pppoe", "feature"):
         assert cat in dict(Ticket.CATEGORY_CHOICES)
+
+
+def test_layout_settings_saved_on_account(seeded):
+    c = login("owner@demo.netpilot.co.ke")
+    ok = {"cards": "neon", "canvas": "midnight", "radius": "soft", "depth": "elevated", "density": "compact", "text": "large", "auto_canvas": True}
+    r = c.patch("/api/v1/accounts/me/", {"ui_settings": ok}, format="json")
+    assert r.status_code == 200 and r.json()["ui_settings"] == ok
+    assert c.get("/api/v1/accounts/me/").json()["ui_settings"] == ok
+    assert c.patch("/api/v1/accounts/me/", {"ui_settings": {"cards": "<script>"}}, format="json").status_code == 400
+    assert c.patch("/api/v1/accounts/me/", {"ui_settings": {"evil": "x"}}, format="json").status_code == 400
+    # A customer can style their own portal too
+    assert login("customer@demo.netpilot.co.ke").patch("/api/v1/accounts/me/", {"ui_settings": {"cards": "pastel"}}, format="json").status_code == 200

@@ -23,7 +23,7 @@ export const viewport: Viewport = { themeColor: "#0B1F4D", width: "device-width"
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" data-theme="netpilot" suppressHydrationWarning>
+    <html lang="en" data-theme="netpilot" data-cards="nordic" data-canvas="clean" data-radius="smooth" data-depth="soft" data-density="comfortable" data-text="normal" suppressHydrationWarning>
       <head><script dangerouslySetInnerHTML={{ __html: appearanceScript }} /></head>
       <body>
         <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-lg focus:bg-white focus:px-4 focus:py-2">Skip to content</a>
