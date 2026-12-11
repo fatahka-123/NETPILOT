@@ -28,8 +28,11 @@ NETPILOT_URL="${NETPILOT_URL%/}"
 if [ "$TEST_MODE" != 1 ]; then
   say "Installing FreeRADIUS, PostgreSQL and WireGuard (takes 2-4 minutes)"
   export DEBIAN_FRONTEND=noninteractive
-  apt-get update -q
-  apt-get install -y -q freeradius freeradius-postgresql freeradius-utils postgresql wireguard-tools ufw curl jq openssl ca-certificates
+  # A fresh server often runs its own updates on first boot: wait for them instead of failing.
+  command -v cloud-init >/dev/null && cloud-init status --wait >/dev/null 2>&1 || true
+  APT="apt-get -o DPkg::Lock::Timeout=900"
+  $APT update -q
+  $APT install -y -q freeradius freeradius-postgresql freeradius-utils postgresql wireguard-tools ufw curl jq openssl ca-certificates
 fi
 for c in freeradius psql wg jq curl openssl; do command -v "$c" >/dev/null || die "$c is missing"; done
 
