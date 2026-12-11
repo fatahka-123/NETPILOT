@@ -8,7 +8,7 @@ for prefix, vs in [("blocked", views.BlockedBuyerViewSet), ("agents", views.Vouc
                    ("device-passes", views.DeviceBindingViewSet), ("compensations", views.CompensationRunViewSet),
                    ("sms-groups", views.SmsGroupViewSet), ("messages", views.MessageJobViewSet),
                    ("router-backups", views.RouterConfigBackupViewSet), ("fiber-nodes", views.FiberNodeViewSet),
-                   ("fiber-routes", views.FiberRouteViewSet), ("onus", views.OpticalUnitViewSet),
+                   ("fiber-routes", views.FiberRouteViewSet), ("onus", views.OpticalUnitViewSet), ("olts", views.OLTViewSet),
                    ("acs-devices", views.ManagedDeviceViewSet), ("stock-movements", views.StockMovementViewSet),
                    ("purchase-orders", views.PurchaseOrderViewSet), ("assets", views.AssetViewSet), ("budgets", views.BudgetViewSet),
                    ("recurring-expenses", views.RecurringExpenseViewSet), ("shop-sales", views.ShopSaleViewSet),

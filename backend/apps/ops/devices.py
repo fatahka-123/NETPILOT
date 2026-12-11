@@ -8,9 +8,12 @@ TYPES = {
     "router": ("MikroTik routers", "/admin/ops/routers"),
     "access_point": ("Access points", "/admin/devices/access-points"),
     "customer_router": ("Customer routers", "/admin/customer-routers"),
+    "olt": ("OLTs", "/admin/devices/olts"),
     "onu": ("Fibre boxes (ONU)", "/admin/ops/olt"),
     "tr069": ("TR-069 routers", "/admin/ops/acs"),
+    "controller": ("Wi-Fi controllers", "/admin/devices/omada"),
 }
+CONTROLLER_PAGE = {"omada": "/admin/devices/omada", "ruijie": "/admin/devices/ruijie", "unifi": "/admin/devices/access-points"}
 ONLINE = {"online", "active"}
 
 
@@ -35,8 +38,9 @@ def _uptime(sec):
     return f"{d}d {h}h" if d else f"{h}h {r // 60}m"
 
 
-def _row(kind, id, name, status, now, *, where="", model="", ip="", last_seen=None, metrics=None, problem="", href_id=True):
-    label, href = TYPES[kind]
+def _row(kind, id, name, status, now, *, where="", model="", ip="", last_seen=None, metrics=None, problem="", href=None):
+    label, default_href = TYPES[kind]
+    href = href or default_href
     health = "online" if status in ONLINE else "offline" if status in ("offline", "los", "down") else "warning" if status in ("degraded", "warning") else "unknown"
     if health == "online" and problem:
         health = "warning"
@@ -105,6 +109,23 @@ def collect(kind=None):
                                  ("Internet", None if c.internet_up is None else ("Up" if c.internet_up else "Down")),
                                  ("CPU", f"{round(c.cpu_load)}%" if c.cpu_load is not None else None),
                                  ("Wi-Fi users", c.wifi_clients), ("Uptime", _uptime(c.uptime_seconds))]))
+    if kind in (None, "olt"):
+        from .models import OLT
+
+        for o in OLT.objects.select_related("router", "node"):
+            off = (o.onus_total or 0) - (o.onus_online or 0) if o.onus_online is not None else None
+            rows.append(_row("olt", o.id, o.name, o.status, now, where=getattr(o.node, "name", "") or o.router.name, model=o.get_brand_display(),
+                             ip=o.lan_ip, last_seen=o.last_seen_at, problem=(o.last_error[:80] if o.status == "offline" else (f"{off} ONU(s) offline" if off else "")),
+                             metrics=[("ONUs online", f"{o.onus_online}/{o.onus_total}" if o.onus_total is not None and o.onus_online is not None else o.onus_total),
+                                      ("Uptime", _uptime(o.uptime_seconds)), ("Router", o.router.name)]))
+    if kind in (None, "controller"):
+        from apps.network.models import APController
+
+        for c in APController.objects.all():
+            st = "online" if c.last_ok_at and not c.last_error else ("offline" if c.last_error else "unknown")
+            rows.append(_row("controller", c.id, c.name, st, now, where=c.site if c.site != "default" else "", model=c.get_vendor_display(),
+                             last_seen=c.last_ok_at, problem=c.last_error[:80], href=CONTROLLER_PAGE.get(c.vendor),
+                             metrics=[("Access points", c.access_points.count()), ("Brand", c.get_vendor_display())]))
     if kind in (None, "onu"):
         for o in OpticalUnit.objects.select_related("customer"):
             weak = o.rx_power is not None and o.rx_power < -27

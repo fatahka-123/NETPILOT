@@ -273,6 +273,7 @@ CELERY_BEAT_SCHEDULE = {
     "ops-auto-reboot": {"task": "apps.core.tasks.ops_auto_reboot", "schedule": 300.0},
     "ops-watch": {"task": "apps.core.tasks.ops_watch", "schedule": 300.0},
     "voucher-stock": {"task": "apps.core.tasks.voucher_stock", "schedule": 300.0},
+    "olt-poll": {"task": "apps.core.tasks.poll_olts", "schedule": 300.0},
     "daily-report": {"task": "apps.core.tasks.daily_report", "schedule": 3600.0},
     "sync-hotspot-usage": {"task": "apps.hotspot.tasks.sync_hotspot_usage", "schedule": 180.0},
     "renewal-reminders": {"task": "apps.subscriptions.tasks.send_renewal_reminders", "schedule": 3600.0},
@@ -335,6 +336,7 @@ RADIUS = {
     "MODE": env("RADIUS_MODE", "demo"),
     "DATABASE_URL": env("RADIUS_DATABASE_URL", ""),
     "NAS_SECRET": env("RADIUS_NAS_SECRET", ""),
+    "PUBLIC_HOST": env("RADIUS_PUBLIC_HOST", ""),  # address Omada / Ruijie / MikroTik use to reach NetPilot's RADIUS
 }
 STARLINK = {"MODE": env("STARLINK_MODE", "demo"), "DISH_GRPC_ADDRESS": env("STARLINK_DISH_ADDRESS", "192.168.100.1:9200")}
 SMS = {

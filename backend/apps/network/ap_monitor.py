@@ -58,6 +58,11 @@ class ControllerClient:
 class DemoController(ControllerClient):
     def devices(self):
         out = {}
+        # Two sample devices that aren't in NetPilot yet, so "Import" can be tried in demo mode.
+        for n in (1, 2):
+            mac = _norm_mac(f"02CC{self.c.pk:04X}{n:04X}")
+            out[mac] = {"online": n == 1, "clients": 7 * n, "uptime": 3600 * 30 * n, "firmware": "demo-1.0", "ip": f"192.168.0.{20 + n}",
+                        "name": f"{self.c.get_vendor_display().split()[0]} AP {n}", "model": "EAP225" if self.c.vendor == "omada" else "RG-RAP2200" if self.c.vendor == "ruijie" else "U6-Lite"}
         for ap in self.c.access_points.all():
             mac = _norm_mac(ap.mac_address)
             if mac:
@@ -147,10 +152,51 @@ class OmadaController(ControllerClient):
         return {"restarted": mac}
 
 
+class RuijieController(ControllerClient):
+    """Ruijie / Reyee Cloud Open API. url = cloud region (e.g. https://cloud-eu.ruijienetworks.com); either an Open API
+    App ID + secret (username / password) or a personal access token (password, with extra.token_type = "personal")."""
+
+    APP_TOKEN = "d63dss0a81e4415a889ac5b78fsc904a"  # fixed value Ruijie's Open API asks for on the token request
+
+    def _token(self):
+        if (self.c.extra or {}).get("token_type") == "personal":
+            if not self.c.password:
+                raise IntegrationError("Add the Ruijie Cloud personal access token", kind="ruijie", retryable=False)
+            return self.c.password
+        r = self.s.post(f"{self.base}/service/api/oauth20/client/access_token", params={"token": self.APP_TOKEN},
+                        json={"appid": self.c.username, "secret": self.c.password}, timeout=TIMEOUT)
+        tok = r.json().get("accessToken") if r.status_code == 200 else None
+        if not tok:
+            raise IntegrationError("Ruijie Cloud refused the sign-in (check the App ID and secret, and the region)", kind="ruijie")
+        return tok
+
+    def devices(self):
+        tok = self._token()
+        params = {"access_token": tok, "page": 1, "per_page": 500}
+        if self.c.site and self.c.site != "default":
+            params["group_id"] = self.c.site
+        r = self.s.get(f"{self.base}/service/api/maint/devices", params=params, timeout=TIMEOUT)
+        body = r.json() if r.status_code == 200 else {}
+        if r.status_code != 200 or body.get("code") not in (0, None):
+            raise IntegrationError(f"Ruijie Cloud answered {r.status_code} {body.get('msg', '')} for the device list".strip(), kind="ruijie")
+        out = {}
+        for d in body.get("deviceList") or body.get("list") or []:
+            mac = _norm_mac(d.get("mac") or d.get("macAddress"))
+            if mac:
+                out[mac] = {"online": str(d.get("onlineStatus", "")).upper() in ("ON", "ONLINE", "1"), "clients": int(d.get("staCount") or d.get("clientNum") or 0),
+                            "uptime": None, "firmware": str(d.get("softwareVersion") or "")[:60], "ip": d.get("localIp") or d.get("ip"),
+                            "name": d.get("aliasName") or d.get("name") or d.get("serialNumber"), "model": d.get("productClass") or d.get("productType")}
+        return out
+
+    def restart(self, mac):
+        raise IntegrationError("Restarting through Ruijie Cloud isn't available from NetPilot yet — restart it in Ruijie Cloud, "
+                               "or set the MikroTik PoE port that powers it", kind="ruijie", retryable=False)
+
+
 def controller_client(c: APController):
     if c.url.startswith("demo"):
         return DemoController(c)
-    return {"unifi": UniFiController, "omada": OmadaController}[c.vendor](c)
+    return {"unifi": UniFiController, "omada": OmadaController, "ruijie": RuijieController}[c.vendor](c)
 
 
 def test_controller(c: APController):
@@ -195,7 +241,7 @@ def poll_all():
     aps = list(AccessPoint.objects.filter(monitoring_enabled=True).select_related("router", "controller"))
     by_controller, by_router = {}, {}
     for ap in aps:
-        if ap.controller_id and ap.vendor in ("unifi", "omada") and _norm_mac(ap.mac_address):
+        if ap.controller_id and ap.vendor in ("unifi", "omada", "ruijie") and _norm_mac(ap.mac_address):
             by_controller.setdefault(ap.controller, []).append(ap)
         elif ap.router_id:
             by_router.setdefault(ap.router, []).append(ap)

@@ -52,7 +52,7 @@ export default function AccessPointsBoard() {
     e.preventDefault();
     const body: any = { ...form };
     for (const k of ["router", "location", "controller", "latitude", "longitude", "ip_address"]) if (body[k] === "") body[k] = null;
-    if (!["unifi", "omada"].includes(body.vendor)) body.controller = null;
+    if (!["unifi", "omada", "ruijie"].includes(body.vendor)) body.controller = null;
     body.max_clients = Number(body.max_clients || 0);
     try {
       if (edit?.id) await patch(`/network/access-points/${edit.id}/`, body); else await post("/network/access-points/", body);
@@ -155,7 +155,7 @@ export default function AccessPointsBoard() {
             <Field label="Wi-Fi name (SSID)"><Input value={form.ssid} onChange={(e) => set("ssid", e.target.value)} /></Field>
             <Field label="Maximum devices" hint="From its specification; you're warned at 90%"><Input type="number" min="0" value={form.max_clients} onChange={(e) => set("max_clients", e.target.value)} /></Field>
             {form.vendor === "mikrotik" && <Field label="Name in the router's Wi-Fi list" hint="Its CAPsMAN/Wi-Fi interface name, used to count its devices"><Input value={form.radio_name} placeholder="e.g. cap-foodcourt" onChange={(e) => set("radio_name", e.target.value)} /></Field>}
-            {["unifi", "omada"].includes(form.vendor) && <Field label="Controller" hint={vendorCtrls.length ? "" : "Add the controller in the Controllers tab first (or later)"}><Select value={form.controller ?? ""} onChange={(e) => set("controller", e.target.value)} options={[{ value: "", label: "None yet" }, ...vendorCtrls.map((c: any) => ({ value: c.id, label: c.name }))]} /></Field>}
+            {["unifi", "omada", "ruijie"].includes(form.vendor) && <Field label="Controller" hint={vendorCtrls.length ? "" : "Add the controller in the Controllers tab first (or later)"}><Select value={form.controller ?? ""} onChange={(e) => set("controller", e.target.value)} options={[{ value: "", label: "None yet" }, ...vendorCtrls.map((c: any) => ({ value: c.id, label: c.name }))]} /></Field>}
             <Field label="Latitude (optional)"><Input value={form.latitude ?? ""} onChange={(e) => set("latitude", e.target.value)} /></Field>
             <Field label="Longitude (optional)"><Input value={form.longitude ?? ""} onChange={(e) => set("longitude", e.target.value)} /></Field>
           </div>
@@ -167,7 +167,7 @@ export default function AccessPointsBoard() {
 
       <Modal open={!!ctrl} onClose={() => setCtrl(null)} title={ctrl?.id ? `Edit ${ctrl.name}` : "Add a controller"}>
         <form onSubmit={saveCtrl} className="space-y-3">
-          <Field label="Brand"><Select value={cform.vendor} onChange={(e) => setCform({ ...cform, vendor: e.target.value })} options={[{ value: "unifi", label: "Ubiquiti UniFi" }, { value: "omada", label: "TP-Link Omada" }]} /></Field>
+          <Field label="Brand" hint="Omada and Ruijie also have their own pages under Devices, with device import and Wi-Fi portal setup"><Select value={cform.vendor} onChange={(e) => setCform({ ...cform, vendor: e.target.value })} options={[{ value: "unifi", label: "Ubiquiti UniFi" }, { value: "omada", label: "TP-Link Omada" }, ...(cform.vendor === "ruijie" ? [{ value: "ruijie", label: "Ruijie / Reyee Cloud" }] : [])]} /></Field>
           <Field label="Name"><Input required value={cform.name ?? ""} placeholder="e.g. Office UniFi" onChange={(e) => setCform({ ...cform, name: e.target.value })} /></Field>
           <Field label="Address" hint="e.g. https://192.168.88.5:8443 or the cloud address"><Input required value={cform.url ?? ""} onChange={(e) => setCform({ ...cform, url: e.target.value })} /></Field>
           <Field label={cform.vendor === "omada" ? "Site ID" : "Site name"}><Input value={cform.site ?? "default"} onChange={(e) => setCform({ ...cform, site: e.target.value })} /></Field>

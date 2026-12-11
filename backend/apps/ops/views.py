@@ -10,7 +10,7 @@ from apps.core.audit import audit
 from apps.core.numbers import to_int
 
 from . import reports, services
-from .models import (Asset, BlockedBuyer, Budget, CashDrawerDay, CompensationRun, DeletedRecord, DeviceBinding, FiberNode,
+from .models import (OLT, Asset, BlockedBuyer, Budget, CashDrawerDay, CompensationRun, DeletedRecord, DeviceBinding, FiberNode,
                      FiberRoute, ForwardedPayment, LoyaltyAccount, ManagedDevice, MessageJob, OpticalUnit, PurchaseOrder,
                      Quote, RecurringExpense, RouterConfigBackup, SalaryPayment, ShopSale, SitePage, SmsForwarder, SmsGroup,
                      StaffNote, StaffPayProfile, StockMovement, TechnicianLocation, VoucherAgent)
@@ -1355,3 +1355,128 @@ class DevicesView(views.APIView):
         if q:
             rows = [r for r in rows if q in f"{r['name']} {r['where']} {r['model']} {r['ip']}".lower()]
         return response.Response({"summary": devices.summary(everything), "results": rows[:1000], "count": len(rows)})
+
+
+class OLTSerializer(serializers.ModelSerializer):
+    community = serializers.CharField(write_only=True, required=False, allow_blank=True)
+    has_community = serializers.SerializerMethodField()
+    router_name = serializers.CharField(source="router.name", read_only=True)
+    router_management = serializers.CharField(source="router.management", read_only=True)
+    node_name = serializers.CharField(source="node.name", default="", read_only=True)
+    brand_label = serializers.CharField(source="get_brand_display", read_only=True)
+    poll_target = serializers.SerializerMethodField()
+
+    class Meta:
+        model = OLT
+        exclude = ["_community"]
+        read_only_fields = ["public_id", "created_at", "updated_at", "is_demo", "status", "last_seen_at", "last_checked_at",
+                            "last_error", "sys_name", "sys_descr", "uptime_seconds", "onus_total", "onus_online", "forward_set_at"]
+
+    def get_has_community(self, obj):
+        return bool(obj._community)
+
+    def get_poll_target(self, obj):
+        from .olt import poll_target
+
+        try:
+            h, p = poll_target(obj)
+            return f"{h}:{p}"
+        except (TypeError, ValueError):
+            return ""
+
+    def validate(self, attrs):
+        router = attrs.get("router") or getattr(self.instance, "router", None)
+        port = attrs.get("external_port", getattr(self.instance, "external_port", None))
+        if router and port and OLT.objects.filter(router=router, external_port=port).exclude(pk=getattr(self.instance, "pk", None)).exists():
+            raise serializers.ValidationError({"external_port": f"Port {port} on {router.name} is already used by another OLT."})
+        if port is not None and not (1024 <= port <= 65535):
+            raise serializers.ValidationError({"external_port": "Use a port between 1024 and 65535."})
+        pa = attrs.get("public_address", "")
+        if pa and ":" in pa and not pa.rsplit(":", 1)[1].isdigit():
+            raise serializers.ValidationError({"public_address": "Write it as host or host:port, e.g. 41.72.203.6:8084."})
+        return attrs
+
+
+class OLTViewSet(NetPilotViewSet):
+    """OLTs watched over SNMP through their router (BNG). The SNMP community is generated if left blank and shown
+    once; after that it is never shown again (it can be replaced with a new one)."""
+
+    queryset = OLT.objects.select_related("router", "node")
+    serializer_class = OLTSerializer
+    module = "network"
+    filterset_fields = ["router", "brand", "status", "node"]
+    search_fields = ["name", "lan_ip", "router__name"]
+
+    def perform_create(self, serializer):
+        from . import olt as olt_svc
+
+        d = serializer.validated_data
+        community = d.pop("community", "") or olt_svc.new_community()
+        obj = serializer.save(external_port=d.get("external_port") or olt_svc.next_port(d["router"]))
+        obj.community = community
+        obj.save(update_fields=["_community"])
+        audit("network.olt_added", category="network", target=obj, metadata={"router": obj.router.name, "brand": obj.brand})
+        self._once = community
+
+    def create(self, request, *args, **kwargs):
+        resp = super().create(request, *args, **kwargs)
+        resp.data["community_once"] = getattr(self, "_once", "")
+        from .olt import forward_command, olt_snmp_command
+
+        o = OLT.objects.get(pk=resp.data["id"])
+        resp.data["forward_command"] = forward_command(o)
+        resp.data["olt_command"] = olt_snmp_command(o)
+        return resp
+
+    def perform_update(self, serializer):
+        community = serializer.validated_data.pop("community", None)
+        obj = serializer.save()
+        if community:
+            obj.community = community
+            obj.save(update_fields=["_community"])
+        audit("network.update", category="network", target=obj, changes={k: str(v)[:100] for k, v in serializer.validated_data.items()})
+
+    @decorators.action(detail=True, methods=["post"])
+    def check(self, request, pk=None):
+        from .olt import poll
+
+        r = poll(self.get_object())
+        if not r["ok"]:
+            raise ValidationError({"detail": f"The OLT didn't answer: {r['error']}"})
+        return response.Response({**r, "detail": f"OLT answered — {r['onus_online'] if r['onus_online'] is not None else '?'} of {r['onus_total']} ONUs online."})
+
+    @decorators.action(detail=True, methods=["post"])
+    def forward(self, request, pk=None):
+        self.require("network.manage")
+        from apps.core.exceptions import IntegrationError
+
+        from .olt import set_forward
+
+        try:
+            return response.Response(set_forward(self.get_object(), request.user))
+        except IntegrationError as exc:
+            from .olt import forward_command
+
+            return response.Response({"done": False, "command": forward_command(self.get_object()),
+                                      "detail": f"Couldn't change the router ({exc}). Paste this line into its Terminal instead."})
+
+    @decorators.action(detail=True, methods=["post"], url_path="new-community")
+    def new_community(self, request, pk=None):
+        """Replace the SNMP community (e.g. if it leaked). Shown once."""
+        self.require("network.manage")
+        from .olt import new_community, olt_snmp_command
+
+        o = self.get_object()
+        c = new_community()
+        o.community = c
+        o.save(update_fields=["_community", "updated_at"])
+        audit("network.olt_community_replaced", category="network", target=o)
+        return response.Response({"community_once": c, "olt_command": olt_snmp_command(o),
+                                  "detail": "New community made. Set it on the OLT now — it won't be shown again."})
+
+    @decorators.action(detail=True, methods=["get"])
+    def setup(self, request, pk=None):
+        from .olt import forward_command, olt_snmp_command
+
+        o = self.get_object()
+        return response.Response({"forward_command": forward_command(o), "olt_command": olt_snmp_command(o)})

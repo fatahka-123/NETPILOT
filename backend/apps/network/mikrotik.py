@@ -56,6 +56,7 @@ class BaseRouterClient:
     def reboot(self): ...
     def read_path(self, path): ...
     def replace_policy_rules(self, tag, rules): ...
+    def ensure_nat_forward(self, comment, dst_port, to_address, to_port, protocol="udp"): ...
 
 
 class RouterOSClient(BaseRouterClient):
@@ -292,6 +293,15 @@ class RouterOSClient(BaseRouterClient):
         data = {"type": "bypassed", "comment": (comment or "NetPilot device pass")[:200], "disabled": "no"}
         path.update(**{".id": row[".id"], **data}) if row else path.add(**{"mac-address": mac, **data})
         return {"bound": mac}
+
+    def ensure_nat_forward(self, comment, dst_port, to_address, to_port, protocol="udp"):
+        """One dst-nat rule, identified by its comment: created or updated (used to reach an OLT's SNMP)."""
+        path = self._path("ip", "firewall", "nat")
+        row = self._find(path, comment=comment)
+        data = {"chain": "dstnat", "protocol": protocol, "dst-port": str(dst_port), "action": "dst-nat",
+                "to-addresses": str(to_address), "to-ports": str(to_port), "disabled": "no"}
+        path.update(**{".id": row[".id"], **data}) if row else path.add(comment=comment, **data)
+        return {"forwarded": dst_port}
 
     def remove_ip_binding(self, mac):
         path = self._path("ip", "hotspot", "ip-binding")

@@ -85,3 +85,11 @@ def voucher_stock():
     from apps.hotspot.stock import run_all
 
     return {"rules": run_all()}
+
+
+@shared_task
+def poll_olts():
+    """Every 5 minutes: read each OLT over SNMP (status, uptime, ONUs online)."""
+    from apps.ops.olt import poll_all
+
+    return poll_all()

@@ -4,12 +4,12 @@
 import clsx from "clsx";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { ArrowRight, Box, CheckCircle2, Cpu, Network, RefreshCw, Router as RouterIcon, Satellite, Search, Smartphone, Wifi } from "lucide-react";
+import { ArrowRight, Box, CheckCircle2, Cpu, Network, Radio, RadioTower, RefreshCw, Router as RouterIcon, Satellite, Search, Server, Smartphone, Wifi } from "lucide-react";
 import { Badge, Button, Card, ErrorState, Loading, PageHeader } from "@/components/ui";
 import { useAuth } from "@/lib/auth";
 import { useApi } from "@/lib/hooks";
 
-const ICONS: Record<string, any> = { starlink: Satellite, router: RouterIcon, access_point: Wifi, customer_router: Smartphone, onu: Box, tr069: Cpu };
+const ICONS: Record<string, any> = { starlink: Satellite, router: RouterIcon, access_point: Wifi, customer_router: Smartphone, onu: Box, tr069: Cpu, olt: Server, controller: RadioTower };
 const HEALTH: Record<string, { label: string; dot: string; tone: any }> = {
   online: { label: "Online", dot: "bg-emerald-500", tone: "green" }, warning: { label: "Needs attention", dot: "bg-amber-500", tone: "amber" },
   offline: { label: "Offline", dot: "bg-red-500", tone: "red" }, unknown: { label: "Not reporting yet", dot: "bg-slate-400", tone: "slate" },
@@ -89,6 +89,12 @@ const ADD = [
     steps: ["Plug the router into power and your Starlink (ether1).", "Follow the setup guide: it gives you one script to paste into the router.", "The router appears here as soon as it reports in."] },
   { type: "access_point", title: "Wi-Fi access point", icon: Wifi, href: "/admin/devices/access-points", button: "Add access point",
     steps: ["Connect it to a MikroTik port (PoE lets NetPilot restart it).", "Pick its brand (MikroTik, UniFi, Omada, Ruijie) and venue.", "NetPilot starts counting its users and watching it."] },
+  { type: "olt", title: "OLT (fibre)", icon: Server, href: "/admin/devices/olts", button: "Add OLT",
+    steps: ["Connect the OLT to your MikroTik router's LAN and give it a fixed IP.", "Add it here (brand, router, LAN IP): NetPilot makes a random SNMP community.", "Set that community on the OLT, press 'Set port forward', then 'Check now'."] },
+  { type: "controller", title: "TP-Link Omada", icon: RadioTower, href: "/admin/devices/omada", button: "Connect Omada", count: "omada",
+    steps: ["In Omada: Settings → Platform Integration → Open API → add an app (client credentials).", "Add the controller here with its URL, controller ID, client ID and secret, then Test connection.", "Import its access points, then set the Wi-Fi portal on the SSID (Hotspot & portal tab)."] },
+  { type: "controller", title: "Ruijie / Reyee Cloud", icon: Radio, href: "/admin/devices/ruijie", button: "Connect Ruijie Cloud", count: "ruijie",
+    steps: ["In Ruijie Cloud: create an Open API app (App ID + secret) or a personal access token.", "Add the account here (pick your region), then Test connection.", "Import its access points, then set the external portal on the SSID (Hotspot & portal tab)."] },
   { type: "customer_router", title: "Customer home router", icon: Smartphone, href: "/admin/customer-routers", button: "Register customer router",
     steps: ["Register its serial and MAC (it goes 'in stock').", "Assign it to a customer or an installation job.", "It sets itself up at the customer's home once the plan is paid."] },
   { type: "onu", title: "Fibre box (ONU)", icon: Box, href: "/admin/ops/olt", button: "Add fibre box",
@@ -100,20 +106,21 @@ const ADD = [
 export function AddDevice() {
   const { can } = useAuth();
   const [pick, setPick] = useState<string>("");
-  const sel = ADD.find((a) => a.type === pick);
+  const sel = ADD.find((a) => a.title === pick);
   const { data } = useApi<any>("/ops/devices/");
   const count = (t: string) => data?.summary?.find((s: any) => s.type === t)?.total ?? 0;
+  const ctl = (v: string) => (data?.results || []).filter((r: any) => r.type === "controller" && r.href.endsWith(v)).length;
   return (
     <div className="space-y-6">
       <PageHeader title="Add a device" subtitle="What are you setting up? Pick one and follow the steps." back="/admin/devices" />
       {!can("network.manage") && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-500/10 dark:text-amber-200">You can look at devices, but adding them needs network management access. Ask the owner.</p>}
       <div role="radiogroup" aria-label="Device type" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" data-testid="add-types">
         {ADD.map((a) => (
-          <button key={a.type} role="radio" aria-checked={pick === a.type} onClick={() => setPick(a.type)} data-add={a.type}
-            className={clsx("card np-pad flex items-center gap-3 text-left transition hover:-translate-y-0.5", pick === a.type && "ring-2 ring-electric-500")}>
+          <button key={a.title} role="radio" aria-checked={pick === a.title} onClick={() => setPick(a.title)} data-add={(a as any).count || a.type}
+            className={clsx("card np-pad flex items-center gap-3 text-left transition hover:-translate-y-0.5", pick === a.title && "ring-2 ring-electric-500")}>
             <span className="rounded-xl bg-electric-50 p-3 text-electric-600 dark:bg-electric-500/10"><a.icon className="h-6 w-6" /></span>
-            <span className="flex-1"><span className="block font-semibold">{a.title}</span><span className="text-xs text-slate-500">{count(a.type)} already added</span></span>
-            {pick === a.type && <CheckCircle2 className="h-5 w-5 text-electric-500" />}
+            <span className="flex-1"><span className="block font-semibold">{a.title}</span><span className="text-xs text-slate-500">{(a as any).count ? `${ctl((a as any).count)} connected` : `${count(a.type)} already added`}</span></span>
+            {pick === a.title && <CheckCircle2 className="h-5 w-5 text-electric-500" />}
           </button>))}
       </div>
       {sel && (

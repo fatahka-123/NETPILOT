@@ -22,7 +22,7 @@ def test_devices_list_and_summary(seeded):
     c = login("noc@demo.netpilot.co.ke")
     d = c.get(D).json()
     types = {s["type"]: s for s in d["summary"]}
-    assert set(types) == {"starlink", "router", "access_point", "customer_router", "onu", "tr069"}
+    assert set(types) == {"starlink", "router", "access_point", "customer_router", "onu", "tr069", "olt", "controller"}
     rows = {x["key"]: x for x in d["results"]}
     rr = rows[f"router-{r.pk}"]
     assert rr["health"] == "warning" and "CPU 95%" in rr["problem"] and ["CPU", "95%"] in [list(m) for m in rr["metrics"]]

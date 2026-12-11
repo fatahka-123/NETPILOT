@@ -156,7 +156,7 @@ class AccessPoint(TimeStampedModel):
 class APController(TimeStampedModel):
     """The management controller of an access point brand (UniFi Network, Omada), when the brand uses one."""
 
-    VENDOR_CHOICES = [("unifi", "Ubiquiti UniFi"), ("omada", "TP-Link Omada")]
+    VENDOR_CHOICES = [("unifi", "Ubiquiti UniFi"), ("omada", "TP-Link Omada"), ("ruijie", "Ruijie / Reyee Cloud")]
     name = models.CharField(max_length=100)
     vendor = models.CharField(max_length=10, choices=VENDOR_CHOICES)
     url = models.CharField(max_length=255, help_text="e.g. https://192.168.88.5:8443 or https://unifi.example.com")

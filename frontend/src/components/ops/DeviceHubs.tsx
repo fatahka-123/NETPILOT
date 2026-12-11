@@ -1,0 +1,327 @@
+"use client";
+/** OLTs (SNMP through the BNG router) and the Omada / Ruijie hubs (controller or cloud account, devices + import,
+ *  hotspot portal setup, events). Everything they add shows up in Devices and is watched by NetPilot. */
+import clsx from "clsx";
+import Link from "next/link";
+import { useState } from "react";
+import { Check, Copy, Plus, RefreshCw } from "lucide-react";
+import { Alert, Badge, Button, Card, ErrorState, Field, Input, Loading, Modal, PageHeader, Secret, Select, Stat, Table, Tabs, useToast } from "@/components/ui";
+import { confirmAction } from "@/components/Dialogs";
+import { get, patch, post, results } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
+import { dt } from "@/lib/format";
+import { useApi } from "@/lib/hooks";
+
+const uptime = (s?: number | null) => { if (!s) return "—"; const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600); return d ? `${d}d ${h}h` : `${h}h ${Math.floor((s % 3600) / 60)}m`; };
+
+function CopyBox({ text, label }: { text: string; label?: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <div>
+      {label && <p className="label">{label}</p>}
+      <div className="flex items-start gap-2 rounded-lg bg-slate-900 p-3 font-mono text-xs text-slate-100">
+        <pre className="flex-1 whitespace-pre-wrap break-all">{text}</pre>
+        <button type="button" aria-label="Copy" onClick={() => { navigator.clipboard?.writeText(text); setDone(true); setTimeout(() => setDone(false), 1500); }}
+          className="rounded p-1 text-slate-300 hover:bg-white/10">{done ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}</button>
+      </div>
+    </div>
+  );
+}
+
+/* =================================================================== OLTs */
+const BRANDS = [{ value: "vsol", label: "V-SOL" }, { value: "huawei", label: "Huawei" }, { value: "zte", label: "ZTE" }, { value: "tenda", label: "Tenda" }, { value: "hioso", label: "HiOSO" }, { value: "generic", label: "Generic" }];
+
+export function OltsPage() {
+  const { can } = useAuth();
+  const manage = can("network.manage");
+  const toast = useToast();
+  const [f, setF] = useState({ name: "", router: "", lan: "" });
+  const qs = new URLSearchParams({ ...(f.name && { search: f.name }), ...(f.router && { router: f.router }) }).toString();
+  const list = useApi<any>(`/ops/olts/?page_size=200${qs ? `&${qs}` : ""}`, [qs]);
+  const routers = useApi<any>("/network/routers/?page_size=200");
+  const nodes = useApi<any>("/network/nodes/?page_size=200");
+  const [open, setOpen] = useState(false);
+  const empty = { name: "", brand: "vsol", router: "", target_host: "", internal_port: "161", external_port: "", snmp_version: "v2c", community: "", public_address: "", lan_ip: "", node: "" };
+  const [form, setForm] = useState<any>(empty);
+  const [busy, setBusy] = useState(false);
+  const [made, setMade] = useState<any>(null);
+  const [info, setInfo] = useState<any>(null);
+  const rows = results<any>(list.data).filter((o) => !f.lan || (o.lan_ip || "").includes(f.lan));
+  const pickRouter = (id: string) => { const r = results<any>(routers.data).find((x) => String(x.id) === id); setForm({ ...form, router: id, target_host: form.target_host || "" , _routerHost: r?.host || "" }); };
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault(); setBusy(true);
+    const body: any = { ...form, internal_port: Number(form.internal_port) || 161, external_port: form.external_port ? Number(form.external_port) : null, node: form.node || null };
+    delete body._routerHost;
+    try { const r = await post("/ops/olts/", body); setOpen(false); setForm(empty); setMade(r); list.reload(); }
+    catch (err: any) { toast(err.message, "error"); }
+    setBusy(false);
+  };
+  const act = async (o: any, what: "check" | "forward" | "new-community") => {
+    try {
+      const r = await post(`/ops/olts/${o.id}/${what}/`, {});
+      if (what === "new-community") setMade({ ...o, community_once: r.community_once, olt_command: r.olt_command, forward_command: null });
+      else if (what === "forward" && !r.done) setInfo({ title: `Forward SNMP on ${o.router_name}`, detail: r.detail, command: r.command });
+      else toast(r.detail, "success");
+      list.reload();
+    } catch (e: any) { toast(e.message, "error"); list.reload(); }
+  };
+  const all = results<any>(list.data);
+  return (
+    <div className="space-y-6">
+      <PageHeader title="OLTs" subtitle="Optical Line Terminals watched over SNMP (read-only) through the MikroTik router in front of them. Checked every 5 minutes."
+        actions={<div className="flex gap-2"><Button variant="outline" href="/admin/ops/olt">Fibre boxes (ONU)</Button>{manage && <Button onClick={() => { setForm(empty); setOpen(true); }} data-testid="add-olt"><Plus className="h-4 w-4" />Add OLT</Button>}</div>} />
+      <div className="grid gap-4 sm:grid-cols-4">
+        <Stat label="OLTs" value={all.length} tone="slate" /><Stat label="Answering" value={all.filter((o) => o.status === "online").length} tone="green" />
+        <Stat label="Not answering" value={all.filter((o) => o.status === "offline").length} tone="red" />
+        <Stat label="ONUs online" value={`${all.reduce((a, o) => a + (o.onus_online || 0), 0)} / ${all.reduce((a, o) => a + (o.onus_total || 0), 0)}`} tone="blue" />
+      </div>
+      <Card title="Filters">
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Field label="Name"><Input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="Filter name…" /></Field>
+          <Field label="BNG (router)"><Select value={f.router} onChange={(e) => setF({ ...f, router: e.target.value })} placeholder="All routers" options={results<any>(routers.data).map((r) => ({ value: String(r.id), label: r.name }))} /></Field>
+          <Field label="LAN IP"><Input value={f.lan} onChange={(e) => setF({ ...f, lan: e.target.value })} placeholder="Filter LAN IP…" /></Field>
+        </div>
+      </Card>
+      <Card>
+        {list.error ? <ErrorState error={list.error} retry={list.reload} /> : !list.data ? <Loading /> : (
+          <Table rows={rows} noDetails empty="No OLTs yet. Add one to start watching it." columns={[
+            { key: "name", label: "Name", render: (o: any) => <span><b>{o.name}</b>{o.sys_name && <span className="block text-xs text-slate-500">{o.sys_name}</span>}</span> },
+            { key: "brand_label", label: "Brand" }, { key: "router_name", label: "BNG (router)" }, { key: "lan_ip", label: "LAN IP" },
+            { key: "onus", label: "ONUs", render: (o: any) => o.onus_total == null ? "—" : <Link className="link" href={`/admin/ops/olt?olt_name=${encodeURIComponent(o.name)}`}>{o.onus_online ?? "?"} / {o.onus_total} online</Link> },
+            { key: "port", label: "SNMP port (internal → external)", render: (o: any) => <span className="font-mono text-xs">{o.internal_port} → {o.external_port ?? "—"}{o.forward_set_at && <Badge tone="green">forwarded</Badge>}</span> },
+            { key: "status", label: "Status", render: (o: any) => <span title={o.last_error}><Badge tone={o.status === "online" ? "green" : o.status === "offline" ? "red" : "slate"}>{o.status === "online" ? "Answering" : o.status === "offline" ? "Not answering" : "Not checked"}</Badge></span> },
+            { key: "uptime", label: "Uptime", render: (o: any) => uptime(o.uptime_seconds) },
+            { key: "last_seen_at", label: "Last seen", render: (o: any) => dt(o.last_seen_at) },
+            { key: "a", label: "", render: (o: any) => <div className="flex flex-wrap gap-1">
+              <Button size="sm" variant="outline" onClick={() => act(o, "check")}>Check now</Button>
+              {manage && <Button size="sm" variant="outline" onClick={() => act(o, "forward")}>Set port forward</Button>}
+              {manage && <Button size="sm" variant="outline" onClick={async () => { if (await confirmAction(`Make a new SNMP community for ${o.name}? The OLT stops answering until you set the new one on it.`)) act(o, "new-community"); }}>New community</Button>}
+              <Button size="sm" variant="outline" onClick={async () => { const r = await get(`/ops/olts/${o.id}/setup/`); setInfo({ title: `Set up ${o.name}`, command: r.forward_command, olt: r.olt_command }); }}>Setup help</Button>
+            </div> },
+          ]} />)}
+        {rows.some((o: any) => o.last_error) && <p className="mt-3 text-xs text-slate-500">Hover a "Not answering" badge to see why.</p>}
+      </Card>
+
+      <Modal open={open} onClose={() => setOpen(false)} title="Add OLT" wide>
+        <form className="grid gap-3 md:grid-cols-2" onSubmit={save} data-testid="olt-form">
+          <p className="text-sm text-slate-500 md:col-span-2">Register an OLT so NetPilot can poll it over SNMP through its router (BNG). If you leave the community blank, a random one is made and shown once — set it on the OLT so polling can start.</p>
+          <Field label="Name *" hint="A friendly label for this OLT"><Input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
+          <Field label="Brand" hint="Decides which SNMP readings are used"><Select value={form.brand} onChange={(e) => setForm({ ...form, brand: e.target.value })} options={BRANDS} /></Field>
+          <Field label="BNG (parent router) *" hint="The MikroTik that reaches this OLT"><Select required value={form.router} onChange={(e) => pickRouter(e.target.value)} placeholder="Choose router" options={results<any>(routers.data).map((r) => ({ value: String(r.id), label: r.name }))} /></Field>
+          <Field label="Router address NetPilot polls" hint={form._routerHost ? `Blank = the router's address (${form._routerHost})` : "Blank = the router's address"}><Input value={form.target_host} onChange={(e) => setForm({ ...form, target_host: e.target.value })} /></Field>
+          <Field label="Internal port" hint="SNMP port on the OLT itself (usually 161)"><Input type="number" value={form.internal_port} onChange={(e) => setForm({ ...form, internal_port: e.target.value })} /></Field>
+          <Field label="External port" hint="Port on the router forwarded to the OLT — blank to pick one automatically"><Input type="number" value={form.external_port} onChange={(e) => setForm({ ...form, external_port: e.target.value })} /></Field>
+          <Field label="SNMP version"><Select value={form.snmp_version} onChange={(e) => setForm({ ...form, snmp_version: e.target.value })} options={[{ value: "v2c", label: "v2c (recommended)" }, { value: "v3", label: "v3 (not polled yet)" }]} /></Field>
+          <Field label="SNMP community" hint="Blank = make a random one (recommended)"><Input type="password" autoComplete="new-password" value={form.community} onChange={(e) => setForm({ ...form, community: e.target.value })} /></Field>
+          <Field label="Public IP (optional)" hint="If set, NetPilot polls this directly (add :port if forwarded, e.g. 41.72.203.6:8084)"><Input value={form.public_address} onChange={(e) => setForm({ ...form, public_address: e.target.value })} /></Field>
+          <Field label="OLT LAN IP *" hint="The OLT's address on the router's LAN"><Input required value={form.lan_ip} onChange={(e) => setForm({ ...form, lan_ip: e.target.value })} placeholder="192.168.1.100" /></Field>
+          <Field label="Branch" hint="Optional"><Select value={form.node} onChange={(e) => setForm({ ...form, node: e.target.value })} placeholder="No branch" options={results<any>(nodes.data).map((n) => ({ value: String(n.id), label: n.name }))} /></Field>
+          <div className="flex items-end md:col-span-2"><Button type="submit" loading={busy}>Create OLT</Button></div>
+        </form>
+      </Modal>
+
+      <Modal open={!!made} onClose={() => setMade(null)} title={made ? `${made.name}: finish setup` : ""} wide>
+        {made && <div className="space-y-4" data-testid="olt-created">
+          {made.community_once && <Alert tone="warning">Copy this SNMP community now — it won't be shown again.</Alert>}
+          {made.community_once && <CopyBox label="SNMP community (read-only)" text={made.community_once} />}
+          {made.olt_command && <CopyBox label="1. On the OLT: enable SNMP v2c with that community" text={String(made.olt_command).replace("{community}", made.community_once || "<community>")} />}
+          {made.forward_command && <CopyBox label={`2. On the router: forward port ${made.external_port} to the OLT (or press "Set port forward" in the list)`} text={made.forward_command} />}
+          <p className="text-sm text-slate-500">3. Press <b>Check now</b>. NetPilot then checks it every 5 minutes and shows it in Devices.</p>
+          <Button onClick={() => setMade(null)}>Done</Button>
+        </div>}
+      </Modal>
+      <Modal open={!!info} onClose={() => setInfo(null)} title={info?.title || ""} wide>
+        {info && <div className="space-y-4">
+          {info.detail && <p className="text-sm">{info.detail}</p>}
+          {info.olt && <CopyBox label="On the OLT (community = the one you saved)" text={info.olt} />}
+          {info.command && <CopyBox label="On the router (Winbox → New Terminal)" text={info.command} />}
+        </div>}
+      </Modal>
+    </div>
+  );
+}
+
+/* =================================================================== Omada & Ruijie hubs */
+const HUB = {
+  omada: {
+    title: "TP-Link Omada", vendorName: "Omada",
+    intro: "Connect your Omada Controller: NetPilot reads its access points and gateways, watches them every 2 minutes, restarts them through the controller, and runs your paid Wi-Fi portal on them — no MikroTik needed for the Wi-Fi.",
+    add: "Add controller", accountWord: "Controller", tabs: ["Overview", "Controller", "Devices", "Hotspot & portal", "WAN & static", "Events"],
+  },
+  ruijie: {
+    title: "Ruijie / Reyee Cloud", vendorName: "Ruijie",
+    intro: "Connect your Ruijie / Reyee Cloud account: NetPilot reads your Ruijie access points and gateways, watches them, and runs your M-Pesa & voucher Wi-Fi portal on them — no MikroTik needed for the Wi-Fi.",
+    add: "Add Ruijie Cloud account", accountWord: "Cloud account", tabs: ["Overview", "Cloud account", "Devices", "Hotspot & portal", "Events"],
+  },
+} as const;
+const REGIONS = [{ value: "https://cloud-eu.ruijienetworks.com", label: "Europe / Africa (cloud-eu.ruijienetworks.com)" }, { value: "https://cloud-us.ruijienetworks.com", label: "Americas (cloud-us.ruijienetworks.com)" },
+  { value: "https://cloud-as.ruijienetworks.com", label: "Asia-Pacific (cloud-as.ruijienetworks.com)" }, { value: "custom", label: "Custom Ruijie Cloud URL" }];
+
+export function ControllerHub({ vendor }: { vendor: "omada" | "ruijie" }) {
+  const H = HUB[vendor];
+  const { can } = useAuth();
+  const manage = can("network.manage");
+  const toast = useToast();
+  const ctrls = useApi<any>(`/network/ap-controllers/?vendor=${vendor}&page_size=100`);
+  const list = results<any>(ctrls.data);
+  const [sel, setSel] = useState<number | null>(null);
+  const cur = list.find((c) => c.id === sel) || list[0];
+  const [tab, setTab] = useState("Overview");
+  const [form, setForm] = useState<any>(null);
+  const [busy, setBusy] = useState(false);
+  const devs = useApi<any>(cur && ["Devices", "Overview"].includes(tab) ? `/network/ap-controllers/${cur.id}/devices/` : null, [cur?.id, tab]);
+  const hs = useApi<any>(cur && tab === "Hotspot & portal" ? `/network/ap-controllers/${cur.id}/hotspot/` : null, [cur?.id, tab]);
+  const ev = useApi<any[]>(cur && tab === "Events" ? `/network/ap-controllers/${cur.id}/events/` : null, [cur?.id, tab]);
+  const locs = useApi<any>("/hotspot/locations/?page_size=200");
+  const [pick, setPick] = useState<string[]>([]);
+  const [imp, setImp] = useState({ location: "", purpose: "hotspot" });
+
+  const openForm = (c?: any) => setForm(c ? { ...c, password: "", region: vendor === "ruijie" ? (REGIONS.some((r) => r.value === c.url) ? c.url : "custom") : "", omadac_id: c.extra?.omadac_id || "", token_type: c.extra?.token_type || "app" }
+    : { name: "", vendor, url: vendor === "ruijie" ? REGIONS[0].value : "", region: REGIONS[0].value, site: "default", username: "", password: "", omadac_id: "", token_type: "app", verify_tls: true });
+  const saveForm = async (e: React.FormEvent) => {
+    e.preventDefault(); setBusy(true);
+    const body: any = { name: form.name, vendor, url: vendor === "ruijie" && form.region !== "custom" ? form.region : form.url, site: form.site || "default", username: form.username, verify_tls: form.verify_tls !== false,
+      extra: vendor === "omada" ? { omadac_id: form.omadac_id } : { token_type: form.token_type } };
+    if (form.password) body.password = form.password;
+    try {
+      const r = form.id ? await patch(`/network/ap-controllers/${form.id}/`, body) : await post("/network/ap-controllers/", body);
+      setForm(null); await ctrls.reload(); setSel(r.id); toast(`${H.accountWord} saved. Press "Test connection" to check it.`, "success");
+    } catch (err: any) { toast(err.message, "error"); }
+    setBusy(false);
+  };
+  const test = async () => { try { const r = await post(`/network/ap-controllers/${cur.id}/test/`, {}); toast(r.detail, "success"); } catch (e: any) { toast(e.message, "error"); } ctrls.reload(); devs.reload(); };
+  const doImport = async () => {
+    try { const r = await post(`/network/ap-controllers/${cur.id}/import/`, { macs: pick, location: imp.location || null, purpose: imp.purpose }); toast(r.detail, "success"); setPick([]); devs.reload(); ctrls.reload(); }
+    catch (e: any) { toast(e.message, "error"); }
+  };
+  const rows = devs.data?.results || [];
+  const online = list.filter((c) => c.last_ok_at && !c.last_error).length;
+
+  return (
+    <div className="space-y-6">
+      <PageHeader title={H.title} subtitle={H.intro}
+        actions={<div className="flex gap-2"><Button variant="outline" onClick={() => { ctrls.reload(); devs.reload(); }}><RefreshCw className="h-4 w-4" />Refresh</Button>
+          {manage && <Button onClick={() => openForm()} data-testid="hub-add"><Plus className="h-4 w-4" />{H.add}</Button>}</div>} />
+      <div className="grid gap-4 sm:grid-cols-4" data-testid="hub-stats">
+        <Stat label={vendor === "omada" ? "Controllers" : "Ruijie accounts"} value={list.length} tone="slate" />
+        <Stat label="Connected" value={online} tone="green" />
+        <Stat label="Access points in NetPilot" value={list.reduce((a, c) => a + (c.access_points || 0), 0)} tone="blue" />
+        <Stat label={`${H.vendorName} devices (online / seen)`} value={cur && devs.data ? `${rows.filter((d: any) => d.online).length} / ${rows.length}` : "—"} tone="amber" />
+      </div>
+      {ctrls.error ? <ErrorState error={ctrls.error} retry={ctrls.reload} /> : !ctrls.data ? <Loading /> : list.length === 0 ? (
+        <Card><div className="py-10 text-center">
+          <p className="text-lg font-semibold">No {H.vendorName} {vendor === "omada" ? "controller" : "Cloud account"} added yet</p>
+          <p className="mx-auto mt-1 max-w-xl text-sm text-slate-500">{H.intro}</p>
+          {manage && <Button className="mt-4" onClick={() => openForm()}><Plus className="h-4 w-4" />{H.add}</Button>}
+        </div></Card>
+      ) : <>
+        {list.length > 1 && <div className="w-72"><Select aria-label={H.accountWord} value={String(cur.id)} onChange={(e) => setSel(Number(e.target.value))} options={list.map((c) => ({ value: String(c.id), label: c.name }))} /></div>}
+        <Tabs value={tab} onChange={setTab} tabs={H.tabs.map((t) => ({ value: t, label: t === "Devices" ? `Devices (${rows.length})` : t }))} />
+
+        {tab === "Overview" && <Card title="Setup checklist" subtitle={`For ${cur.name}`}>
+          <ul className="space-y-2 text-sm" data-testid="hub-checklist">{[
+            [`${H.accountWord} added`, true],
+            ["Connection tested", !!cur.last_ok_at && !cur.last_error],
+            [`${H.vendorName} access points added to NetPilot (Devices tab → Import)`, (cur.access_points || 0) > 0],
+            ["Wi-Fi portal set on the SSID (Hotspot & portal tab)", null],
+          ].map(([l, done]: any) => (
+            <li key={l} className="flex items-center gap-2"><span className={clsx("flex h-5 w-5 items-center justify-center rounded-full text-white", done ? "bg-emerald-500" : done === null ? "bg-slate-300" : "bg-amber-400")}>{done ? <Check className="h-3 w-3" /> : ""}</span>{l}{done === null && <span className="text-xs text-slate-500">(done in {H.vendorName})</span>}</li>))}</ul>
+          {cur.last_error && <Alert tone="error" className="mt-3">{cur.last_error}</Alert>}
+          <div className="mt-4 flex gap-2"><Button onClick={test} data-testid="hub-test">Test connection</Button><Button variant="outline" onClick={() => setTab("Devices")}>See devices</Button></div>
+        </Card>}
+
+        {(tab === "Controller" || tab === "Cloud account") && <Card title={cur.name} action={manage && <Button size="sm" variant="outline" onClick={() => openForm(cur)}>Edit</Button>}>
+          <dl className="grid gap-3 text-sm sm:grid-cols-3">
+            {[["Address", cur.url], [vendor === "omada" ? "Site ID" : "Group ID", cur.site], [vendor === "omada" ? "Open API client ID" : "App ID", cur.username || (cur.extra?.token_type === "personal" ? "Personal token" : "—")],
+              [vendor === "omada" ? "Client secret" : "Secret / token", cur.has_password ? "Saved (hidden)" : "Not set"], ...(vendor === "omada" ? [["Controller ID (omadacId)", cur.extra?.omadac_id || "—"]] : []),
+              ["Last connected", dt(cur.last_ok_at)], ["Access points linked", cur.access_points]].map(([k, v]: any) => (
+              <div key={k}><dt className="text-xs text-slate-500">{k}</dt><dd className="font-medium break-all">{v ?? "—"}</dd></div>))}
+          </dl>
+          <div className="mt-4"><Button onClick={test}>Test connection</Button></div>
+        </Card>}
+
+        {tab === "Devices" && <Card title={`What ${cur.name} sees`} subtitle="Add them to NetPilot to watch them every 2 minutes, restart them, and see them in Devices."
+          action={manage && pick.length > 0 && <div className="flex flex-wrap items-center gap-2">
+            <div className="w-44"><Select aria-label="Venue" value={imp.location} onChange={(e) => setImp({ ...imp, location: e.target.value })} placeholder="No Wi-Fi venue" options={results<any>(locs.data).map((l) => ({ value: String(l.id), label: l.name }))} /></div>
+            <div className="w-36"><Select aria-label="Used for" value={imp.purpose} onChange={(e) => setImp({ ...imp, purpose: e.target.value })} options={[{ value: "hotspot", label: "Hotspot" }, { value: "home", label: "Home customers" }, { value: "both", label: "Both" }]} /></div>
+            <Button size="sm" onClick={doImport} data-testid="hub-import">Add {pick.length} to NetPilot</Button></div>}>
+          {devs.error ? <ErrorState error={devs.error} retry={devs.reload} /> : !devs.data ? <Loading /> : (
+            <Table rows={rows.map((d: any) => ({ id: d.mac, ...d }))} noDetails empty="The controller doesn't list any devices." columns={[
+              { key: "pick", label: "", render: (d: any) => d.access_point ? <Check className="h-4 w-4 text-emerald-500" /> : manage ? <input type="checkbox" aria-label={`Pick ${d.name}`} checked={pick.includes(d.mac)} onChange={(e) => setPick(e.target.checked ? [...pick, d.mac] : pick.filter((m) => m !== d.mac))} /> : null },
+              { key: "name", label: "Name" }, { key: "model", label: "Model" }, { key: "mac", label: "MAC" }, { key: "ip", label: "IP" },
+              { key: "online", label: "Status", render: (d: any) => <Badge tone={d.online ? "green" : "red"}>{d.online ? "Online" : "Offline"}</Badge> },
+              { key: "clients", label: "Users" }, { key: "firmware", label: "Firmware" },
+              { key: "access_point", label: "In NetPilot", render: (d: any) => d.access_point ? <Link className="link" href="/admin/devices/access-points">{d.access_point_name}</Link> : <span className="text-slate-400">Not yet</span> }]} />)}
+        </Card>}
+
+        {tab === "Hotspot & portal" && <Card title="Run your paid Wi-Fi on these access points" subtitle="Customers see your NetPilot Wi-Fi page (M-Pesa & vouchers). Only people who paid or used a valid code get online.">
+          {hs.error ? <ErrorState error={hs.error} /> : !hs.data ? <Loading /> : <div className="space-y-5">
+            <ol className="list-decimal space-y-1.5 pl-5 text-sm">{(vendor === "omada" ? [
+              "In Omada: Settings → Authentication → Portal → Add portal, pick your SSID.",
+              "Authentication type: RADIUS Server. Add NetPilot's RADIUS server (below), with the shared secret.",
+              "Portal customisation: External Web Portal → paste the venue's NetPilot portal link (below).",
+              "Add the venue address to the access-control pre-authentication list, so the payment page opens before sign-in.",
+              "Save, then connect a phone to the SSID: your NetPilot page should open.",
+            ] : [
+              "In Ruijie Cloud: Configuration → Authentication → Captive portal → choose the network (group) and SSID.",
+              "Portal type: External portal (RADIUS). Add NetPilot's RADIUS server (below) with the shared secret.",
+              "Portal URL: paste the venue's NetPilot portal link (below).",
+              "Allow the portal address before sign-in (walled garden / allowlist).",
+              "Save, then connect a phone to the SSID: your NetPilot page should open.",
+            ]).map((s) => <li key={s}>{s}</li>)}</ol>
+            <div className="grid gap-3 sm:grid-cols-3 text-sm" data-testid="hub-radius">
+              <div><p className="label">RADIUS server</p><p className="font-mono">{hs.data.radius.host || "Not set yet"}</p>{!hs.data.radius.host && <p className="text-xs text-amber-600">Ask your developer to set RADIUS_PUBLIC_HOST in Render.</p>}</div>
+              <div><p className="label">Ports</p><p className="font-mono">{hs.data.radius.auth_port} (sign-in) · {hs.data.radius.acct_port} (accounting)</p></div>
+              <div><p className="label">Shared secret</p>{hs.data.radius.secret ? <Secret value={hs.data.radius.secret} /> : <p className="text-slate-500">{hs.data.radius.secret_set ? "Only the owner can see it" : "Not set yet"}</p>}</div>
+            </div>
+            {!hs.data.radius.live && <Alert tone="info">RADIUS is in demo mode on this system. Switch it to live before real customers use the Omada / Ruijie Wi-Fi.</Alert>}
+            <Table rows={hs.data.venues} noDetails empty="No Wi-Fi venues yet — add one under Hotspot." columns={[
+              { key: "name", label: "Venue" }, { key: "portal_url", label: "Portal link", render: (v: any) => <span className="font-mono text-xs">{v.portal_url}</span> },
+              { key: "access_points", label: `${H.vendorName} APs at this venue` },
+              { key: "c", label: "", render: (v: any) => <Button size="sm" variant="outline" onClick={() => { navigator.clipboard?.writeText(v.portal_url); toast("Portal link copied", "success"); }}><Copy className="h-3.5 w-3.5" />Copy</Button> }]} />
+            {hs.data.unlinked_access_points > 0 && <p className="text-xs text-slate-500">{hs.data.unlinked_access_points} {H.vendorName} access point(s) aren't linked to a venue yet — set it in Devices → Access points.</p>}
+          </div>}
+        </Card>}
+
+        {tab === "WAN & static" && vendor === "omada" && <div className="grid gap-6 lg:grid-cols-2">
+          <Card title="WAN PPPoE (your uplink)" subtitle="When an Omada gateway connects to your upstream with PPPoE">
+            <ol className="list-decimal space-y-1.5 pl-5 text-sm"><li>In Omada: Settings → Wired Networks → Internet → WAN port.</li><li>Connection type: PPPoE. Enter the username and password from your upstream provider.</li><li>Save. The gateway appears online here once the controller sees it.</li></ol>
+            <p className="mt-3 text-xs text-slate-500">Customers' own PPPoE logins stay on MikroTik. On Omada, use the Wi-Fi portal (hotspot) or fixed IPs for end users.</p>
+          </Card>
+          <Card title="Static IPs (DHCP reservations)" subtitle="A fixed IP for a customer's device on the Omada gateway LAN">
+            <ol className="list-decimal space-y-1.5 pl-5 text-sm"><li>In Omada: Settings → Services → DHCP Reservation → Add.</li><li>Enter the customer's device MAC and the IP from their NetPilot static plan.</li><li>Keep the plan in NetPilot so billing and reminders keep working.</li></ol>
+            <Button className="mt-3" size="sm" variant="outline" href="/admin/ops/ip-addresses">Open IP addresses</Button>
+          </Card>
+        </div>}
+
+        {tab === "Events" && <Card title="Events" subtitle="Who added, changed, tested or imported — newest first">
+          {ev.error ? <ErrorState error={ev.error} /> : !ev.data ? <Loading /> : (
+            <Table rows={ev.data} noDetails empty="Nothing yet." columns={[
+              { key: "at", label: "When", render: (e: any) => dt(e.at) }, { key: "action", label: "What", render: (e: any) => e.action.replace("network.", "").replace(/_/g, " ") },
+              { key: "by", label: "By" }, { key: "metadata", label: "Details", render: (e: any) => <span className="text-xs text-slate-500">{Object.entries({ ...e.metadata }).map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(", ") : v}`).join(" · ")}</span> }]} />)}
+        </Card>}
+      </>}
+
+      <Modal open={!!form} onClose={() => setForm(null)} title={form?.id ? `Edit ${form.name}` : vendor === "omada" ? "Add Omada controller" : "Add Ruijie Cloud account"}>
+        {form && <form className="space-y-3" onSubmit={saveForm} data-testid="hub-form">
+          <Field label={vendor === "omada" ? "Name" : "Account / site label"}><Input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
+          {vendor === "ruijie" && <Field label="Ruijie Cloud region"><Select value={form.region} onChange={(e) => setForm({ ...form, region: e.target.value })} options={REGIONS} /></Field>}
+          {(vendor === "omada" || form.region === "custom") && <Field label={vendor === "omada" ? "Controller URL" : "Custom Ruijie Cloud URL"} hint={vendor === "omada" ? "e.g. https://192.168.0.10:8043 or your Omada Cloud address" : ""}><Input required value={form.url} onChange={(e) => setForm({ ...form, url: e.target.value })} /></Field>}
+          {vendor === "omada" ? <>
+            <Field label="Controller ID (omadacId)" hint="Settings → Platform Integration → Open API shows it"><Input required value={form.omadac_id} onChange={(e) => setForm({ ...form, omadac_id: e.target.value })} /></Field>
+            <Field label="Site ID" hint="The Omada site to watch"><Input value={form.site} onChange={(e) => setForm({ ...form, site: e.target.value })} /></Field>
+            <Field label="Open API client ID"><Input required value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} /></Field>
+            <Field label="Open API client secret" hint={form.id ? "Leave blank to keep the saved one" : ""}><Input type="password" autoComplete="new-password" required={!form.id} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /></Field>
+          </> : <>
+            <Field label="Sign in with"><Select value={form.token_type} onChange={(e) => setForm({ ...form, token_type: e.target.value })} options={[{ value: "app", label: "Open API App ID + secret" }, { value: "personal", label: "Personal API access token" }]} /></Field>
+            {form.token_type === "app" && <Field label="Open API App ID"><Input required value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} /></Field>}
+            <Field label={form.token_type === "app" ? "Open API App secret" : "Personal API access token"} hint={form.id ? "Leave blank to keep the saved one" : ""}><Input type="password" autoComplete="new-password" required={!form.id} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /></Field>
+            <Field label="Group ID (optional)" hint="Only watch one Ruijie network group"><Input value={form.site === "default" ? "" : form.site} onChange={(e) => setForm({ ...form, site: e.target.value || "default" })} /></Field>
+          </>}
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.verify_tls !== false} onChange={(e) => setForm({ ...form, verify_tls: e.target.checked })} />Check its security certificate</label>
+          <div className="flex gap-2"><Button type="submit" loading={busy}>{form.id ? "Save" : "Add"}</Button><Button type="button" variant="outline" onClick={() => setForm(null)}>Cancel</Button></div>
+        </form>}
+      </Modal>
+    </div>
+  );
+}

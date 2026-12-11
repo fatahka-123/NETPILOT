@@ -215,7 +215,102 @@ class APControllerViewSet(NetworkViewSet):
             r = test_controller(self.get_object())
         except IntegrationError as exc:
             raise ValidationError({"detail": str(exc)})
+        audit("network.controller_tested", category="network", target=self.get_object(), metadata={"devices": r["devices"]})
         return response.Response({"detail": f"Connected — the controller sees {r['devices']} device(s).", **r})
+
+    @decorators.action(detail=True, methods=["get"])
+    def devices(self, request, pk=None):
+        """What the controller / cloud sees right now, and which of those are already access points in NetPilot."""
+        from .ap_monitor import _norm_mac, controller_client
+
+        c = self.get_object()
+        try:
+            devs = controller_client(c).devices()
+        except (IntegrationError, ValueError, Exception) as exc:  # noqa: BLE001 — show the reason, never crash the page
+            c.last_error = str(exc)[:255]
+            c.save(update_fields=["last_error", "updated_at"])
+            raise ValidationError({"detail": f"Couldn't read the devices: {exc}"})
+        c.last_ok_at, c.last_error = timezone.now(), ""
+        c.save(update_fields=["last_ok_at", "last_error", "updated_at"])
+        known = {_norm_mac(m): (pk_, name) for pk_, m, name in AccessPoint.objects.exclude(mac_address="").values_list("pk", "mac_address", "name")}
+        rows = []
+        for mac, d in sorted(devs.items(), key=lambda kv: (not kv[1].get("online"), str(kv[1].get("name") or ""))):
+            ap = known.get(mac)
+            rows.append({"mac": mac, "name": d.get("name") or mac, "model": d.get("model") or "", "online": bool(d.get("online")),
+                         "clients": d.get("clients"), "ip": d.get("ip"), "firmware": d.get("firmware"),
+                         "access_point": ap[0] if ap else None, "access_point_name": ap[1] if ap else None})
+        return response.Response({"results": rows, "count": len(rows)})
+
+    @decorators.action(detail=True, methods=["post"], url_path="import")
+    def import_devices(self, request, pk=None):
+        """Add the chosen controller devices as access points (watched every 2 minutes, shown in Devices)."""
+        self.require("network.manage")
+        from .ap_monitor import _norm_mac, controller_client
+
+        c = self.get_object()
+        macs = {_norm_mac(m) for m in (request.data.get("macs") or []) if _norm_mac(m)}
+        if not macs:
+            raise ValidationError({"macs": "Pick at least one device."})
+        purpose = request.data.get("purpose") or "hotspot"
+        if purpose not in dict(AccessPoint.PURPOSE_CHOICES):
+            raise ValidationError({"purpose": "Pick hotspot, home or both."})
+        location = None
+        if request.data.get("location"):
+            from apps.hotspot.models import HotspotLocation
+
+            location = HotspotLocation.objects.filter(pk=request.data["location"]).first()
+        try:
+            devs = controller_client(c).devices()
+        except Exception as exc:  # noqa: BLE001
+            raise ValidationError({"detail": f"Couldn't read the devices: {exc}"})
+        have = {_norm_mac(m) for m in AccessPoint.objects.exclude(mac_address="").values_list("mac_address", flat=True)}
+        made = []
+        for mac in sorted(macs):
+            d = devs.get(mac)
+            if not d or mac in have:
+                continue
+            ap = AccessPoint.objects.create(name=(d.get("name") or mac)[:100], vendor=c.vendor, controller=c, mac_address=mac,
+                                            ip_address=d.get("ip") or None, make_model=(d.get("model") or "")[:80], purpose=purpose,
+                                            location=location, status="online" if d.get("online") else "offline",
+                                            connected_clients=int(d.get("clients") or 0), firmware=(d.get("firmware") or "")[:60])
+            made.append(ap.name)
+        audit("network.controller_import", category="network", target=c, metadata={"imported": made})
+        return response.Response({"imported": len(made), "names": made,
+                                  "detail": f"Added {len(made)} access point(s). They now appear in Devices and are watched every 2 minutes."
+                                  if made else "Nothing new to add — those devices are already in NetPilot."})
+
+    @decorators.action(detail=True, methods=["get"])
+    def hotspot(self, request, pk=None):
+        """What to enter in Omada / Ruijie so their Wi-Fi uses NetPilot's paid portal: the portal link per venue and
+        NetPilot's RADIUS server (which only lets in people who paid or used a valid code)."""
+        from django.conf import settings
+
+        from apps.hotspot.models import HotspotLocation
+
+        c = self.get_object()
+        site = settings.PUBLIC_SITE_URL
+        aps = AccessPoint.objects.filter(controller=c)
+        venues = []
+        for loc in HotspotLocation.objects.order_by("name"):
+            n = aps.filter(location=loc).count()
+            venues.append({"id": loc.pk, "name": loc.name, "portal_url": f"{site}/wifi/{loc.slug}", "access_points": n})
+        owner = request.user.has_code("permissions.manage")
+        rad = settings.RADIUS
+        return response.Response({
+            "vendor": c.vendor, "venues": venues, "unlinked_access_points": aps.filter(location=None).count(),
+            "radius": {"host": rad.get("PUBLIC_HOST") or "", "auth_port": 1812, "acct_port": 1813,
+                       "secret": rad.get("NAS_SECRET", "") if owner else "", "secret_set": bool(rad.get("NAS_SECRET")),
+                       "live": rad.get("MODE") == "live"},
+        })
+
+    @decorators.action(detail=True, methods=["get"])
+    def events(self, request, pk=None):
+        from apps.core.models import AuditLog
+
+        c = self.get_object()
+        rows = AuditLog.objects.filter(target_type=c._meta.label, target_id=str(c.pk)).order_by("-created_at")[:100]
+        return response.Response([{"id": a.pk, "at": a.created_at, "action": a.action, "by": a.actor_label, "metadata": a.metadata, "changes": a.changes}
+                                  for a in rows])
 
 
 class NetworkInterfaceViewSet(NetworkViewSet):

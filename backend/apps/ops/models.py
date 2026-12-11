@@ -230,6 +230,58 @@ class OpticalUnit(TimeStampedModel):
     authorized_by = models.ForeignKey(USER, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
 
 
+class OLT(TimeStampedModel):
+    """An Optical Line Terminal watched over SNMP (read-only) through the MikroTik router (BNG) in front of it."""
+
+    BRAND_CHOICES = [("vsol", "V-SOL"), ("huawei", "Huawei"), ("zte", "ZTE"), ("tenda", "Tenda"), ("hioso", "HiOSO"), ("generic", "Generic")]
+    STATUS_CHOICES = [("unknown", "Not checked yet"), ("online", "Online"), ("offline", "Not answering")]
+    name = models.CharField(max_length=100)
+    brand = models.CharField(max_length=10, choices=BRAND_CHOICES, default="generic")
+    router = models.ForeignKey("network.Router", on_delete=models.PROTECT, related_name="olts", help_text="The BNG router in front of the OLT")
+    node = models.ForeignKey("network.DistributionNode", on_delete=models.SET_NULL, null=True, blank=True, related_name="olts",
+                             help_text="Branch / site")
+    target_host = models.CharField(max_length=120, blank=True, help_text="Address NetPilot polls — blank = the router's address")
+    internal_port = models.PositiveIntegerField(default=161, help_text="SNMP port on the OLT itself")
+    external_port = models.PositiveIntegerField(null=True, blank=True, help_text="Port on the router forwarded to the OLT")
+    public_address = models.CharField(max_length=120, blank=True, help_text="Optional: poll this directly (host or host:port)")
+    lan_ip = models.GenericIPAddressField(help_text="The OLT's address on the router's LAN")
+    snmp_version = models.CharField(max_length=3, choices=[("v2c", "v2c"), ("v3", "v3")], default="v2c")
+    _community = models.TextField(blank=True, db_column="community")
+    v3_username = models.CharField(max_length=64, blank=True)
+    onu_status_oid = models.CharField(max_length=120, blank=True, help_text="Override: OID table of ONU states")
+    onu_online_value = models.IntegerField(null=True, blank=True, help_text="Override: the state value that means online")
+    monitoring_enabled = models.BooleanField(default=True)
+    status = models.CharField(max_length=8, choices=STATUS_CHOICES, default="unknown")
+    last_seen_at = models.DateTimeField(null=True, blank=True)
+    last_checked_at = models.DateTimeField(null=True, blank=True)
+    last_error = models.CharField(max_length=255, blank=True)
+    sys_name = models.CharField(max_length=120, blank=True)
+    sys_descr = models.CharField(max_length=255, blank=True)
+    uptime_seconds = models.BigIntegerField(null=True, blank=True)
+    onus_total = models.PositiveIntegerField(null=True, blank=True)
+    onus_online = models.PositiveIntegerField(null=True, blank=True)
+    forward_set_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["name"]
+        constraints = [models.UniqueConstraint(fields=["router", "external_port"], name="olt_unique_router_port")]
+
+    def __str__(self):
+        return self.name
+
+    @property
+    def community(self):
+        from apps.core.crypto import decrypt_value
+
+        return decrypt_value(self._community)
+
+    @community.setter
+    def community(self, value):
+        from apps.core.crypto import encrypt_value
+
+        self._community = encrypt_value(value)
+
+
 class ManagedDevice(TimeStampedModel):
     """A customer router managed over TR-069 (GenieACS)."""
 
