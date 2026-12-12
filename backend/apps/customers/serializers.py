@@ -45,7 +45,7 @@ class CustomerSelfSerializer(CustomerSerializer):
     class Meta(CustomerSerializer.Meta):
         read_only_fields = CustomerSerializer.Meta.read_only_fields + [
             "status", "verification_status", "customer_type", "coverage_zone", "sales_agent", "partner", "notes",
-            "tenant",
+            "tenant", "attributes",
         ]
         exclude = None
 

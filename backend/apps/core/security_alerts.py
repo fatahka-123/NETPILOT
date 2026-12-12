@@ -216,8 +216,10 @@ def record(*, code, severity, kind, title, detail, actor=None, actor_label="", t
 
     group_key = f"{code}|{actor_label}|{target_repr}|{ip or ''}"[:160]
     since = timezone.now() - timedelta(hours=1)
-    existing = (SecurityAlert.objects.filter(group_key=group_key, acknowledged_at__isnull=True, last_seen_at__gte=since)
-                .order_by("-last_seen_at").first())
+    open_alerts = SecurityAlert.objects.filter(group_key=group_key, acknowledged_at__isnull=True)
+    if kind != "operations":  # an ongoing operations problem stays one alert however long it lasts
+        open_alerts = open_alerts.filter(last_seen_at__gte=since)
+    existing = open_alerts.order_by("-last_seen_at").first()
     if existing and kind in ("attack", "operations"):  # repeats: one alert with a counter
         existing.count += 1
         existing.last_seen_at = timezone.now()

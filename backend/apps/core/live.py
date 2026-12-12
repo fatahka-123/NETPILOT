@@ -26,7 +26,13 @@ def real_network():
     """True when NetPilot can switch real internet on: routers (MikroTik) or the RADIUS server are connected for real."""
     from .integrations import integration_mode
 
-    return integration_mode("mikrotik") == "live" or integration_mode("freeradius") in ("live", "sandbox")
+    if integration_mode("mikrotik") == "live" or integration_mode("freeradius") in ("live", "sandbox"):
+        return True
+    # A real router behind Starlink is driven by its site agent whatever the MikroTik setting says: once it's
+    # registered, anything NetPilot activates can reach it, so only real money may switch internet on.
+    from apps.network.models import Router
+
+    return Router.objects.filter(is_demo=False, management="agent").exists()
 
 
 def real_money_required():

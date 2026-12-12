@@ -22,6 +22,17 @@ def _null_tolerant_fields():
     Field.validate_empty_values = validate_empty_values
 
 
+def _throttle_by_real_visitor():
+    """Rate limits (sign-in, OTP, payments, Wi-Fi portal) count per real visitor. Without this every customer shares
+    the load balancer's address, so one person hammering the login page would lock everyone out — and a visitor
+    could dodge the limits by sending a made-up X-Forwarded-For header."""
+    from rest_framework.throttling import BaseThrottle
+
+    from .middleware import client_ip
+
+    BaseThrottle.get_ident = lambda self, request: client_ip(request) or "unknown"
+
+
 class CoreConfig(AppConfig):
     default_auto_field = "django.db.models.BigAutoField"
     name = "apps.core"
@@ -29,6 +40,7 @@ class CoreConfig(AppConfig):
 
     def ready(self):
         _null_tolerant_fields()
+        _throttle_by_real_visitor()
         from .logfilters import install
 
         install()  # never write Safaricom's secret confirmation code into the logs

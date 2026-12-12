@@ -347,6 +347,15 @@ def watch():
                       f"Longest: {worst['kind_label']} '{worst['title']}' waiting {worst['waiting_minutes']} min. "
                       "Open Admin → Communications to reply or assign it."))
     found += _silence(now)
+    from .live import real_money_required, real_network
+
+    if real_money_required() and not live_mode() and real_network():
+        from apps.payments.mpesa_config import active_environment
+
+        if active_environment() != "live":
+            found.append(("ops.mpesa_not_live", "critical", "Customers can't pay: M-Pesa is still on test keys",
+                          "Real routers are registered, so test (sandbox/demo) payments are switched off to make sure no "
+                          "one gets internet without real money. Add the live M-Pesa keys in Admin → M-Pesa settings."))
     if live_mode():
         for item in readiness()["items"]:
             if item["blocking"]:
@@ -358,8 +367,17 @@ def watch():
     from .models import SecurityAlert
 
     still = {f[0] for f in found}
-    for a in SecurityAlert.objects.filter(kind="operations", acknowledged_at__isnull=True, actor_label="NetPilot automatic check"):
-        if a.code.startswith(WATCH_PREFIXES) and a.code not in still:
+    newest = {}
+    for a in SecurityAlert.objects.filter(kind="operations", acknowledged_at__isnull=True,
+                                          actor_label="NetPilot automatic check").order_by("-last_seen_at", "-id"):
+        if a.code in still and a.code not in newest:
+            newest[a.code] = a.pk
+            continue
+        if a.code in still:  # an older copy of a problem that's already on the list once
+            a.acknowledged_at = now
+            a.detail = (a.detail + " — Merged into the newer alert.")[:2000]
+            a.save(update_fields=["acknowledged_at", "detail"])
+        elif a.code.startswith(WATCH_PREFIXES):
             a.acknowledged_at = now
             a.detail = (a.detail + " — Resolved automatically.")[:2000]
             a.save(update_fields=["acknowledged_at", "detail"])

@@ -2,6 +2,11 @@
 	auto_https off
 	admin off
 	persist_config off
+	servers {
+		# Render's load balancer (private 10.x addresses) is trusted: keep the visitor's address it adds to
+		# X-Forwarded-For instead of replacing it with the balancer's own. Django picks the real visitor from it.
+		trusted_proxies static private_ranges
+	}
 }
 
 :{$PORT:10000} {

@@ -921,7 +921,9 @@ class TechRouterInstallView(views.APIView):
 
 
 def _client_ip(request):
-    return (request.META.get("HTTP_X_FORWARDED_FOR", "").split(",")[0].strip() or request.META.get("REMOTE_ADDR")) or None
+    from apps.core.middleware import client_ip
+
+    return client_ip(request)
 
 
 def _too_many(request, kind, limit):
