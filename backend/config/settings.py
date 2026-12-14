@@ -133,8 +133,8 @@ if DATABASES["default"]["ENGINE"].endswith("postgresql"):
     # connections piled up (70+ on a 256 MB database, which ran out of memory and restarted). The pool caps it.
     _pool_max = int(os.environ.get("NETPILOT_DB_POOL_MAX", "8"))
     if _pool_max > 0:
-        DATABASES["default"].setdefault("OPTIONS", {})["pool"] = {"min_size": 1, "max_size": _pool_max, "timeout": 20,
-                                                                  "max_idle": 300}
+        DATABASES["default"].setdefault("OPTIONS", {})["pool"] = {"min_size": min(4, _pool_max), "max_size": _pool_max, "timeout": 20,
+                                                                  "max_idle": 1800}
     # Each connection is tested before it's handed out, so after a database restart nobody gets a dead one.
     DATABASES["default"]["CONN_HEALTH_CHECKS"] = True
 if DATABASES["default"]["ENGINE"].endswith("sqlite3"):
