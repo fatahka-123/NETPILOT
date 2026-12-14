@@ -101,6 +101,66 @@ class RouterViewSet(NetworkViewSet):
     def poll(self, request, pk=None):
         return response.Response(monitoring.poll_router(self.get_object()))
 
+    # --- Deleting a router: owner / super admin only, never while customers depend on it -----------------------
+    @staticmethod
+    def _delete_report(router):
+        """What deleting this router would affect. 'blockers' must be moved first; 'removed' goes with the router."""
+        from apps.hotspot.models import HotspotLocation
+        from apps.ops.models import OLT
+        from apps.subscriptions.models import Subscription
+
+        from .models import PPPoEAccount
+
+        subs = Subscription.objects.filter(router=router).exclude(status="cancelled")
+        accts = PPPoEAccount.objects.filter(router=router).exclude(subscription__status="cancelled")
+        customers = subs.values("customer").distinct().count() or accts.values("subscription__customer").distinct().count()
+        blockers = []
+        if subs.exists() or accts.exists():
+            blockers.append({"kind": "customers", "count": customers,
+                             "label": f"{customers} customer(s) get their internet through this router",
+                             "fix": "Move them to another router first (Bulk actions → Move to another router)."})
+        venues = HotspotLocation.objects.filter(router=router).count()
+        if venues:
+            blockers.append({"kind": "hotspot_venues", "count": venues, "label": f"{venues} hotspot venue(s) use this router",
+                             "fix": "Pick another router for each venue first (Hotspot → Locations)."})
+        olts = OLT.objects.filter(router=router).count()
+        if olts:
+            blockers.append({"kind": "olts", "count": olts, "label": f"{olts} fibre OLT(s) sit behind this router",
+                             "fix": "Point each OLT at another router first (Devices → OLTs)."})
+        removed = [x for x in (
+            ("waiting instructions", router.commands.count()), ("saved backups", router.config_backups.count()),
+            ("alerts", router.alerts.count()), ("interfaces", router.interfaces.count()), ("change records", router.config_changes.count()),
+        ) if x[1]]
+        return {"id": router.pk, "name": router.name, "can_delete": not blockers, "blockers": blockers,
+                "removed": [{"label": k, "count": n} for k, n in removed],
+                "child_routers": Router.objects.filter(parent=router).count()}
+
+    def _owner_only(self, request):
+        from apps.ops.services import is_owner
+
+        if not is_owner(request.user):
+            raise PermissionDenied("Only the owner or a super admin can delete a router.")
+
+    @decorators.action(detail=True, methods=["get"], url_path="delete-check")
+    def delete_check(self, request, pk=None):
+        self._owner_only(request)
+        return response.Response(self._delete_report(self.get_object()))
+
+    def destroy(self, request, *args, **kwargs):
+        self._owner_only(request)
+        router = self.get_object()
+        typed = str(request.data.get("confirm_name") or request.query_params.get("confirm_name") or "").strip()
+        if typed != router.name:
+            raise ValidationError({"confirm_name": f"Type the router's name exactly ({router.name}) to confirm."})
+        report = self._delete_report(router)
+        if not report["can_delete"]:
+            return response.Response({"detail": "This router can't be deleted yet: " + "; ".join(
+                f"{b['label']}. {b['fix']}" for b in report["blockers"]), "blockers": report["blockers"]}, status=409)
+        audit("router.deleted", category="network", target=router, actor=request.user, request=request,
+              metadata={"name": router.name, "host": router.host, "removed": report["removed"]})
+        router.delete()
+        return response.Response(status=204)
+
     @decorators.action(detail=True, methods=["post"])
     def test_connection(self, request, pk=None):
         router = self.get_object()

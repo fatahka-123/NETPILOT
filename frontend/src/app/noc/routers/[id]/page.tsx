@@ -1,5 +1,6 @@
 "use client";
-import { useParams, usePathname } from "next/navigation";
+import { useParams, usePathname, useRouter } from "next/navigation";
+import { DeleteRouterDialog, useCanDeleteRouter } from "@/components/ops/DeleteRouter";
 import { useState } from "react";
 import { Lines } from "@/components/Charts";
 import { Alert, Badge, Button, Card, DemoBadge, Field, Input, Loading, PageHeader, Stat, Table, useToast } from "@/components/ui";
@@ -15,6 +16,9 @@ export default function RouterDetail() {
   const back = usePathname().startsWith("/admin") ? "/admin/hotspot/routers" : "/noc/routers";
   const { can } = useAuth();
   const toast = useToast();
+  const nav = useRouter();
+  const canDelete = useCanDeleteRouter();
+  const [deleting, setDeleting] = useState(false);
   const r = useApi<any>(`/network/routers/${id}/`);
   const m = useApi<any>(`/network/routers/${id}/metrics/?hours=24`);
   const ifs = useApi<any>(`/network/interfaces/?router=${id}`);
@@ -31,7 +35,9 @@ export default function RouterDetail() {
       <PageHeader back={back} title={<span className="flex items-center gap-3">{d.name}<Badge>{d.status}</Badge></span>} subtitle={`${d.model || ""} · RouterOS ${d.routeros_version || "?"} · ${d.host}`}
         actions={<><Button variant="outline" onClick={async () => { const x = await post(`/network/routers/${id}/test_connection/`); toast(x.ok ? `Connected: ${x.identity}` : x.error, x.ok ? "success" : "error"); }}>Test connection</Button>
           {can("network.manage") && <Button variant="outline" onClick={() => download(`/network/routers/${id}/setup_script/`, `netpilot-router-${id}.rsc`)}>Setup script</Button>}
-          <Button onClick={async () => { await post(`/network/routers/${id}/poll/`); r.reload(); m.reload(); ifs.reload(); }}>Poll now</Button></>} />
+          <Button onClick={async () => { await post(`/network/routers/${id}/poll/`); r.reload(); m.reload(); ifs.reload(); }}>Poll now</Button>
+          {canDelete && <Button variant="danger" onClick={() => setDeleting(true)}>Delete router</Button>}</>} />
+      <DeleteRouterDialog router={deleting ? d : null} onClose={() => setDeleting(false)} onDeleted={() => nav.push(back)} />
       {d.last_poll_error && <Alert tone="error" className="mb-4">{d.last_poll_error}</Alert>}
       <div className="grid gap-4 sm:grid-cols-4">
         <Stat icon={Cpu} label="CPU" value={d.cpu_load != null ? `${d.cpu_load}%` : "—"} tone={d.cpu_load > d.cpu_alert_percent ? "red" : "blue"} />
