@@ -129,6 +129,8 @@ export default function NetPilotSpeedtest({ mode, onSaved, compact = false }: { 
       const onP = (p: any) => { setPhase(p.phase); setMbps(p.mbps); setRes(p.partial); };
       let r: SpeedResult;
       if (cfg?.provider === "cloudflare") {
+        // The route can change between tests (e.g. Mombasa one minute, Johannesburg the next): name today's server.
+        cloudflareCity().then((city) => { if (city) setServerLabel(`Cloudflare · ${city}`); });
         try {
           r = await runSpeedTest(cloudflareTarget(), onP, c.signal);
         } catch (e: any) {

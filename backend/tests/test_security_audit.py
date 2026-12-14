@@ -25,6 +25,9 @@ def test_client_ip_is_the_real_visitor():
     # Render adds the visitor; Caddy adds Render's balancer. Anything to the left was typed by the visitor.
     assert client_ip(_req("41.90.64.10, 10.24.67.148")) == "41.90.64.10"
     assert client_ip(_req("1.2.3.4, 41.90.64.10, 10.24.67.148")) == "41.90.64.10"  # a faked first entry is ignored
+    # Through Cloudflare (onrender.com): the Cloudflare edge is skipped, the visitor before it is the answer.
+    assert client_ip(_req("41.90.64.10, 172.71.147.56, 10.24.67.148")) == "41.90.64.10"
+    assert client_ip(_req("1.2.3.4, 41.90.64.10, 2606:4700::1, 10.24.67.148")) == "41.90.64.10"
     assert client_ip(_req("127.0.0.1")) == "127.0.0.1"  # local development
     assert client_ip(_req(None, remote="127.0.0.1")) == "127.0.0.1"
 

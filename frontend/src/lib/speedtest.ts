@@ -40,14 +40,33 @@ export function cloudflareTarget(): Target {
   };
 }
 
-/** City of the Cloudflare server the visitor is using, when Cloudflare says (best effort). */
+/** Cloudflare data centres near NetPilot's customers (airport code → city). */
+const COLO_CITY: Record<string, string> = {
+  NBO: "Nairobi", MBA: "Mombasa", DAR: "Dar es Salaam", EBB: "Kampala", KGL: "Kigali", ADD: "Addis Ababa",
+  JIB: "Djibouti", JNB: "Johannesburg", CPT: "Cape Town", DUR: "Durban", LOS: "Lagos", ACC: "Accra", CAI: "Cairo",
+  MPM: "Maputo", LUN: "Lusaka", HRE: "Harare", MRU: "Mauritius", FIH: "Kinshasa", DXB: "Dubai", FJR: "Fujairah",
+  MCT: "Muscat", BAH: "Bahrain", DOH: "Doha", RUH: "Riyadh", JED: "Jeddah", BOM: "Mumbai", LHR: "London",
+  FRA: "Frankfurt", AMS: "Amsterdam", MRS: "Marseille", CDG: "Paris", MXP: "Milan", MAD: "Madrid", IST: "Istanbul",
+};
+
+/**
+ * City of the Cloudflare server the test actually talks to (best effort). The edge's own /cdn-cgi/trace names the
+ * data centre that answers; /meta can name a different place (where Cloudflare runs the test code), which made
+ * the label say "Dar es Salaam" while the visitor was really on Cloudflare's Mombasa server.
+ */
 export async function cloudflareCity(): Promise<string> {
-  try {
+  const timed = async (url: string) => {
     const c = new AbortController();
     const t = setTimeout(() => c.abort(), 3000);
-    const r = await fetch(`${CLOUDFLARE}/meta`, { credentials: "omit", cache: "no-store", signal: c.signal });
-    clearTimeout(t);
-    const m = await r.json();
+    try { return await fetch(url, { credentials: "omit", cache: "no-store", signal: c.signal }); } finally { clearTimeout(t); }
+  };
+  try {
+    const trace = await (await timed(`${CLOUDFLARE}/cdn-cgi/trace?r=${rnd()}`)).text();
+    const colo = (trace.match(/^colo=(\w+)$/m) || [])[1];
+    if (colo) return COLO_CITY[colo] || colo;
+  } catch { /* fall through */ }
+  try {
+    const m = await (await timed(`${CLOUDFLARE}/meta`)).json();
     return String(m?.colo?.city || m?.city || "").slice(0, 40);
   } catch { return ""; }
 }
