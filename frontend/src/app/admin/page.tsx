@@ -11,7 +11,7 @@ import { dt, kes, mbps, num } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 import { useHideMoney } from "@/lib/hideMoney";
 import { useAuth } from "@/lib/auth";
-import { DashboardMore, DashboardWelcome } from "@/components/ops/Insights";
+import { DashboardMore, DashboardWelcome, TypeTiles, useDashboardInsights } from "@/components/ops/Insights";
 
 function SecurityBanner() {
   const { can } = useAuth();
@@ -95,8 +95,7 @@ function UsageCard({ title, total, series, href, chart }: { title: string; total
   );
 }
 
-function OperationsBoard() {
-  const [router, setRouter] = useState("");
+function OperationsBoard({ router, setRouter, insights }: { router: string; setRouter: (r: string) => void; insights: ReturnType<typeof useDashboardInsights> }) {
   const { data: d, loading, error, reload } = useApi<any>(`/ops/reports/dashboard/${router ? `?router=${router}` : ""}`, [router]);
   const { hidden, toggle, money } = useHideMoney();
   const [refreshing, setRefreshing] = useState(false);
@@ -105,7 +104,7 @@ function OperationsBoard() {
     setRefreshing(true);
     try {
       const r = await post("/ops/reports/refresh-online/", router ? { router } : {});
-      await reload();
+      await Promise.all([reload(), insights.reload()]);
       toast(r.failed?.length ? `Updated ${r.checked} router(s); couldn't reach ${r.failed.map((f: any) => f.router).join(", ")}`
         : r.via_agent ? `Online users updated. ${r.via_agent} router(s) answer through the site agent within a minute.` : "Online users updated", r.failed?.length ? "error" : "success");
     } catch (e: any) { toast(e?.message || "Couldn't refresh", "error"); }
@@ -148,6 +147,7 @@ function OperationsBoard() {
           </div>
         ))}
       </div>
+      {insights.data?.tiles && <TypeTiles t={insights.data.tiles} />}
       <div className="flex flex-wrap items-center justify-end gap-3 text-xs text-slate-500">
         <span>Online counts as of {dt(d.at)}</span>
         <Button size="sm" variant="outline" loading={refreshing} onClick={refreshOnline}><RefreshCw className="h-4 w-4" />Refresh online users</Button>
@@ -185,19 +185,21 @@ function OperationsBoard() {
             { key: "username", label: "User" }, { key: "type", label: "Type" }, { key: "download", label: "Downloaded", render: (b: any) => bytes(b.download) }]} />
         </Card>
       </div>
-      <DashboardMore router={router} />
+      <DashboardMore insights={insights} />
     </div>
   );
 }
 
 export default function Dashboard() {
+  const [router, setRouter] = useState("");
+  const insights = useDashboardInsights(router);
   return (
     <div>
       <SecurityBanner />
       <PageHeader title="Dashboard" subtitle="Routers, money and who's online right now" actions={<HideAmountsButton />} />
-      <div className="mb-6"><DashboardWelcome /></div>
+      <div className="mb-6"><DashboardWelcome shared={insights.data} filtered={!!router} /></div>
       <div className="mb-6"><QuickActions /></div>
-      <OperationsBoard />
+      <OperationsBoard router={router} setRouter={setRouter} insights={insights} />
       <h2 className="mb-4 mt-10 text-lg font-bold">Business overview</h2>
       <Executive />
     </div>

@@ -142,15 +142,20 @@ export function Analytics({ a }: { a: any }) {
 }
 
 /** Everything new on the dashboard, in one block (used by the admin dashboard). */
-export function DashboardMore({ router }: { router: string }) {
-  const { data, error, reload } = useApi<any>(`/ops/insights/dashboard/${router ? `?router=${router}` : ""}`, [router]);
+/** The dashboard's extra numbers (by service type, routers, top users…). Fetched once by the dashboard and shared:
+ *  the welcome strip, the service-type counts under "Total online", and the rest further down. Kept fresh by the
+ *  page's Live auto-update (every 15 s, paused when the owner pauses Live). */
+export function useDashboardInsights(router: string) {
+  return useApi<any>(`/ops/insights/dashboard/${router ? `?router=${router}` : ""}`, [router]);
+}
+
+export function DashboardMore({ insights }: { insights: { data: any; error: any; reload: () => void } }) {
+  const { data, error, reload } = insights;
   const an = useApi<any>("/ops/insights/analytics/");
-  useEffect(() => { const t = setInterval(reload, 60000); return () => clearInterval(t); }, [reload]);
   if (error) return <ErrorState error={error} retry={reload} />;
   if (!data) return <Loading />;
   return (
     <div className="space-y-6" data-testid="dashboard-more">
-      <TypeTiles t={data.tiles} />
       <RouterCards routers={data.routers} />
       <div className="grid gap-6 xl:grid-cols-3">
         <div className="xl:col-span-1"><TrafficHour tr={data.traffic} /></div>
@@ -164,9 +169,12 @@ export function DashboardMore({ router }: { router: string }) {
   );
 }
 
-export function DashboardWelcome() {
-  const { data } = useApi<any>("/ops/insights/dashboard/");
-  return data ? <WelcomeStrip data={data} /> : null;
+/** Greeting strip: uses the dashboard's shared numbers; fetches its own whole-system copy only while a router
+ *  filter is on (the greeting always speaks for the whole company). */
+export function DashboardWelcome({ shared, filtered = false }: { shared?: any; filtered?: boolean }) {
+  const { data } = useApi<any>(filtered ? "/ops/insights/dashboard/" : null, [filtered]);
+  const d = filtered ? data : shared;
+  return d ? <WelcomeStrip data={d} /> : null;
 }
 
 /* ================================================================= Company progress */
