@@ -232,7 +232,7 @@ function Executive() {
       </div>
       <div className="mt-6 grid gap-6 lg:grid-cols-3">
         <Card className="lg:col-span-2" title="Daily collections (30 days)"><MoneyChart><AreaSeries data={(r.daily_series ?? []).map((x: any) => ({ date: String(x.date).slice(5), total: Number(x.total) }))} x="date" y="total" format={(v) => `${(v / 1000).toFixed(0)}k`} /></MoneyChart></Card>
-        <Card title="Network" action={<Link href="/noc" className="link text-sm">NOC →</Link>}>
+        <Card title="Network" action={<Link href="/admin/network" className="link text-sm">Network overview →</Link>}>
           <dl className="space-y-2 text-sm">
             <div className="flex justify-between"><dt className="text-slate-500">Routers online</dt><dd className="font-semibold">{d.network.routers_online}/{d.network.routers_total}</dd></div>
             <div className="flex justify-between"><dt className="text-slate-500">Connected subscribers</dt><dd className="font-semibold">{d.network.connected_subscribers}</dd></div>
@@ -256,7 +256,7 @@ function Executive() {
           <div className="space-y-3">
             <Link href="/support-desk" className="flex items-center justify-between rounded-xl bg-slate-50 p-4 hover:bg-slate-100 dark:bg-white/5"><span className="flex items-center gap-2"><ClipboardList className="h-5 w-5 text-electric-500" />Pending support tickets</span><b>{d.support.pending_tickets}</b></Link>
             <Link href="/support-desk/installations" className="flex items-center justify-between rounded-xl bg-slate-50 p-4 hover:bg-slate-100 dark:bg-white/5"><span className="flex items-center gap-2"><Wrench className="h-5 w-5 text-electric-500" />Pending installations</span><b>{d.support.pending_installations}</b></Link>
-            <Link href="/noc/alerts" className="flex items-center justify-between rounded-xl bg-slate-50 p-4 hover:bg-slate-100 dark:bg-white/5"><span className="flex items-center gap-2"><Router className="h-5 w-5 text-electric-500" />Open network alerts</span><b>{d.network.open_alerts}</b></Link>
+            <Link href="/admin/devices/alerts" className="flex items-center justify-between rounded-xl bg-slate-50 p-4 hover:bg-slate-100 dark:bg-white/5"><span className="flex items-center gap-2"><Router className="h-5 w-5 text-electric-500" />Open network alerts</span><b>{d.network.open_alerts}</b></Link>
           </div>
         </Card>
       </div>

@@ -7,8 +7,12 @@ import { Badge, Card, DemoBadge, Loading, PageHeader, Stat, Table, useToast } fr
 import { post } from "@/lib/api";
 import { dt, mbps } from "@/lib/format";
 import { useApi, useLiveSocket } from "@/lib/hooks";
+import { useNocHref } from "@/lib/portalLinks";
+import { useRouter } from "next/navigation";
 
 export default function NOC() {
+  const href = useNocHref();
+  const nav = useRouter();
   const ov = useApi<any>("/network/overview/");
   const routers = useApi<any>("/network/routers/?page_size=50");
   const alerts = useApi<any>("/network/alerts/?open=true");
@@ -52,13 +56,13 @@ export default function NOC() {
             </div>))}</div>
           <Lines data={latency} x="t" ys={[{ key: "latency", color: "var(--chart-1)", name: "Latency (ms)" }]} height={200} />
         </Card>
-        <Card title="Open alerts" action={<Link href="/noc/alerts" className="link text-sm">All</Link>}>
+        <Card title="Open alerts" action={<Link href={href("/noc/alerts")} className="link text-sm">All</Link>}>
           <ul className="space-y-2">{(alerts.data?.results ?? []).slice(0, 8).map((a: any) => <li key={a.id} className="flex items-start gap-2 text-sm"><Badge>{a.severity}</Badge><span>{a.message}<span className="block text-xs text-slate-500">{dt(a.created_at)}</span></span></li>)}</ul>
           {!alerts.data?.results?.length && <p className="text-sm text-slate-500">No open alerts.</p>}
         </Card>
       </div>
       <Card className="mt-6" title="Routers">
-        <Table rows={routers.data?.results ?? []} onRowClick={(r: any) => (location.href = `/noc/routers/${r.id}`)} columns={[
+        <Table rows={routers.data?.results ?? []} onRowClick={(r: any) => nav.push(href(`/noc/routers/${r.id}`))} columns={[
           { key: "name", label: "Router", render: (r: any) => <span><span className="font-medium">{r.name}</span><span className="block text-xs text-slate-500">{r.model} · {r.host}</span></span> },
           { key: "role", label: "Role", render: (r: any) => <Badge tone="blue">{r.role}</Badge> }, { key: "status", label: "Status", render: (r: any) => <Badge>{r.status}</Badge> },
           { key: "cpu_load", label: "CPU", render: (r: any) => r.cpu_load != null ? `${r.cpu_load}%` : "—" }, { key: "memory_used_percent", label: "Memory", render: (r: any) => r.memory_used_percent != null ? `${r.memory_used_percent}%` : "—" },

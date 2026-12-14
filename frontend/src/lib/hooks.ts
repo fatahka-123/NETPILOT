@@ -99,7 +99,8 @@ export function useLiveSocket(path: string, onMessage: (data: any) => void) {
     const base = process.env.NEXT_PUBLIC_WS_URL || (location.port === "3000" ? `${proto}://${location.hostname}:8000` : `${proto}://${location.host}`);
     let ws: WebSocket | null = null;
     try {
-      ws = new WebSocket(`${base}${path}?token=${access}`);
+      // The sign-in key travels in the WebSocket protocol header, not the address: addresses end up in server logs.
+      ws = new WebSocket(`${base}${path}`, ["netpilot.jwt", access]);
       ws.onmessage = (e) => { try { onMessage(JSON.parse(e.data)); } catch { /* ignore */ } };
     } catch { /* websockets optional */ }
     return () => ws?.close();

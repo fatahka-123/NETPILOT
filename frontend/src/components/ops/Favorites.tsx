@@ -1,5 +1,6 @@
 "use client";
 /** The "Favorites" pages from hotspot billing panels, rebuilt for NetPilot. */
+import { DeleteRouterDialog, useCanDeleteRouter } from "@/components/ops/DeleteRouter";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState } from "react";
@@ -102,7 +103,7 @@ const GUIDES: [string, string, string, string][] = [
   ["MikroTik basics", "Look inside a router", "IP addresses, PPPoE logins, queues and more — read-only, passwords hidden.", "/admin/ops/router-tools?tab=explore"],
   ["Notifications", "Set up SMS", "Connect your SMS provider and test it.", "/admin/ops/sms-setup"],
   ["Notifications", "Edit automatic messages", "Change the words and turn messages on or off.", "/admin/ops/auto-notifications"],
-  ["Remote access", "Reach a router behind Starlink", "Use the site agent: NetPilot talks to the router through it.", "/noc/routers"],
+  ["Remote access", "Reach a router behind Starlink", "Use the site agent: NetPilot talks to the router through it.", "/admin/ops/routers"],
   ["Router tools & troubleshooting", "Router shows offline", "Check power, cable, and run Diagnostics.", "/admin/ops/routers"],
   ["Router tools & troubleshooting", "Automatic router backups", "Saved daily; download one to rebuild a router.", "/admin/ops/backups"],
   ["Settings & admin", "Staff logins and permissions", "Create staff accounts and choose what each role can open.", "/admin/employees"],
@@ -178,6 +179,8 @@ export function RoutersBoard() {
   const [q, setQ] = useState("");
   const [trouble, setTrouble] = useState<any>(null);
   const [install, setInstall] = useState<any>(null);
+  const canDelete = useCanDeleteRouter();
+  const [deleting, setDeleting] = useState<any>(null);
   const diag = useApi<any>(trouble ? `/ops/routers/${trouble.id}/diagnostics/` : null, [trouble?.id]);
   const act = async (fn: () => Promise<any>, ok: string) => { try { await fn(); toast(ok, "success"); reload(); } catch (e) { toast(err(e), "error"); } };
   const rows = (data?.results || []).filter((r: any) => !q || `${r.name} ${r.host}`.toLowerCase().includes(q.toLowerCase()));
@@ -196,7 +199,10 @@ export function RoutersBoard() {
         {can("network.manage") && <Button size="sm" variant="outline" onClick={() => act(() => post(`/ops/router-managed/${r.id}/`, { enabled: !r.is_managed }), r.is_managed ? "Disabled" : "Enabled")}>{r.is_managed ? "Disable" : "Enable"}</Button>}
         <Button size="sm" variant="outline" onClick={() => setTrouble(r)}>Troubleshoot</Button>
         {can("network.manage") && <Button size="sm" variant="outline" onClick={async () => { try { setInstall(await post("/ops/self-install/", { router: r.id })); } catch (e) { toast(err(e), "error"); } }}>Replace / reconfigure</Button>}
+        <Button size="sm" variant="outline" href={`/admin/hotspot/routers/${r.id}`}>Details & graphs</Button>
+        {canDelete && <Button size="sm" variant="danger" onClick={() => setDeleting(r)}>Delete router</Button>}
       </div>} /></Card>}
+    <DeleteRouterDialog router={deleting} onClose={() => setDeleting(null)} onDeleted={reload} />
     <Modal open={!!trouble} onClose={() => setTrouble(null)} title={`${trouble?.name} — troubleshooting`} wide>
       <div className="space-y-3 text-sm"><b>Quick checklist</b><ol className="list-decimal space-y-1 pl-5"><li>Is the router powered (lights on)?</li><li>Is the internet (WAN/Starlink) cable in ether1?</li><li>Restart it: unplug, wait 30 seconds, plug back in.</li><li>On the router: New Terminal → <code>ping 8.8.8.8</code>. If it times out, the internet line is down.</li><li>Is its address right in NetPilot (or is the site agent running)?</li></ol>
         <b>Live check</b>{diag.loading ? <Loading /> : (diag.data?.checks || []).map((c: any) => <div key={c.check}><span className={c.ok ? "text-emerald-600" : "text-red-600"}>{c.ok ? "✓" : "✕"}</span> {c.check} — {c.detail}{c.fix && <div className="text-amber-700">{c.fix}</div>}</div>)}

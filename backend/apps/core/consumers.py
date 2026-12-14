@@ -18,7 +18,10 @@ class BaseConsumer(AsyncJsonWebsocketConsumer):
         self.groups_joined = self.group_names(user)
         for g in self.groups_joined:
             await self.channel_layer.group_add(g, self.channel_name)
-        await self.accept()
+        from .ws import SUBPROTOCOL
+
+        # A browser that offered the token as a subprotocol needs the server to pick that protocol back.
+        await self.accept(subprotocol=SUBPROTOCOL if SUBPROTOCOL in (self.scope.get("subprotocols") or []) else None)
 
     async def disconnect(self, code):
         for g in getattr(self, "groups_joined", []):

@@ -13,7 +13,7 @@ import { Cpu, MemoryStick, Timer, Users } from "lucide-react";
 export default function RouterDetail() {
   const { id } = useParams<{ id: string }>();
   // Opened from the admin portal's hotspot routers: go back there, not into Network Operations.
-  const back = usePathname().startsWith("/admin") ? "/admin/hotspot/routers" : "/noc/routers";
+  const back = usePathname().startsWith("/admin") ? "/admin/ops/routers" : "/noc/routers";
   const { can } = useAuth();
   const toast = useToast();
   const nav = useRouter();
