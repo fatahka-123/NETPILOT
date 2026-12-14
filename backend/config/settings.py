@@ -124,9 +124,19 @@ DATABASES = {
     "default": dj_database_url.config(
         env="DATABASE_URL",
         default=f"sqlite:///{BASE_DIR / 'db.sqlite3'}",
-        conn_max_age=60,
+        conn_max_age=0,
     )
 }
+if DATABASES["default"]["ENGINE"].endswith("postgresql"):
+    # One small shared set of connections per process (website, scheduler), reused by every request and job.
+    # Under the ASGI web server each request runs in its own short-lived thread, so long-lived per-thread
+    # connections piled up (70+ on a 256 MB database, which ran out of memory and restarted). The pool caps it.
+    _pool_max = int(os.environ.get("NETPILOT_DB_POOL_MAX", "8"))
+    if _pool_max > 0:
+        DATABASES["default"].setdefault("OPTIONS", {})["pool"] = {"min_size": 1, "max_size": _pool_max, "timeout": 20,
+                                                                  "max_idle": 300}
+    # Each connection is tested before it's handed out, so after a database restart nobody gets a dead one.
+    DATABASES["default"]["CONN_HEALTH_CHECKS"] = True
 if DATABASES["default"]["ENGINE"].endswith("sqlite3"):
     # The web server and the in-process scheduler share the file: wait for a lock instead of failing at once.
     DATABASES["default"].setdefault("OPTIONS", {})["timeout"] = 20
