@@ -17,6 +17,16 @@ const nextConfig = {
       { source: "/health/", destination: `${backend}/health/` },
     ];
   },
+  async redirects() {
+    // Addresses customers often type or remember from other ISPs' portals.
+    return [
+      { source: "/portal/billing", destination: "/portal/payments", permanent: false },
+      { source: "/portal/bills", destination: "/portal/payments", permanent: false },
+      { source: "/portal/notifications", destination: "/portal", permanent: false },
+      { source: "/portal/speedtest", destination: "/portal/internet", permanent: false },
+      { source: "/portal/speed-test", destination: "/portal/internet", permanent: false },
+    ];
+  },
   async headers() {
     return [{
       source: "/(.*)",

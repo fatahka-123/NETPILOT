@@ -1,6 +1,8 @@
 #!/bin/sh
 set -e
 APP="${APP_ROOT:-/app}"
+# Fewer memory pools per process: stops the slow memory creep of long-running Python/Node processes (glibc).
+export MALLOC_ARENA_MAX="${MALLOC_ARENA_MAX:-2}"
 # Open the public port first (Render's port scan times out if nothing listens); Caddy returns 502 until apps are up.
 caddy run --config "$APP/Caddyfile" --adapter caddyfile &
 CADDY_PID=$!
@@ -46,6 +48,42 @@ if [ -z "$REDIS_URL" ]; then
 fi
 uvicorn config.asgi:application --host 127.0.0.1 --port 8000 --workers 1 --proxy-headers --forwarded-allow-ips '*' &
 (cd "$APP/web" && PORT=3000 HOSTNAME=127.0.0.1 node server.js) &
+# Warm-up: open the heaviest pages once (as the owner, inside this server) so the first real visitor after a
+# deploy doesn't wait several seconds while code and database connections load.
+(python - <<'PY'
+import os, time, urllib.request
+import django
+os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
+django.setup()
+from rest_framework_simplejwt.tokens import RefreshToken
+from apps.accounts.models import User
+
+email = (os.environ.get("NETPILOT_ADMIN_EMAIL") or "").lower()
+user = User.objects.filter(email=email).first() or User.objects.filter(is_superuser=True, is_active=True).first()
+for _ in range(60):  # wait for the API to come up
+    try:
+        urllib.request.urlopen("http://127.0.0.1:8000/health/", timeout=3)
+        break
+    except Exception:
+        time.sleep(2)
+start, ok = time.time(), 0
+pages = ["/api/v1/ops/insights/dashboard/", "/api/v1/ops/reports/dashboard/", "/api/v1/analytics/executive/",
+         "/api/v1/core/security-alerts/summary/", "/api/v1/ops/insights/analytics/", "/api/v1/notifications/inbox/unread_count/"]
+headers = {"Authorization": f"Bearer {RefreshToken.for_user(user).access_token}"} if user else {}
+for path in pages:
+    try:
+        urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:8000" + path, headers=headers), timeout=30)
+        ok += 1
+    except Exception:
+        pass
+for path in ["/login", "/admin", "/portal"]:
+    try:
+        urllib.request.urlopen("http://127.0.0.1:3000" + path, timeout=30)
+    except Exception:
+        pass
+print(f"Warm-up: {ok}/{len(pages)} pages ready in {time.time() - start:.1f}s")
+PY
+) &
 # Optional (MPESA_SELFTEST=1): once the site is up, check that Safaricom's confirmations reach it. Off by default so
 # frequent restarts don't use up Safaricom's sandbox request limit.
 if [ "$MPESA_SELFTEST" = "1" ]; then (sleep 90 && python manage.py mpesa_selftest) & fi

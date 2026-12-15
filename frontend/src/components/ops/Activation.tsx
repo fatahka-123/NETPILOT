@@ -3,7 +3,7 @@
  *  paid, last seen, today's data, whether they connected, why they're off, FUP, live counters, filters, CSV,
  *  Sync all / by router, Disconnect now and reconnection SMS (also in bulk). */
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { MessageSquare, PlugZap, RefreshCw, Wifi, WifiOff } from "lucide-react";
 import { confirmAction } from "@/components/Dialogs";
@@ -152,6 +152,7 @@ function SyncModal({ open, onClose, routers, onDone }: { open: boolean; onClose:
 /* ---------------------------------------------------------------- the Wi-Fi login page on/off (safe) */
 export function HotspotServer() {
   const toast = useToast();
+  const nav = useRouter();
   const { user } = useAuth();
   const owner = ["super_admin", "isp_owner"].includes(user?.role || "");
   const routers = useApi<any>("/network/routers/?page_size=200");
@@ -164,7 +165,7 @@ export function HotspotServer() {
       <PageHeader title="Disable hotspot server" subtitle="Switch the Wi-Fi login page off on a router for a set time — for example while M-Pesa payments are down." />
       <Alert tone="warning">While the login page is off, <b>everyone on that router gets internet for free</b>, without paying or signing in. So only the owner can do it, a reason is required, and it always comes back on by itself (at most 3 hours). A red notice stays on every staff screen until it's back on.</Alert>
       {!owner && <Alert tone="info">Only the owner can switch the login page off. You can switch it back ON if it's off.</Alert>}
-      {routers.loading ? <Loading /> : <Card><Table rows={routers.data?.results || []} noDetails columns={[
+      {routers.loading ? <Loading /> : <Card><Table rows={routers.data?.results || []} noDetails onRowClick={(r: any) => nav.push(`/admin/hotspot/routers/${r.id}`)} columns={[
         { key: "name", label: "Router name" }, { key: "host", label: "IP address" },
         { key: "hs", label: "Hotspot server", render: (r: any) => paused[String(r.id)] ? <Badge tone="red">Disabled · back on in {paused[String(r.id)].minutes_left} min</Badge> : <Badge tone="green">Enabled</Badge> },
         { key: "why", label: "Reason", render: (r: any) => paused[String(r.id)] ? `${paused[String(r.id)].reason} (${paused[String(r.id)].by})` : "—" },

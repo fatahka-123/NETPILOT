@@ -2,6 +2,7 @@
 /** Dashboard additions (getting-started checklist, greeting, per-type tiles, live router cards, traffic in the last
  *  hour, top users, yearly analytics, per-router data and revenue, recent transactions) and Company Progress. */
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { CheckCircle2, Circle, Cpu, MemoryStick, Moon, Sun, X } from "lucide-react";
 import { Bars, Lines, MoneyChart } from "@/components/Charts";
@@ -105,19 +106,25 @@ export function TrafficHour({ tr }: { tr: any }) {
 }
 
 export function TopUsers({ title, sub, rows }: { title: string; sub: string; rows: any[] }) {
-  return <Card title={title} subtitle={sub}><Table rows={rows.map((r, i) => ({ id: i, ...r }))} noDetails empty="No users yet." columns={[
+  const nav = useRouter();
+  return <Card title={title} subtitle={sub}><Table rows={rows.map((r, i) => ({ id: i, ...r }))} noDetails empty="No users yet."
+    onRowClick={rows.some((r) => r.customer_id) ? (r: any) => { if (r.customer_id) nav.push(`/admin/customers/${r.customer_id}`); } : undefined} columns={[
     { key: "phone", label: "Phone" }, { key: "package", label: "Package" }, { key: "bytes", label: "Data used", render: (r: any) => bytes(r.bytes) }]} /></Card>;
 }
 
 export function RecentTransactions({ rows }: { rows: any[] }) {
+  const nav = useRouter();
   return <Card title="Recent transactions" subtitle="Last 5 completed payments" action={<Link className="text-sm link" href="/admin/finance">All payments</Link>}>
-    <Table rows={rows.map((r, i) => ({ id: i, ...r }))} noDetails empty="No transactions yet." columns={[
+    <Table rows={rows.map((r, i) => ({ id: i, ...r }))} noDetails empty="No transactions yet."
+      onRowClick={rows.some((r) => r.customer_id) ? (r: any) => { if (r.customer_id) nav.push(`/admin/customers/${r.customer_id}`); } : undefined} columns={[
       { key: "phone", label: "Phone" }, { key: "amount", label: "Amount", render: (r: any) => money(r.amount) }, { key: "method", label: "Method" },
       { key: "at", label: "Date & time", render: (r: any) => dt(r.at) }, { key: "status", label: "Status", render: (r: any) => <Badge tone="green">{r.status}</Badge> }]} /></Card>;
 }
 
 /* ---------------------------------------------------------------- yearly analytics + per router */
 export function Analytics({ a }: { a: any }) {
+  const nav = useRouter();
+  const openRouter = (r: any) => { if (r.router_id) nav.push(`/admin/hotspot/routers/${r.router_id}`); };
   const months = a.months.map((m: any) => ({ ...m, earnings_n: Number(m.earnings), data_gb: gb(m.data_bytes) }));
   return (
     <div className="space-y-6">
@@ -129,11 +136,11 @@ export function Analytics({ a }: { a: any }) {
       </div>
       <Card title="Customer growth" subtitle="Total customers at the end of each month"><Lines data={months} x="month" ys={[{ key: "cumulative_customers", name: "Customers", color: "var(--chart-1)" }]} height={220} /></Card>
       <div className="grid gap-6 xl:grid-cols-2">
-        <Card title="Average data usage per router"><Table rows={a.routers.filter((r: any) => r.daily_avg != null).map((r: any, i: number) => ({ id: i, ...r }))} noDetails empty="No routers yet." columns={[
+        <Card title="Average data usage per router"><Table rows={a.routers.filter((r: any) => r.daily_avg != null).map((r: any, i: number) => ({ id: i, ...r }))} noDetails onRowClick={openRouter} empty="No routers yet." columns={[
           { key: "router", label: "Router" }, { key: "status", label: "Status", render: (r: any) => <Badge tone={r.status === "online" ? "green" : "red"}>{r.status}</Badge> },
           { key: "daily_avg", label: "Daily average", render: (r: any) => bytes(r.daily_avg) }, { key: "weekly_avg", label: "Weekly average", render: (r: any) => bytes(r.weekly_avg) },
           { key: "monthly_avg", label: "Monthly average", render: (r: any) => bytes(r.monthly_avg) }]} /></Card>
-        <Card title="Revenue per router"><Table rows={[...a.routers.map((r: any, i: number) => ({ id: i, ...r })), { id: "t", router: "Total (all routers)", status: "", ...a.revenue_totals }]} noDetails empty="No router revenue yet." columns={[
+        <Card title="Revenue per router"><Table rows={[...a.routers.map((r: any, i: number) => ({ id: i, ...r })), { id: "t", router: "Total (all routers)", status: "", ...a.revenue_totals }]} noDetails onRowClick={openRouter} empty="No router revenue yet." columns={[
           { key: "router", label: "Router" }, { key: "today", label: "Today", render: (r: any) => money(r.today) }, { key: "yesterday", label: "Yesterday", render: (r: any) => money(r.yesterday) },
           { key: "month", label: "This month", render: (r: any) => money(r.month) }, { key: "year", label: "This year", render: (r: any) => money(r.year) }]} /></Card>
       </div>

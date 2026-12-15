@@ -125,21 +125,23 @@ def dashboard_extras(user, router_id=None):
 
     # --- top users (day / week)
     def top(start):
-        rows = defaultdict(lambda: {"bytes": 0, "package": ""})
-        for r in (UsageRecord.objects.filter(period_start__gte=start).values("subscription__customer__user__phone", "subscription__package__name")
+        rows = defaultdict(lambda: {"bytes": 0, "package": "", "customer_id": None})
+        for r in (UsageRecord.objects.filter(period_start__gte=start)
+                  .values("subscription__customer__user__phone", "subscription__package__name", "subscription__customer_id")
                   .annotate(b=Sum("bytes_in") + Sum("bytes_out"))):
             k = r["subscription__customer__user__phone"] or "—"
             rows[k]["bytes"] += int(r["b"] or 0)
             rows[k]["package"] = r["subscription__package__name"]
+            rows[k]["customer_id"] = rows[k]["customer_id"] or r["subscription__customer_id"]
         for r in (HotspotSession.objects.filter(started_at__gte=start).values("phone", "voucher__product__name")
                   .annotate(b=Sum("bytes_in") + Sum("bytes_out"))):
             k = r["phone"] or "Wi-Fi guest"
             rows[k]["bytes"] += int(r["b"] or 0)
             rows[k]["package"] = rows[k]["package"] or (r["voucher__product__name"] or "Wi-Fi")
-        return [{"phone": k, "package": v["package"], "bytes": v["bytes"]} for k, v in sorted(rows.items(), key=lambda x: -x[1]["bytes"])[:5] if v["bytes"]]
+        return [{"phone": k, "package": v["package"], "bytes": v["bytes"], "customer_id": v["customer_id"]} for k, v in sorted(rows.items(), key=lambda x: -x[1]["bytes"])[:5] if v["bytes"]]
 
     recent = [{"phone": p.phone or getattr(getattr(p.customer, "user", None), "phone", "") or "—", "amount": p.amount, "at": p.verified_at or p.created_at,
-               "status": p.status, "method": p.get_method_display()}
+               "status": p.status, "method": p.get_method_display(), "customer_id": p.customer_id}
               for p in Payment.objects.filter(status="completed").select_related("customer__user").order_by("-created_at")[:5]]
 
     name = (user.first_name or user.email.split("@")[0]) if user else ""
@@ -220,7 +222,7 @@ def analytics(year=None):
         last84 = used(today - timedelta(days=83))
         ytd = used(today.replace(month=1, day=1))
         months_so_far = timezone.localtime(now).month
-        per.append({"router": r.name, "status": r.status, "daily_avg": last30 // 30, "weekly_avg": last84 // 12, "monthly_avg": ytd // months_so_far,
+        per.append({"router": r.name, "router_id": r.pk, "status": r.status, "daily_avg": last30 // 30, "weekly_avg": last84 // 12, "monthly_avg": ytd // months_so_far,
                     **{k: v for k, v in rev.get(r.name, rev.default_factory()).items()}})
     unlinked = rev.get("Not linked to a router")
     if unlinked and any(unlinked.values()):
