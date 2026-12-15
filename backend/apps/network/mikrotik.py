@@ -544,8 +544,9 @@ class DemoRouterClient(BaseRouterClient):
                 limit = (PPPoEAccount.objects.filter(username=s["name"]).values_list("applied_rate", flat=True).first()
                          or "5M/10M")
             up_lim, down_lim = (limit.split(" ")[0].split("/") + ["10M"])[:2]
-            down = max(0.0, (_rate_mbps(down_lim) or 10) * (0.15 + 0.6 * abs(math.sin(time.time() / 7 + i))))
-            up = max(0.0, (_rate_mbps(up_lim) or 5) * (0.05 + 0.25 * abs(math.sin(time.time() / 11 + i))))
+            t = time.time()  # slow swell plus quicker ripples, like real traffic
+            down = max(0.0, (_rate_mbps(down_lim) or 10) * min(0.98, 0.15 + 0.6 * abs(math.sin(t / 7 + i)) + 0.08 * math.sin(t * 2.3 + i)))
+            up = max(0.0, (_rate_mbps(up_lim) or 5) * min(0.95, 0.05 + 0.25 * abs(math.sin(t / 11 + i)) + 0.05 * math.sin(t * 1.9 + i)))
             out.append({"name": f"<pppoe-{s['name']}>", "target": f"<pppoe-{s['name']}>", "max-limit": f"{up_lim}/{down_lim}",
                         "rate": f"{int(up * 1_000_000)}/{int(down * 1_000_000)}", "dynamic": "true"})
         return out

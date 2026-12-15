@@ -47,3 +47,21 @@ def test_customers_cannot_use_it(seeded):
     acct = _active_account()
     c = login("customer@demo.netpilot.co.ke")
     assert c.get(f"/api/v1/network/speed-check/?customer={acct.subscription.customer_id}").status_code == 403
+
+
+def test_fast_live_reading_and_customer_device_tests(seeded):
+    from apps.quality.models import SpeedTest
+
+    acct = _active_account()
+    acct.is_enabled = True
+    acct.save(update_fields=["is_enabled"])
+    cust = acct.subscription.customer
+    SpeedTest.objects.create(subscription=acct.subscription, download_mbps=8.2, upload_mbps=3.1, latency_ms=21,
+                             package_download_mbps=10, connection_type="wifi")
+    c = login("support@demo.netpilot.co.ke")
+    live = c.get(f"/api/v1/network/speed-check/?customer={cust.pk}&part=live").json()
+    assert live["download_mbps"] >= 0 and "upload_mbps" in live
+    tests = c.get(f"/api/v1/network/speed-check/?customer={cust.pk}&part=tests").json()["device_tests"]
+    assert tests[0]["download_mbps"] == 8.2 and tests[0]["percent_of_plan"] == 82
+    full = c.get(f"/api/v1/network/speed-check/?customer={cust.pk}&ping=0").json()
+    assert full["device_tests"][0]["id"] == tests[0]["id"]

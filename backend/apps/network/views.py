@@ -1209,4 +1209,9 @@ class CustomerSpeedCheckView(views.APIView):
         cust = Customer.objects.filter(pk=to_int(request.query_params.get("customer"), 0)).first()
         if not cust:
             raise ValidationError({"customer": "Choose a customer."})
+        part = request.query_params.get("part")
+        if part == "live":  # the moving needle: only the current speed, several times a second
+            return response.Response(speedcheck.live_rate(cust))
+        if part == "tests":  # the customer's own speed tests, to show a new one as soon as they finish it
+            return response.Response({"device_tests": speedcheck.device_tests(cust)})
         return response.Response(speedcheck.customer_speed(cust, ping=request.query_params.get("ping", "1") != "0"))

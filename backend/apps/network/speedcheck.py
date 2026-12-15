@@ -144,6 +144,7 @@ def customer_speed(customer, ping=True):
         out["line"] = {"skipped": "The customer isn't connected, so their router can't be reached."}
 
     out["simulated"] = simulated
+    out["device_tests"] = device_tests(customer)
     out["verdict"] = _verdict(out, plan_down)
     return out
 
@@ -177,3 +178,53 @@ def _verdict(o, plan_down):
         elif line.get("avg_ms") is not None:
             v.append(("ok", f"The line to the customer is healthy ({line['avg_ms']:g} ms, {line['loss_percent']:g}% loss)."))
     return [{"tone": t, "text": x} for t, x in v]
+
+
+# ------------------------------------------------------------------------------------------------ fast live reading
+LIVE_KEY = "speedcheck:live:{customer}"  # which login/router to read, so each live tick only asks the router once
+
+
+def live_rate(customer):
+    """Just the customer's current download/upload, read from their queue: for the moving needle (several times a second)."""
+    from apps.network.models import Router
+    from apps.subscriptions.models import Subscription
+
+    key = LIVE_KEY.format(customer=customer.pk)
+    found = cache.get(key)
+    if found is None:
+        sub = (Subscription.objects.filter(customer=customer).exclude(status="cancelled")
+               .select_related("pppoe__router", "router").order_by("-starts_at", "-pk").first())
+        acct = getattr(sub, "pppoe", None) if sub else None
+        router = ((acct.router if acct and acct.router_id else None) or (sub.router if sub else None)) if acct else None
+        found = {"router": router.pk, "username": acct.username, "address": acct.remote_address} if router else {}
+        cache.set(key, found, 60)
+    if not found:
+        return {"error": "Nothing to measure for this customer."}
+    router = Router.objects.filter(pk=found["router"]).first()
+    if not router:
+        cache.delete(key)
+        return {"error": "The router was removed."}
+    client = mikrotik.client_for(router)
+    try:
+        queue = _find_queue(client.read_path("queue/simple"), found["username"], found["address"])
+    except IntegrationError as e:
+        return {"pending": bool(getattr(e, "retryable", False)), "error": None if getattr(e, "retryable", False) else str(e)}
+    down, up = _pair(queue.get("rate")) if queue else (0.0, 0.0)
+    return {"download_mbps": down or 0.0, "upload_mbps": up or 0.0, "at": timezone.now()}
+
+
+# ------------------------------------------------------------------------------------------------ the customer's own tests
+def device_tests(customer, limit=5):
+    """Speed tests the customer ran on their own phone or computer (portal): their real top speed, Ookla-style."""
+    from apps.quality.models import SpeedTest
+
+    rows = (SpeedTest.objects.filter(subscription__customer=customer).order_by("-created_at")
+            .values("id", "created_at", "download_mbps", "upload_mbps", "latency_ms", "jitter_ms", "connection_type",
+                    "package_download_mbps", "source", "note")[:limit])
+    out = []
+    for r in rows:
+        plan = r.pop("package_download_mbps")
+        r["percent_of_plan"] = round(100 * r["download_mbps"] / plan) if plan else None
+        r["plan_download_mbps"] = plan
+        out.append(r)
+    return out
