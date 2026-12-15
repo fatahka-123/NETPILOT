@@ -255,7 +255,7 @@ class RouterOSClient(BaseRouterClient):
         received = sum(1 for r in rows if r.get("received") or r.get("time"))
         times = [float(str(r.get("time", "0ms")).rstrip("ms").split("ms")[0] or 0) for r in rows if r.get("time")]
         return {"sent": count, "received": received, "loss_percent": round(100 * (count - received) / count, 1),
-                "avg_ms": round(sum(times) / len(times), 1) if times else None, "simulated": False}
+                "avg_ms": round(sum(times) / len(times), 1) if times else None, "jitter_ms": _jitter(times), "simulated": False}
 
     def dhcp_leases(self):
         return [{"address": l.get("address"), "mac": l.get("mac-address"), "host": l.get("host-name", ""),
@@ -469,7 +469,7 @@ class DemoRouterClient(BaseRouterClient):
 
     def ping(self, address, count=4):
         return {"sent": count, "received": count, "loss_percent": 0.0, "avg_ms": round(self._wave(38, 6, salt=3), 1),
-                "simulated": True}
+                "jitter_ms": round(self._wave(3, 1.5, salt=5), 1), "simulated": True}
 
     def dhcp_leases(self):
         return [{"address": "192.168.88.10", "mac": "3C:22:FB:00:00:01", "host": "living-room-tv", "status": "bound", "simulated": True},
@@ -579,6 +579,13 @@ def check_readable(path):
     if path not in READABLE:
         raise IntegrationError(f"NetPilot doesn't read '{path}' from routers.", kind="mikrotik", retryable=False)
     return path
+
+
+def _jitter(times):
+    """Average change between one ping reply time and the next (how steady the line is), like Ookla's jitter."""
+    if len(times) < 2:
+        return None
+    return round(sum(abs(b - a) for a, b in zip(times, times[1:])) / (len(times) - 1), 1)
 
 
 def _rate_mbps(v):

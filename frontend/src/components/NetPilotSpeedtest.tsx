@@ -34,7 +34,7 @@ function arc(cx: number, cy: number, r: number, from: number, to: number) {
   return `M ${x1} ${y1} A ${r} ${r} 0 ${to - from > 180 ? 1 : 0} 1 ${x2} ${y2}`;
 }
 
-function SpeedGauge({ mbps, phase, onGo, running }: { mbps: number; phase: Phase; onGo: () => void; running: boolean }) {
+export function SpeedGauge({ mbps, phase, onGo, running }: { mbps: number; phase: Phase; onGo: () => void; running: boolean }) {
   const f = scaleFraction(mbps);
   const end = START + SWEEP * Math.max(0.001, f);
   const colour = phase === "upload" ? "#a855f7" : "#06b6d4";
@@ -80,7 +80,7 @@ function SpeedGauge({ mbps, phase, onGo, running }: { mbps: number; phase: Phase
   );
 }
 
-function Stat({ label, value, unit, active, icon }: { label: string; value?: number; unit: string; active: boolean; icon?: React.ReactNode }) {
+export function Stat({ label, value, unit, active, icon }: { label: string; value?: number; unit: string; active: boolean; icon?: React.ReactNode }) {
   return (
     <div className={`rounded-xl p-3 text-center transition ${active ? "bg-cyan-50 ring-2 ring-cyan-300 dark:bg-cyan-500/10" : "bg-slate-50 dark:bg-white/5"}`}>
       <p className="flex items-center justify-center gap-1 text-xs font-medium uppercase tracking-wide text-slate-500">{icon}{label}</p>

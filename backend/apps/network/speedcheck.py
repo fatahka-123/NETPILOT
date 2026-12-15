@@ -135,7 +135,8 @@ def customer_speed(customer, ping=True):
             if mode == "agent":
                 _ask_agent_to_ping(router.pk, address)
             p = client.ping(address, count=5)
-            out["line"] = {"avg_ms": p.get("avg_ms"), "loss_percent": p.get("loss_percent"), "address": address}
+            out["line"] = {"avg_ms": p.get("avg_ms"), "jitter_ms": p.get("jitter_ms"), "loss_percent": p.get("loss_percent"),
+                           "address": address}
         except IntegrationError as e:
             pending = getattr(e, "retryable", False) and mode == "agent"
             out["line"] = {"pending": pending, "error": None if pending else str(e), "address": address}
