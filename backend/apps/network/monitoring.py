@@ -1,5 +1,6 @@
 """Network monitoring: router/Starlink polling, alert evaluation, outage detection and communication."""
 import logging
+import math
 from datetime import timedelta
 
 from django.db.models import Q
@@ -258,19 +259,25 @@ def availability(source_type, source_id, days=30):
     from apps.core.models import IntegrationLog  # noqa: F401
 
     if source_type == "router":
-        # Count from the first reading if the router is newer than the window (a router added 8 days ago that was
-        # never down is 100%, not 8/30 = 27%). One reading per minute while it answers.
-        readings = MetricSample.objects.filter(source_type="router", source_id=source_id, metric="cpu")
+        # Share of 5-minute slots in which the router answered at least once, counted from its first reading if it is
+        # newer than the window (a router added 8 days ago that was never down is 100%, not 8/30 = 27%). Slots, not
+        # single readings, so a few missed polls while NetPilot itself restarts don't count as the router being down.
+        readings = MetricSample.objects.filter(source_type="router", source_id=source_id, metric="cpu", is_simulated=False)
+        slot_seconds = SLOT_SECONDS
+        if not readings.exists():  # demo routers: their made-up history has one reading an hour, so count hours
+            readings = MetricSample.objects.filter(source_type="router", source_id=source_id, metric="cpu")
+            slot_seconds = 3600
         first = readings.order_by("recorded_at").values_list("recorded_at", flat=True).first()
         if first is None:
             return None
         start = max(since, first)
-        expected = max(60.0, (timezone.now() - start).total_seconds() / 60)
-        got = readings.filter(recorded_at__gte=start).count()
-        return round(min(100.0, 100.0 * got / expected), 2)
+        slots = max(1, math.ceil((timezone.now() - start).total_seconds() / slot_seconds))
+        up = len({int(t.timestamp() // slot_seconds) for t in readings.filter(recorded_at__gte=start).values_list("recorded_at", flat=True).iterator()})
+        return round(min(100.0, 100.0 * up / slots), 2)
     return None
 
 
+SLOT_SECONDS = 300  # availability is measured in 5-minute slots
 SAMPLE_RETENTION_DAYS = 35  # graphs show up to 48 h, availability 30 days: older per-minute readings are deleted
 
 

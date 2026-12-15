@@ -27,11 +27,28 @@ def test_new_router_that_never_went_down_is_about_100_percent(seeded):
 def test_router_down_half_the_time_is_about_50_percent(seeded):
     router = Router.objects.first()
     MetricSample.objects.filter(source_type="router", source_id=router.pk).delete()
-    now = timezone.now()
-    MetricSample.objects.bulk_create(  # answered every other minute for a day
-        [MetricSample(source_type="router", source_id=router.pk, metric="cpu", value=10, recorded_at=now - timedelta(minutes=i))
-         for i in range(0, 24 * 60, 2)])
+    _readings(router, 12 * 60, start_ago_minutes=12 * 60)  # answered for 12 hours, then silent for 12 hours
     assert 45 <= monitoring.availability("router", router.pk) <= 55
+
+
+def test_a_few_missed_polls_while_netpilot_restarts_are_not_downtime(seeded):
+    router = Router.objects.first()
+    MetricSample.objects.filter(source_type="router", source_id=router.pk).delete()
+    now = timezone.now()
+    MetricSample.objects.bulk_create(  # a day of readings with a 3-minute gap every hour (deploys/restarts)
+        [MetricSample(source_type="router", source_id=router.pk, metric="cpu", value=10, recorded_at=now - timedelta(minutes=i))
+         for i in range(1, 24 * 60) if i % 60 not in (10, 11, 12)])
+    assert monitoring.availability("router", router.pk) >= 99
+
+
+def test_demo_router_with_hourly_made_up_history_is_not_shown_as_mostly_down(seeded):
+    router = Router.objects.first()
+    MetricSample.objects.filter(source_type="router", source_id=router.pk).delete()
+    now = timezone.now()
+    MetricSample.objects.bulk_create(
+        [MetricSample(source_type="router", source_id=router.pk, metric="cpu", value=10, is_simulated=True,
+                      recorded_at=now - timedelta(hours=h)) for h in range(1, 14 * 24)])
+    assert monitoring.availability("router", router.pk) >= 99
 
 
 def test_no_readings_means_unknown(seeded):
