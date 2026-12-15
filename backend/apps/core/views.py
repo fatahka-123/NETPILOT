@@ -30,14 +30,33 @@ def health(request):
     except Exception:
         db = "error"
     out = {"database": db}
-    if request.GET.get("web") == "1":
+    full = request.GET.get("full") == "1"  # for the outside outage monitor: also the background jobs
+    if request.GET.get("web") == "1" or full:
         try:
             with socket.create_connection(("127.0.0.1", 3000), timeout=2):
                 out["web"] = "ok"
         except OSError:
             out["web"] = "error"
+    if full and db == "ok":
+        out["background_jobs"] = _background_jobs()
     ok = all(v == "ok" for v in out.values())
     return JsonResponse({"status": "ok" if ok else "degraded", **out}, status=200 if ok else 503)
+
+
+def _background_jobs():
+    """'ok' when the scheduler (payments check, activations, expiries, reminders) has said it is alive in the last
+    5 minutes. It says so every minute; a deploy overlap is covered because the old one keeps running until it stops."""
+    from datetime import timedelta
+
+    from django.conf import settings
+    from django.utils import timezone
+    from django.utils.dateparse import parse_datetime
+
+    if getattr(settings, "REDIS_URL", ""):  # a separate Celery worker runs the jobs: not checked from here
+        return "ok"
+    beat = SystemSetting.objects.filter(key="scheduler.heartbeat").values_list("value", flat=True).first()
+    at = parse_datetime(str(beat)) if beat else None
+    return "ok" if at and timezone.now() - at < timedelta(minutes=5) else "stopped"
 
 
 class CompanyProfileViewSet(NetPilotViewSet):

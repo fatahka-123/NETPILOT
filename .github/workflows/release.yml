@@ -1,0 +1,63 @@
+# Quiet-hours releases. Changes are made on the `develop` branch; the live site (Render) only updates from `main`.
+# Every night at 04:30 Kenya time this moves `develop` to `main` — but only if every automatic check (CI) passed on
+# that exact version. If anything is wrong, nothing is released and GitHub emails the owner.
+# Urgent fix: Actions → "Release to live site" → Run workflow (same checks, released straight away), or
+#   gh workflow run release.yml -f reason="what is broken"
+name: Release to live site
+
+on:
+  schedule:
+    - cron: "30 1 * * *"   # 01:30 UTC = 04:30 Africa/Nairobi, when almost nobody is online
+  workflow_dispatch:
+    inputs:
+      reason:
+        description: "Why this can't wait for the night release"
+        required: false
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency: release
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: develop, fetch-depth: 0 }
+
+      - name: Anything new since the last release?
+        id: diff
+        run: |
+          git fetch -q origin main
+          if [ "$(git rev-parse origin/main)" = "$(git rev-parse HEAD)" ]; then
+            echo "new=false" >> "$GITHUB_OUTPUT"; echo "The live site already has the latest version."
+            exit 0
+          fi
+          if ! git merge-base --is-ancestor origin/main HEAD; then
+            echo "::error::The live site has a change that isn't in develop (an emergency fix?). Merge main into develop first. Nothing released."
+            exit 1
+          fi
+          echo "new=true" >> "$GITHUB_OUTPUT"
+          echo "Changes waiting to go live:"; git log --oneline origin/main..HEAD
+
+      - name: Did every automatic check pass on this exact version?
+        if: steps.diff.outputs.new == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha="$(git rev-parse HEAD)"
+          result="$(gh run list --workflow CI --commit "$sha" --json status,conclusion \
+                     --jq '[.[] | select(.status == "completed")][0].conclusion // "not finished"')"
+          if [ "$result" != "success" ]; then
+            echo "::error::The checks for $sha are '$result', so nothing was released. Fix them on develop; the next night release will try again."
+            exit 1
+          fi
+          echo "All checks passed for $sha."
+
+      - name: Release (the live site updates itself from main)
+        if: steps.diff.outputs.new == 'true'
+        run: |
+          echo "Reason: ${{ github.event.inputs.reason || 'scheduled night release' }}"
+          git push origin HEAD:main

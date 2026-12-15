@@ -1165,13 +1165,14 @@ class RadiusServerPublicView(views.APIView):
     authentication_classes = []
 
     def get(self, request, action=None):
-        if action != "install.sh":
+        scripts = {"install.sh": "radius_install.sh", "watchdog.sh": "watchdog_install.sh"}
+        if action not in scripts:
             return response.Response(status=404)
         from pathlib import Path
 
         from django.http import HttpResponse
 
-        script = (Path(__file__).parent / "scripts" / "radius_install.sh").read_text()
+        script = (Path(__file__).parent / "scripts" / scripts[action]).read_text()
         return HttpResponse(script, content_type="text/x-shellscript; charset=utf-8")
 
     def post(self, request, action=None):
