@@ -380,8 +380,16 @@ class DemoRouterClient(BaseRouterClient):
                  "simulated": True} for i, n in enumerate(["ether1-starlink", "ether2-dist", "sfp1-backhaul", "bridge-customers"])]
 
     def active_ppp(self):
+        names = [u for u, s in self._state()["ppp_secrets"].items() if not s.get("disabled")]
+        # The pretend router forgets its logins when the server restarts: paying customers on it still count as online.
+        from .models import PPPoEAccount
+
+        for u in (PPPoEAccount.objects.filter(router=self.router, is_enabled=True, subscription__status__in=("active", "grace"))
+                  .values_list("username", flat=True)):
+            if u not in names:
+                names.append(u)
         return [{"name": u, "address": f"10.20.{i // 250}.{i % 250 + 2}", "caller_id": "", "uptime": "3h12m", "simulated": True}
-                for i, (u, s) in enumerate(self._state()["ppp_secrets"].items()) if not s.get("disabled")]
+                for i, u in enumerate(names)]
 
     def ensure_ppp_profile(self, name, rate_limit, local_address=None, remote_pool=None):
         st = self._state()
@@ -509,6 +517,7 @@ class DemoRouterClient(BaseRouterClient):
             "ip/dhcp-server/lease": self.dhcp_leases(),
             "ip/arp": [{"address": l["address"], "mac-address": l["mac"], "interface": "bridge"} for l in self.dhcp_leases()],
             "ppp/active": self.active_ppp(),
+            "queue/simple": self._demo_queues(st),
             "ppp/secret": [{"name": n, "profile": v.get("profile"), "disabled": v.get("disabled"), "password": "••••"}
                            for n, v in st.get("ppp_secrets", {}).items()],
             "ip/hotspot/active": self.active_hotspot(),
@@ -522,6 +531,24 @@ class DemoRouterClient(BaseRouterClient):
         }
         return [{**r, "simulated": True} for r in sample.get(path, [])]
 
+
+    def _demo_queues(self, st):
+        """A dynamic queue per connected login, like RouterOS makes for PPPoE: limit from its profile, live rate waving."""
+        out = []
+        for i, s in enumerate(self.active_ppp()):
+            secret = st["ppp_secrets"].get(s["name"], {})
+            limit = (st["ppp_profiles"].get(secret.get("profile"), {}) or {}).get("rate_limit")
+            if not limit:
+                from .models import PPPoEAccount
+
+                limit = (PPPoEAccount.objects.filter(username=s["name"]).values_list("applied_rate", flat=True).first()
+                         or "5M/10M")
+            up_lim, down_lim = (limit.split(" ")[0].split("/") + ["10M"])[:2]
+            down = max(0.0, (_rate_mbps(down_lim) or 10) * (0.15 + 0.6 * abs(math.sin(time.time() / 7 + i))))
+            up = max(0.0, (_rate_mbps(up_lim) or 5) * (0.05 + 0.25 * abs(math.sin(time.time() / 11 + i))))
+            out.append({"name": f"<pppoe-{s['name']}>", "target": f"<pppoe-{s['name']}>", "max-limit": f"{up_lim}/{down_lim}",
+                        "rate": f"{int(up * 1_000_000)}/{int(down * 1_000_000)}", "dynamic": "true"})
+        return out
 
     def replace_policy_rules(self, tag, rules):
         st = self._state()
@@ -552,6 +579,12 @@ def check_readable(path):
     if path not in READABLE:
         raise IntegrationError(f"NetPilot doesn't read '{path}' from routers.", kind="mikrotik", retryable=False)
     return path
+
+
+def _rate_mbps(v):
+    from .speedcheck import _mbps
+
+    return _mbps(v)
 
 
 AGENT_FRESH_SECONDS = 300  # a router whose agent hasn't reported for 5 minutes is treated as unreachable

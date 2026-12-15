@@ -1194,3 +1194,19 @@ class RouterChoicesView(views.APIView):
         rows = [{"id": r.id, "name": r.name, "role": r.role, "status": r.status}
                 for r in Router.objects.order_by("name").only("id", "name", "role", "status")]
         return response.Response({"count": len(rows), "results": rows})
+
+
+class CustomerSpeedCheckView(views.APIView):
+    """Live speed, the router's speed limit and line quality for one home customer, read from their MikroTik."""
+
+    def get(self, request):
+        from apps.customers.models import Customer
+        from apps.ops.views import need
+
+        from . import speedcheck
+
+        need(request.user, "network.view", "customers.view", "support.view")
+        cust = Customer.objects.filter(pk=to_int(request.query_params.get("customer"), 0)).first()
+        if not cust:
+            raise ValidationError({"customer": "Choose a customer."})
+        return response.Response(speedcheck.customer_speed(cust, ping=request.query_params.get("ping", "1") != "0"))

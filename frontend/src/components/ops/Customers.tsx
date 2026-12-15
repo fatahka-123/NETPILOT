@@ -3,6 +3,7 @@
  *  and its Recharge / Edit / Sync / Send message / passwords actions. Service only ever starts from a payment
  *  (or the one-off installation-day access) — the server enforces it. */
 import dynamic from "next/dynamic";
+import { SpeedCheck } from "@/components/ops/SpeedCheck";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
@@ -428,7 +429,7 @@ export function CustomerProfile({ id, extraTabs = [] }: { id: string; extraTabs?
   ];
   const tabs = [
     { value: "orders", label: `${c.orders.length} Order history` }, { value: "activations", label: `${c.activations.length} Activation history` },
-    { value: "traffic", label: "Traffic monitor" }, { value: "usage", label: "Data usage" }, { value: "messages", label: "Notifications" }, { value: "fup", label: "FUP" },
+    { value: "speed", label: "Check speed" }, { value: "traffic", label: "Traffic monitor" }, { value: "usage", label: "Data usage" }, { value: "messages", label: "Notifications" }, { value: "fup", label: "FUP" },
     { value: "timeline", label: "Timeline" }, ...extraTabs.map((t) => ({ value: t.value, label: t.label })),
   ];
   return (
@@ -476,6 +477,7 @@ export function CustomerProfile({ id, extraTabs = [] }: { id: string; extraTabs?
           {tab === "activations" && <Card><Table rows={c.activations} noDetails empty="No activations yet." columns={[{ key: "invoice", label: "Invoice" }, { key: "username", label: "Username" }, { key: "plan", label: "Plan name" },
             { key: "price", label: "Plan price", render: (a: any) => money(a.price) }, { key: "type", label: "Type", render: (a: any) => TYPES.find((t) => t.value === a.type)?.label.split(" (")[0] || a.type }, { key: "created_at", label: "Created on", render: (a: any) => dt(a.created_at) },
             { key: "expires_on", label: "Expires on", render: (a: any) => a.expires_on ? dt(a.expires_on) : "—" }, { key: "method", label: "Method" }]} /></Card>}
+          {tab === "speed" && <SpeedCheck customerId={id} />}
           {tab === "traffic" && <Traffic id={id} />}
           {tab === "usage" && <div className="space-y-4">
             <div className="flex justify-end"><button className="text-sm link" onClick={() => setUsageSplit(!usageSplit)}>{usageSplit ? "Hide upload & download" : "Show upload & download"}</button></div>

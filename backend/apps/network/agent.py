@@ -121,5 +121,11 @@ def handle_report(tok, data):
     watch = {}
     for ap in AccessPoint.objects.filter(router__in=list(by_id), monitoring_enabled=True).exclude(ip_address=None):
         watch.setdefault(str(ap.router_id), []).append(ap.ip_address)
+    from .speedcheck import watch_addresses  # customers someone is checking the speed of (for 10 minutes)
+
+    for rid in by_id:
+        for ip in watch_addresses(rid):
+            if ip not in watch.setdefault(str(rid), []):
+                watch[str(rid)].append(ip)
     return {"commands": out, "applied": applied, "failed": failed, "watch": watch,
             "routers": [{"id": r.pk, "name": r.name, "host": r.host} for r in routers]}
