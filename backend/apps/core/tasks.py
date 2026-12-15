@@ -66,10 +66,14 @@ def ops_minutely():
 
 @shared_task
 def ops_hourly():
-    """Daily router backups (once a day each), recurring expenses, daily auto-restarts are checked every 5 min."""
+    """Daily router backups (once a day each), recurring expenses, deleting router readings older than 35 days and integration call logs older than 30;
+    daily auto-restarts are checked every 5 min."""
+    from apps.core.integrations import prune_logs
+    from apps.network.monitoring import prune_samples
     from apps.ops import services
 
-    return {"backups": services.backup_all(), "recurring": services.process_recurring()}
+    return {"backups": services.backup_all(), "recurring": services.process_recurring(), "old_readings_removed": prune_samples(),
+            "old_integration_logs_removed": prune_logs()}
 
 
 @shared_task

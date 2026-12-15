@@ -1,5 +1,6 @@
 """Helpers for the central integration layer: mode resolution, call logging, status tracking."""
 import time
+from datetime import timedelta
 from contextlib import contextmanager
 
 from django.conf import settings
@@ -50,3 +51,18 @@ def logged_call(kind, action, *, mode=None, request_summary=None, integration=No
             duration_ms=int((time.monotonic() - started) * 1000),
         )
         IntegrationConfig.objects.filter(kind=kind).update(status="ok", last_success_at=timezone.now())
+
+
+INTEGRATION_LOG_DAYS = 30  # technical log of every router/M-Pesa/SMS call: written several times a minute
+
+
+def prune_logs(days=INTEGRATION_LOG_DAYS, batch=5000):
+    """Delete integration call records older than `days`, a few thousand at a time, so the table can't fill the
+    database. (Payments, audit logs, tickets and other records with legal retention rules are not touched.)"""
+    cutoff = timezone.now() - timedelta(days=days)
+    removed = 0
+    while True:
+        ids = list(IntegrationLog.objects.filter(created_at__lt=cutoff).values_list("pk", flat=True)[:batch])
+        if not ids:
+            return removed
+        removed += IntegrationLog.objects.filter(pk__in=ids).delete()[0]

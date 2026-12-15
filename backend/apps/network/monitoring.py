@@ -258,10 +258,32 @@ def availability(source_type, source_id, days=30):
     from apps.core.models import IntegrationLog  # noqa: F401
 
     if source_type == "router":
-        expected = days * 24 * 60
-        got = MetricSample.objects.filter(source_type="router", source_id=source_id, metric="cpu", recorded_at__gte=since).count()
-        return round(min(100.0, 100.0 * got / expected), 2) if expected else None
+        # Count from the first reading if the router is newer than the window (a router added 8 days ago that was
+        # never down is 100%, not 8/30 = 27%). One reading per minute while it answers.
+        readings = MetricSample.objects.filter(source_type="router", source_id=source_id, metric="cpu")
+        first = readings.order_by("recorded_at").values_list("recorded_at", flat=True).first()
+        if first is None:
+            return None
+        start = max(since, first)
+        expected = max(60.0, (timezone.now() - start).total_seconds() / 60)
+        got = readings.filter(recorded_at__gte=start).count()
+        return round(min(100.0, 100.0 * got / expected), 2)
     return None
+
+
+SAMPLE_RETENTION_DAYS = 35  # graphs show up to 48 h, availability 30 days: older per-minute readings are deleted
+
+
+def prune_samples(days=SAMPLE_RETENTION_DAYS, batch=5000):
+    """Delete per-minute readings older than `days`, a few thousand at a time (short locks on the live database).
+    Without this the table grows by ~1.3 million rows a month and would fill the database."""
+    cutoff = timezone.now() - timedelta(days=days)
+    removed = 0
+    while True:
+        ids = list(MetricSample.objects.filter(recorded_at__lt=cutoff).values_list("pk", flat=True)[:batch])
+        if not ids:
+            return removed
+        removed += MetricSample.objects.filter(pk__in=ids).delete()[0]
 
 
 def network_overview():
