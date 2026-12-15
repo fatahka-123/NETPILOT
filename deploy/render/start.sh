@@ -69,19 +69,23 @@ for _ in range(60):  # wait for the API to come up
 start, ok = time.time(), 0
 pages = ["/api/v1/ops/insights/dashboard/", "/api/v1/ops/reports/dashboard/", "/api/v1/analytics/executive/",
          "/api/v1/core/security-alerts/summary/", "/api/v1/ops/insights/analytics/", "/api/v1/notifications/inbox/unread_count/"]
-headers = {"Authorization": f"Bearer {RefreshToken.for_user(user).access_token}"} if user else {}
+# Look like a request that came through Caddy (secure, for the public address), or Django redirects it to https.
+headers = {"X-Forwarded-Proto": "https", "Host": os.environ.get("RENDER_EXTERNAL_HOSTNAME") or "localhost"}
+if user:
+    headers["Authorization"] = f"Bearer {RefreshToken.for_user(user).access_token}"
+problem = ""
 for path in pages:
     try:
         urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:8000" + path, headers=headers), timeout=30)
         ok += 1
-    except Exception:
-        pass
+    except Exception as e:
+        problem = problem or f" (first problem: {path} {getattr(e, 'code', '') or e})"
 for path in ["/login", "/admin", "/portal"]:
     try:
         urllib.request.urlopen("http://127.0.0.1:3000" + path, timeout=30)
     except Exception:
         pass
-print(f"Warm-up: {ok}/{len(pages)} pages ready in {time.time() - start:.1f}s")
+print(f"Warm-up: {ok}/{len(pages)} pages ready in {time.time() - start:.1f}s{problem}")
 PY
 ) &
 # Optional (MPESA_SELFTEST=1): once the site is up, check that Safaricom's confirmations reach it. Off by default so
