@@ -60,6 +60,23 @@ from .serializers import (
 from .services import topology
 
 
+
+def bucketed_series(qs, hours, points=None):
+    """Graph series with at most `points` readings each (default 288: one per 5 minutes over a day). Readings are
+    averaged per step, so a day of per-minute samples doesn't send (and make the browser draw) thousands of points."""
+    points = max(10, min(to_int(points, 288), 2000))
+    step = max(60.0, hours * 3600 / points)
+    buckets = {}
+    for metric, at, value, simulated in qs.values_list("metric", "recorded_at", "value", "is_simulated").iterator():
+        b = buckets.setdefault((metric, int(at.timestamp() // step)), [at, 0.0, 0, False])
+        b[1] += value or 0
+        b[2] += 1
+        b[3] = b[3] or simulated
+    series = {}
+    for (metric, _), (at, total, n, simulated) in sorted(buckets.items()):
+        series.setdefault(metric, []).append({"t": at, "v": round(total / n, 3), "simulated": simulated})
+    return series
+
 class NetworkViewSet(NetPilotViewSet):
     module = "network"
     audit_category = "network"
@@ -82,9 +99,7 @@ class StarlinkTerminalViewSet(NetworkViewSet):
         hours = to_int(request.query_params.get("hours"), 24)
         qs = MetricSample.objects.filter(source_type="starlink", source_id=t.pk,
                                          recorded_at__gte=timezone.now() - timedelta(hours=hours)).order_by("recorded_at")
-        series = {}
-        for s in qs:
-            series.setdefault(s.metric, []).append({"t": s.recorded_at, "v": s.value, "simulated": s.is_simulated})
+        series = bucketed_series(qs, hours, request.query_params.get("points"))
         interruptions = NetworkAlert.objects.filter(terminal=t, kind="upstream",
                                                     created_at__gte=timezone.now() - timedelta(hours=hours)).count()
         return response.Response({"series": series, "interruptions": interruptions,
@@ -198,9 +213,7 @@ class RouterViewSet(NetworkViewSet):
         hours = to_int(request.query_params.get("hours"), 24)
         qs = MetricSample.objects.filter(source_type="router", source_id=router.pk,
                                          recorded_at__gte=timezone.now() - timedelta(hours=hours)).order_by("recorded_at")
-        series = {}
-        for s in qs:
-            series.setdefault(s.metric, []).append({"t": s.recorded_at, "v": s.value, "simulated": s.is_simulated})
+        series = bucketed_series(qs, hours, request.query_params.get("points"))
         return response.Response({"series": series, "availability_30d": monitoring.availability("router", router.pk)})
 
     @decorators.action(detail=True, methods=["post"])

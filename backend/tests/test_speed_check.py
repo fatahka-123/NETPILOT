@@ -65,3 +65,23 @@ def test_fast_live_reading_and_customer_device_tests(seeded):
     assert tests[0]["download_mbps"] == 8.2 and tests[0]["percent_of_plan"] == 82
     full = c.get(f"/api/v1/network/speed-check/?customer={cust.pk}&ping=0").json()
     assert full["device_tests"][0]["id"] == tests[0]["id"]
+
+
+def test_router_graphs_send_at_most_one_point_per_5_minutes(seeded):
+    """A day of per-minute readings is averaged to ≤288 points per graph (sending ~1,440 froze the router page)."""
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    from apps.network.models import MetricSample, Router
+
+    router = Router.objects.first()
+    MetricSample.objects.filter(source_type="router", source_id=router.pk).delete()
+    now = timezone.now()
+    MetricSample.objects.bulk_create(
+        [MetricSample(source_type="router", source_id=router.pk, metric=m, value=v, recorded_at=now - timedelta(minutes=i))
+         for i in range(1, 1440) for m, v in (("cpu", 20.0), ("memory", 40.0))])
+    c = login("owner@demo.netpilot.co.ke")
+    d = c.get(f"/api/v1/network/routers/{router.pk}/metrics/?hours=24").json()
+    assert 250 <= len(d["series"]["cpu"]) <= 290 and len(d["series"]["memory"]) <= 290
+    assert all(p["v"] == 20.0 for p in d["series"]["cpu"])

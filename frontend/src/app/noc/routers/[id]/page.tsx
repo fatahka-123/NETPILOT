@@ -1,7 +1,7 @@
 "use client";
 import { useParams, usePathname, useRouter } from "next/navigation";
 import { DeleteRouterDialog, useCanDeleteRouter } from "@/components/ops/DeleteRouter";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Lines } from "@/components/Charts";
 import { Alert, Badge, Button, Card, DemoBadge, Field, Input, Loading, PageHeader, Stat, Table, useToast } from "@/components/ui";
 import { download, post } from "@/lib/api";
@@ -25,11 +25,19 @@ export default function RouterDetail() {
   const al = useApi<any>(`/network/alerts/?router=${id}`);
   const [sessions, setSessions] = useState<any>(null);
   const [ping, setPing] = useState({ address: "", result: null as any });
+  // Built once per download (a day of per-minute readings is ~1,400 points per graph): rebuilding a series for every
+  // point froze the page on routers with a full day of history.
+  const { merged, traffic } = useMemo(() => {
+    const fmt = new Intl.DateTimeFormat([], { hour: "2-digit", minute: "2-digit" });
+    const series = (k: string) => (m.data?.series?.[k] ?? []).map((p: any) => ({ t: fmt.format(new Date(p.t)), v: Number(p.v) || 0 }));
+    const cpu = series("cpu"), mem = series("memory"), rx = series("rx_bps");
+    return {
+      merged: cpu.map((p: any, i: number) => ({ t: p.t, cpu: +p.v.toFixed(1), mem: mem[i] ? +mem[i].v.toFixed(1) : undefined })),
+      traffic: rx.map((p: any) => ({ t: p.t, mbps: +(p.v / 1e6).toFixed(1) })),
+    };
+  }, [m.data]);
   if (r.loading || !r.data) return <Loading />;
   const d = r.data;
-  const series = (k: string) => (m.data?.series?.[k] ?? []).map((p: any) => ({ t: new Date(p.t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }), v: +p.v.toFixed(1) }));
-  const merged = series("cpu").map((p: any, i: number) => ({ ...p, cpu: p.v, mem: series("memory")[i]?.v }));
-  const traffic = series("rx_bps").map((p: any) => ({ t: p.t, mbps: +(p.v / 1e6).toFixed(1) }));
   return (
     <div>
       <PageHeader back={back} title={<span className="flex items-center gap-3">{d.name}<Badge>{d.status}</Badge></span>} subtitle={`${d.model || ""} · RouterOS ${d.routeros_version || "?"} · ${d.host}`}

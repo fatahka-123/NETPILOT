@@ -313,9 +313,12 @@ export default function AppShell({ nav, children, portal, allow, favourites = []
     .sort((a, b) => b.href.length - a.href.length)[0];
   const blocked = !!page?.code && !allowed(page.code);
   const firstAllowed = visible[0]?.items[0];
-  const isActive = (href: string) => path === href || (href.split("/").length > 2 && path.startsWith(href + "/"));
   const collapsible = all.length > COLLAPSE_AT;
   const allVisible = visible.flatMap((g) => g.items);
+  // Highlight only the closest menu item: on /admin/hotspot/routers/1, "Hotspot routers" and not also "Hotspot overview".
+  const matches = (href: string) => path === href || (href.split("/").length > 2 && path.startsWith(href + "/"));
+  const activeHref = allVisible.filter((i) => matches(i.href)).sort((a, b) => b.href.length - a.href.length)[0]?.href;
+  const isActive = (href: string) => href === activeHref;
   const favGroup: NavGroup[] = collapsible && favs.length ? [{ title: "Favourites", icon: Star,
     items: favs.map((h) => allVisible.find((i) => i.href === h)).filter(Boolean) as NavItem[] }].filter((g) => g.items.length) : [];
   const q = menuQ.trim().toLowerCase();
