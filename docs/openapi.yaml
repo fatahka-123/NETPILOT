@@ -84323,6 +84323,9 @@ components:
         mfa_enabled:
           type: boolean
           readOnly: true
+        mfa_setup_required:
+          type: string
+          readOnly: true
         marketing_consent:
           type: boolean
         privacy_consent_at:
@@ -84355,6 +84358,7 @@ components:
       - is_demo
       - last_login
       - mfa_enabled
+      - mfa_setup_required
       - permissions
       - role_label
     StaffUserRequest:
@@ -86094,6 +86098,9 @@ components:
         mfa_enabled:
           type: boolean
           readOnly: true
+        mfa_setup_required:
+          type: string
+          readOnly: true
         marketing_consent:
           type: boolean
         privacy_consent_at:
@@ -86128,6 +86135,7 @@ components:
       - is_demo
       - last_login
       - mfa_enabled
+      - mfa_setup_required
       - permissions
       - phone_verified
       - privacy_consent_at
