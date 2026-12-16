@@ -35,6 +35,12 @@ class Command(BaseCommand):
             user.role, user.is_staff, user.is_superuser, user.is_active = "super_admin", True, True, True
             if not user.check_password(password):
                 user.set_password(password)
+            if os.environ.get("NETPILOT_ADMIN_RESET_2FA", "").lower() == "true" and user.mfa_enabled:
+                # Lost phone: set NETPILOT_ADMIN_RESET_2FA=true on Render, restart, set up 2-step sign-in again,
+                # then delete the setting.
+                user.mfa_enabled, user.mfa_secret = False, ""
+                audit("auth.mfa_reset", category="security", target=user, metadata={"source": "NETPILOT_ADMIN_RESET_2FA"})
+                self.stdout.write(self.style.WARNING("Owner 2-step sign-in was reset (NETPILOT_ADMIN_RESET_2FA). Remove that setting."))
             user.save()
         if created:
             audit("account.owner_bootstrapped", category="security", target=user, metadata={"source": "environment"})

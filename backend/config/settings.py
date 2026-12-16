@@ -167,6 +167,14 @@ STATIC_ROOT = BASE_DIR / "staticfiles"
 NETPILOT_DJANGO_ADMIN = env_bool("NETPILOT_DJANGO_ADMIN", False)
 # Real customers: no simulated payments, no demo sign-ins, no demo data (see apps/core/live.py).
 NETPILOT_LIVE = env_bool("NETPILOT_LIVE", False)
+# Security (on by default on the real server, off for local development and tests unless switched on):
+# - demo accounts (…@demo.netpilot.co.ke share one password) can't sign in;
+# - staff must use 2-step sign-in (authenticator app) before they can use NetPilot;
+# - risky sign-ins (owner/admin from a new place, locked staff accounts) send a phone alert to NETPILOT_ALERT_TOPIC.
+DEMO_ACCOUNTS_ENABLED = env_bool("NETPILOT_DEMO_ACCOUNTS", ENVIRONMENT != "production")
+REQUIRE_STAFF_MFA = env_bool("NETPILOT_REQUIRE_STAFF_MFA", ENVIRONMENT == "production")
+ALERT_TOPIC = env("NETPILOT_ALERT_TOPIC", "")
+ALERT_URL = env("NETPILOT_ALERT_URL", "https://ntfy.sh")
 # SMS/email/WhatsApp go out in the background after the triggering change is saved (tests send inline).
 NETPILOT_ASYNC_DELIVERY = env_bool("NETPILOT_ASYNC_DELIVERY", True)
 MEDIA_URL = "/media/"
@@ -179,7 +187,7 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 # ---------------------------------------------------------------- REST / auth
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
-        "apps.accounts.authentication.NetPilotJWTAuthentication",
+        "apps.accounts.authentication.StaffMFAJWTAuthentication",
         "rest_framework.authentication.SessionAuthentication",
     ],
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],

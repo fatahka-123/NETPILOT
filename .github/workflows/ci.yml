@@ -1,6 +1,6 @@
 name: CI
 on:
-  push: { branches: [main, develop] }
+  push: { branches: [develop] }   # main only receives develop commits that already passed (release.yml)
   pull_request:
 
 jobs:

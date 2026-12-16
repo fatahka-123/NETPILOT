@@ -208,6 +208,10 @@ export async function api<T = any>(path: string, opts: RequestInit & { json?: an
   const text = await res.text();
   if (looksLikePage(res, text)) throw new ApiError(res.status || 503, SERVER_BUSY);
   const data = text ? (() => { try { return JSON.parse(text); } catch { return text; } })() : null;
+  if (res.status === 403 && data?.error === "mfa_setup_required" && typeof window !== "undefined"
+      && window.location.pathname !== "/setup-2fa") {
+    window.location.assign(`/setup-2fa?next=${encodeURIComponent(window.location.pathname)}`);
+  }
   if (!res.ok) throw new ApiError(res.status, res.status >= 500 && typeof data === "string" ? SERVER_BUSY : data);
   return data as T;
 }

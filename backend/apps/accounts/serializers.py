@@ -32,14 +32,20 @@ class UserSerializer(serializers.ModelSerializer):
     full_name = serializers.CharField(source="get_full_name", read_only=True)
     permissions = serializers.SerializerMethodField()
     role_label = serializers.CharField(source="get_role_display", read_only=True)
+    mfa_setup_required = serializers.SerializerMethodField()
 
     class Meta:
         model = User
         fields = ["id", "email", "phone", "first_name", "last_name", "full_name", "role", "role_label", "language",
-                  "is_active", "phone_verified", "email_verified", "mfa_enabled", "marketing_consent",
+                  "is_active", "phone_verified", "email_verified", "mfa_enabled", "mfa_setup_required", "marketing_consent",
                   "privacy_consent_at", "date_joined", "last_login", "permissions", "is_demo", "ui_settings"]
         read_only_fields = ["role", "is_active", "phone_verified", "email_verified", "mfa_enabled",
                             "privacy_consent_at", "date_joined", "last_login", "is_demo"]
+
+    def get_mfa_setup_required(self, obj):
+        from .services import mfa_setup_required
+
+        return mfa_setup_required(obj)
 
     def validate_ui_settings(self, value):
         """Only known look-and-layout choices are stored; anything else is refused."""

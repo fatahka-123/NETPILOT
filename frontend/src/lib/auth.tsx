@@ -7,7 +7,7 @@ import { canOpen, portalFor } from "./portals";
 
 export type User = {
   id: number; email: string; phone: string; first_name: string; last_name: string; full_name: string;
-  role: string; role_label: string; permissions: string[]; mfa_enabled: boolean; language: string; is_demo: boolean;
+  role: string; role_label: string; permissions: string[]; mfa_enabled: boolean; mfa_setup_required?: boolean; language: string; is_demo: boolean;
   ui_settings?: Record<string, any>;
 };
 
@@ -67,6 +67,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [fitTo]);
 
   useEffect(() => { reload(); }, [reload]);
+  // Staff who must turn on 2-step sign-in see only the setup page until they do.
+  useEffect(() => {
+    if (user?.mfa_setup_required && path !== "/setup-2fa" && portalFor(path)) {
+      window.location.assign(`/setup-2fa?next=${encodeURIComponent(path)}`);
+    }
+  }, [user, path]);
   // Moving to another portal inside this tab: use the account that belongs there.
   useEffect(() => {
     if (loading || !user || !portalFor(path) || canOpen(path, user)) return;

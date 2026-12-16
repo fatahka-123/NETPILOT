@@ -59,6 +59,11 @@ def is_demo_email(email):
     return str(email or "").lower().endswith(DEMO_DOMAIN)
 
 
+def demo_accounts_off():
+    """Demo accounts can't sign in on a live system, or on the real server unless NETPILOT_DEMO_ACCOUNTS=true."""
+    return live_mode() or not getattr(settings, "DEMO_ACCOUNTS_ENABLED", True)
+
+
 def lock_demo_accounts():
     """Switch off every demo account (their passwords are published in the demo guide)."""
     from apps.accounts.models import User

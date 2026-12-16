@@ -72,10 +72,10 @@ class LoginView(views.APIView):
         s.is_valid(raise_exception=True)
         email = s.validated_data["email"].lower()
         user = User.objects.filter(email__iexact=email).first()
-        from apps.core.live import is_demo_email, live_mode
+        from apps.core.live import demo_accounts_off, is_demo_email
 
-        if user and live_mode() and is_demo_email(user.email):
-            user = None  # demo passwords are public: never accepted on a live system
+        if user and demo_accounts_off() and is_demo_email(user.email):
+            user = None  # demo accounts share one password: never accepted on the real server
         generic = {"error": "invalid_credentials", "detail": "Invalid email or password."}
         if not user or not user.is_active:
             services.record_login(None, "login_failed", request, email)
@@ -96,10 +96,14 @@ class LoginView(views.APIView):
                 return response.Response({"error": "mfa_invalid", "detail": "Invalid authenticator code."}, status=401)
         user.failed_logins = 0
         user.save(update_fields=["failed_logins"])
+        services.alert_if_new_place(user, request)
         services.record_login(user, "login_success", request, email)
         if user.is_staff_member:
             audit("auth.staff_login", category="auth", target=user, actor=user)
-        return response.Response(issue_tokens(user, request))
+        tokens = issue_tokens(user, request)
+        if services.mfa_setup_required(user):
+            tokens["mfa_setup_required"] = True  # the app sends them to /setup-2fa before anything else
+        return response.Response(tokens)
 
 
 class RefreshView(views.APIView):

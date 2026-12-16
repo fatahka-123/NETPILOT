@@ -20,6 +20,8 @@ elif [ "$SEED_DEMO" = "true" ]; then
     python manage.py seed_demo
   fi
 fi
+# Demo accounts share one password: switched off on the real server (NETPILOT_DEMO_ACCOUNTS=true turns them back on).
+python -c "import django,os;os.environ.setdefault('DJANGO_SETTINGS_MODULE','config.settings');django.setup();from apps.core.live import demo_accounts_off,lock_demo_accounts;print('Demo accounts:', 'switched off (%d locked now)' % lock_demo_accounts() if demo_accounts_off() else 'allowed')"
 python manage.py ensure_admin              # owner account from NETPILOT_ADMIN_* (recreated each boot)
 python manage.py ensure_accounts           # real portal accounts from NETPILOT_ACCOUNTS (recreated each boot)
 # Sign-in self-check (passwords never printed): confirms the accounts handed out actually work.
@@ -29,6 +31,11 @@ os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings"); django.setup
 from django.contrib.auth import authenticate
 for label, email, pw in (("owner", os.environ.get("NETPILOT_ADMIN_EMAIL", ""), os.environ.get("NETPILOT_ADMIN_PASSWORD", "")),
                          ("demo", "owner@demo.netpilot.co.ke", os.environ.get("NETPILOT_DEMO_PASSWORD", ""))):
+    if label == "demo":
+        from apps.core.live import demo_accounts_off
+        if demo_accounts_off():
+            print("Sign-in self-check [demo]: skipped (demo accounts are switched off)")
+            continue
     if email and pw:
         print(f"Sign-in self-check [{label}]: {'OK' if authenticate(email=email, password=pw) else 'FAILED'}")
 import json

@@ -16,11 +16,14 @@ SUBPROTOCOL = "netpilot.jwt"
 def _user_from_token(token):
     from apps.accounts.authentication import NetPilotJWTAuthentication as JWTAuthentication
 
+    from apps.accounts.services import mfa_setup_required
+
     try:
         auth = JWTAuthentication()
-        return auth.get_user(auth.get_validated_token(token))
+        user = auth.get_user(auth.get_validated_token(token))
     except Exception:
         return AnonymousUser()
+    return AnonymousUser() if mfa_setup_required(user) else user  # staff must turn on 2-step sign-in first
 
 
 class JWTAuthMiddleware:
