@@ -35,6 +35,16 @@ export function useApi<T = any>(path: string | null, deps: any[] = []) {
 /** Portal-wide auto-refresh: every `ms` while the tab is visible, and right away when the tab comes back into view.
  *  It pauses as soon as the user types in any form on the page (so nothing they've entered is ever overwritten)
  *  and resumes after they save, leave the page, or click "resume". Users can also switch it off entirely. */
+/** A page with changes the user hasn't saved yet (ticked boxes, picked days…) tells the auto-refresh to wait, so a
+ *  background refresh never wipes them. Clicks on buttons aren't "typing", so pages say it themselves. */
+export const EDITING_EVENT = "netpilot:unsaved-edits";
+export function useUnsavedEdits(dirty: boolean) {
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent(EDITING_EVENT, { detail: dirty }));
+    return () => { if (dirty) window.dispatchEvent(new CustomEvent(EDITING_EVENT, { detail: false })); };
+  }, [dirty]);
+}
+
 export function useAutoRefresh(ms = 15000, path = "") {
   const [enabled, setEnabled] = useState(true);
   const [editing, setEditing] = useState(false);
@@ -55,9 +65,11 @@ export function useAutoRefresh(ms = 15000, path = "") {
           && !el.closest("[data-no-edit-pause]")) setEditing(true);
     };
     const saved = () => setTimeout(() => setEditing(false), 1500);
+    const unsaved = (e: Event) => setEditing(!!(e as CustomEvent).detail);
     document.addEventListener("input", typed, true);
     document.addEventListener("submit", saved, true);
-    return () => { document.removeEventListener("input", typed, true); document.removeEventListener("submit", saved, true); };
+    window.addEventListener(EDITING_EVENT, unsaved);
+    return () => { document.removeEventListener("input", typed, true); document.removeEventListener("submit", saved, true); window.removeEventListener(EDITING_EVENT, unsaved); };
   }, []);
   useEffect(() => {
     if (!enabled || editing) return;

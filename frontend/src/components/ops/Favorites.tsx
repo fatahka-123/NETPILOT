@@ -11,7 +11,7 @@ import { Alert, Badge, Button, Card, ErrorState, Field, Input, Loading, Modal, P
 import { API_BASE, api, download, post, tokens, upload } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { dt, kes, num, money } from "@/lib/format";
-import { useApi } from "@/lib/hooks";
+import { useApi, useUnsavedEdits } from "@/lib/hooks";
 import { QRCodeSVG } from "qrcode.react";
 
 const err = (e: any) => e?.message || "Something went wrong";
@@ -24,14 +24,17 @@ export function AutoNotifications() {
   const { data, loading, reload } = useApi<any>("/ops/auto-notifications/");
   const [msgs, setMsgs] = useState<any[] | null>(null);
   const [s, setS] = useState<any>(null);
-  useEffect(() => { if (data) { setMsgs(data.messages); setS({ ...data.settings, reminder_days: data.settings.reminder_days.map((d: number) => +d.toFixed(2)).join(", ") }); } }, [data]);
+  // Only take the server's copy while nothing is being edited: a background refresh must not undo unsaved changes.
+  const [dirty, setDirty] = useState(false);
+  useUnsavedEdits(dirty);
+  useEffect(() => { if (data && !dirty) { setMsgs(data.messages); setS({ ...data.settings, reminder_days: data.settings.reminder_days.map((d: number) => +d.toFixed(2)).join(", ") }); } }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
   if (loading || !msgs || !s) return <Loading />;
   const save = async () => {
-    try { await post("/ops/auto-notifications/", { ...s, reminder_days: String(s.reminder_days).split(",").map((x) => parseFloat(x)).filter((x) => x > 0), messages: msgs }); toast("Saved", "success"); reload(); }
+    try { await post("/ops/auto-notifications/", { ...s, reminder_days: String(s.reminder_days).split(",").map((x) => parseFloat(x)).filter((x) => x > 0), messages: msgs }); toast("Saved", "success"); setDirty(false); reload(); }
     catch (e) { toast(err(e), "error"); }
   };
   return (
-    <div className="space-y-6">
+    <div className="space-y-6" onChangeCapture={() => setDirty(true)}>
       <PageHeader title="Automatic messages & reminders" subtitle="Every message NetPilot sends by itself: edit the words, switch any off, and choose when reminders go out." actions={<Button onClick={save}>Save all</Button>} />
       <Alert tone="info">Symbols like ™ © €, curly quotes, dashes and emojis are changed to plain text before an SMS is sent (they would make each SMS cost more and some networks drop them). WhatsApp messages go as typed. Use <code>[[name]]</code> or <code>{"{name}"}</code> for the customer's details.</Alert>
       <Card title="When and how">

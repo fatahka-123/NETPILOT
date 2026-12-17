@@ -12,7 +12,7 @@ import { Alert, Badge, Button, ErrorState, Input, Loading, Modal, Select, useToa
 import { api, del, patch, post } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { dt } from "@/lib/format";
-import { useApi } from "@/lib/hooks";
+import { useApi, useUnsavedEdits } from "@/lib/hooks";
 
 type Kind = "hotspot" | "pppoe" | "static";
 const err = (e: any) => e?.message || "Something went wrong";
@@ -636,9 +636,13 @@ const DAY_NAME: Record<string, string> = { "6": "Sun", "0": "Mon", "1": "Tue", "
 function useOptions() {
   const res = useApi<any>("/catalog/plans/options/");
   const [rows, setRows] = useState<any[] | null>(null);
-  useEffect(() => { if (res.data) setRows(res.data.results.map((r: any) => ({ ...r }))); }, [res.data]);
-  const set = (id: number, k: string, v: any) => setRows((rs) => (rs || []).map((r) => (r.id === id ? { ...r, [k]: v } : r)));
-  return { ...res, rows: rows || [], set };
+  const [dirty, setDirty] = useState(false);
+  useUnsavedEdits(dirty);
+  // A background refresh must never undo what the user just ticked: only take the server's rows when nothing is unsaved.
+  useEffect(() => { if (res.data && !dirty) setRows(res.data.results.map((r: any) => ({ ...r }))); }, [res.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  const set = (id: number, k: string, v: any) => { setDirty(true); setRows((rs) => (rs || []).map((r) => (r.id === id ? { ...r, [k]: v } : r))); };
+  const saved = (data?: any) => { setDirty(false); if (data?.results) setRows(data.results.map((r: any) => ({ ...r }))); else res.reload(); };
+  return { ...res, rows: rows || [], set, dirty, saved };
 }
 
 export function SchedulePlans() {
@@ -648,8 +652,14 @@ export function SchedulePlans() {
   const t = useTable(o.rows, (r) => `${r.name} ${r.router}`, 20);
   if (o.error) return <ErrorState error={o.error} retry={o.reload} />;
   if (!o.data) return <Loading />;
-  const save = async (rows: any[]) => { try { await post("/catalog/plans/options/", { what: "schedule", rows: rows.map((r) => ({ id: r.id, visible_from: r.visible_from || null, visible_until: r.visible_until || null, visible_days: r.visible_days || "" })) }); o.reload(); toast("Schedules saved", "success"); } catch (e) { toast(err(e), "error"); } };
-  const status = (r: any) => (!r.visible_from && !r.visible_until && !r.visible_days ? "Always Visible" : `${r.visible_from ? r.visible_from.slice(0, 5) : "00:00"} - ${r.visible_until ? r.visible_until.slice(0, 5) : "24:00"}${r.visible_days ? ` ${DAYS.filter(([k]) => r.visible_days.includes(k)).map(([k]) => DAY_NAME[k]).join(" ")}` : ""}`);
+  const save = async (rows: any[]) => { try { o.saved(await post("/catalog/plans/options/", { what: "schedule", rows: rows.map((r) => ({ id: r.id, visible_from: r.visible_from || null, visible_until: r.visible_until || null, visible_days: r.visible_days || "" })) })); toast("Schedules saved", "success"); } catch (e) { toast(err(e), "error"); } };
+  const status = (r: any) => {
+    const days = r.visible_days || "";
+    const every = days.length === 0 || days.length === 7;
+    if (!r.visible_from && !r.visible_until && every) return "Always Visible";
+    const time = r.visible_from || r.visible_until ? `${r.visible_from ? r.visible_from.slice(0, 5) : "00:00"} - ${r.visible_until ? r.visible_until.slice(0, 5) : "24:00"}` : "All day";
+    return `${time} · ${every ? "Every day" : DAYS.filter(([k]) => days.includes(k)).map(([k]) => DAY_NAME[k]).join(" ")}`;
+  };
   return (
     <Box title="Schedule Plans">
       <p className="text-sm text-slate-600 dark:text-slate-300">Set when each hotspot plan is visible on the login page. Plans with no schedule are always visible. Supports overnight schedules (e.g. 20:00 to 06:00). You can also restrict plans to specific days of the week.</p>
@@ -659,10 +669,12 @@ export function SchedulePlans() {
         <tbody>{t.slice.map((r: any) => <tr key={r.id}><Td className="font-medium">{r.name}</Td><Td>{r.router}</Td><Td>{Number(r.price)}</Td><Td>{validity(r.minutes)}</Td>
           <Td><Input aria-label={`Visible from ${r.name}`} type="time" className="!py-1" value={r.visible_from?.slice(0, 5) || ""} onChange={(e) => o.set(r.id, "visible_from", e.target.value)} /></Td>
           <Td><Input aria-label={`Visible until ${r.name}`} type="time" className="!py-1" value={r.visible_until?.slice(0, 5) || ""} onChange={(e) => o.set(r.id, "visible_until", e.target.value)} /></Td>
-          <Td><div className="flex gap-0.5">{DAYS.map(([k, l]) => { const on = (r.visible_days || "").includes(k); return <button key={k} type="button" aria-pressed={on} aria-label={`${DAY_NAME[k]} ${r.name}`} onClick={() => o.set(r.id, "visible_days", on ? r.visible_days.replace(k, "") : (r.visible_days || "") + k)}
-            className={clsx("rounded px-1.5 py-0.5 text-[11px]", on ? "bg-electric-500 text-white" : "bg-slate-100 dark:bg-white/10")}>{l}</button>; })}</div></Td>
-          <Td className="whitespace-nowrap text-xs">{status(r)}</Td></tr>)}</tbody></table></div>
+          <Td><div className="flex w-max gap-0.5">{DAYS.map(([k, l]) => { const on = (r.visible_days || "").includes(k); return <button key={k} type="button" aria-pressed={on} aria-label={`${DAY_NAME[k]} ${r.name}`}
+            onClick={(e) => { e.preventDefault(); o.set(r.id, "visible_days", on ? (r.visible_days || "").replace(k, "") : (r.visible_days || "") + k); }}
+            className={clsx("w-7 rounded py-0.5 text-center text-[11px]", on ? "bg-electric-500 text-white" : "bg-slate-100 dark:bg-white/10")}>{l}</button>; })}</div></Td>
+          <Td className="w-44 min-w-[11rem] text-xs leading-5">{status(r)}</Td></tr>)}</tbody></table></div>
       {t.pager}
+      {o.dirty && <p className="mt-3 text-sm font-medium text-amber-600" data-testid="unsaved">You have unsaved changes — click Save Schedules to keep them.</p>}
       {can("hotspot.manage") && <div className="mt-4 flex gap-2"><Button onClick={() => save(o.rows)} data-testid="schedule-save">Save Schedules</Button>
         <Button variant="outline" onClick={async () => { if (await confirmAction("Clear every schedule? All plans become always visible.")) save(o.rows.map((r) => ({ ...r, visible_from: null, visible_until: null, visible_days: "" }))); }}>Clear All</Button></div>}
     </Box>
@@ -675,10 +687,11 @@ export function TvPlans() {
   const o = useOptions();
   const [hide, setHide] = useState<boolean | null>(null);
   const t = useTable(o.rows, (r) => `${r.name} ${r.router}`, 20);
+  useUnsavedEdits(hide !== null);
   if (o.error) return <ErrorState error={o.error} retry={o.reload} />;
   if (!o.data) return <Loading />;
   const hidden = hide ?? o.data.settings.tv_hide_main;
-  const save = async (rows: any[], h: boolean) => { try { await post("/catalog/plans/options/", { what: "tv", rows: rows.map((r) => ({ id: r.id, device_pass: r.device_pass })), tv_hide_main: h }); setHide(null); o.reload(); toast("TV plans saved", "success"); } catch (e) { toast(err(e), "error"); } };
+  const save = async (rows: any[], h: boolean) => { try { o.saved(await post("/catalog/plans/options/", { what: "tv", rows: rows.map((r) => ({ id: r.id, device_pass: r.device_pass })), tv_hide_main: h })); setHide(null); toast("TV plans saved", "success"); } catch (e) { toast(err(e), "error"); } };
   return (
     <Box title="TV Plans">
       <p className="text-sm text-slate-600 dark:text-slate-300">Select which plans appear in the "Connect a smart TV or decoder" list on the hotspot login page. If no plans are selected, all plans will be shown.</p>
@@ -705,7 +718,7 @@ export function AppOnlyPackages() {
   if (o.error) return <ErrorState error={o.error} retry={o.reload} />;
   if (!o.data) return <Loading />;
   const save = async (apply: boolean) => {
-    try { const r = await post("/catalog/plans/options/", { what: "apps", rows: o.rows.map((x) => ({ id: x.id, allowed_apps: x.allowed_apps })), apply }); o.reload();
+    try { const r = await post("/catalog/plans/options/", { what: "apps", rows: o.rows.map((x) => ({ id: x.id, allowed_apps: x.allowed_apps })), apply }); o.saved(r);
       toast(apply ? `Saved and sent to ${r.applied.routers_updated} router(s)${r.applied.routers_failed.length ? `; couldn't reach ${r.applied.routers_failed.join(", ")}` : ""}` : "Saved", apply && r.applied.routers_failed.length ? "error" : "success"); } catch (e) { toast(err(e), "error"); }
   };
   return (
@@ -740,6 +753,7 @@ export function SocialBundles() {
   const [apps, setApps] = useState<string[] | null>(null);
   const [pk, setPk] = useState<number[] | null>(null);
   const t = useTable<any>(data?.packages || [], (p) => p.name, 20);
+  useUnsavedEdits(apps !== null || pk !== null);
   if (error) return <ErrorState error={error} retry={reload} />;
   if (!data) return <Loading />;
   const chosen = apps ?? data.chosen;
