@@ -72,11 +72,11 @@ def collect_starlink():
     return [{"terminal_id": int(terminal), "metrics": {k: v for k, v in metrics.items() if v is not None}}]
 
 
-VERSION = "2.4"
+VERSION = "2.5"
 ALLOWED = {"upsert_ppp_secret", "set_ppp_secret_disabled", "remove_ppp_secret", "kick_active_session", "ensure_ppp_profile",
            "ensure_hotspot_profile", "upsert_hotspot_user", "remove_hotspot_user", "kick_hotspot_device",
            "replace_policy_rules", "poe_cycle", "add_ip_binding", "remove_ip_binding", "set_hotspot_enabled", "reboot",
-           "read_path", "lb_apply", "lb_remove", "apply_tagged"}
+           "read_path", "lb_apply", "lb_remove", "apply_tagged", "remove_walled_garden"}
 READABLE = {"ip/pool", "ip/address", "ip/dhcp-server/lease", "ip/arp", "ip/route", "ip/neighbor", "ip/firewall/nat",
             "ppp/active", "ppp/secret", "ppp/profile", "ip/hotspot", "ip/hotspot/active", "ip/hotspot/user",
             "ip/hotspot/ip-binding", "ip/hotspot/host", "queue/simple", "queue/tree", "interface", "interface/bridge",
@@ -147,6 +147,7 @@ class Router:
                             for s in self.p("ppp", "secret")},
             "hotspot_active": self._hotspot_active(),
             "hotspot_free": self._hotspot_free(),
+            "hotspot_guard": self._hotspot_guard(),
             "wifi_clients": self._wifi_clients(),
             "pings": self._pings(WATCH.get(str(self.cfg["id"]), [])),
             "lb": self._lb(),
@@ -221,6 +222,50 @@ class Router:
         except Exception:  # noqa: BLE001 — router without a hotspot
             pass
         return out
+
+    def _hotspot_guard(self):
+        """The hotspot setup as it is now: sign-in page on or off, free websites, address (DHCP) servers.
+        NetPilot uses it to spot free-internet holes and a router that was reset."""
+        def rows(*p):
+            try:
+                return list(self.p(*p))
+            except Exception:  # noqa: BLE001
+                return None
+
+        def off(r):
+            return str(r.get("disabled")).lower() in ("true", "yes")
+
+        ident = rows("system", "identity")
+        servers, walled, walled_ip, dhcp = (rows("ip", "hotspot"), rows("ip", "hotspot", "walled-garden"),
+                                            rows("ip", "hotspot", "walled-garden", "ip"), rows("ip", "dhcp-server"))
+        out = {"identity": (ident[0].get("name") if ident else "") or "",
+               "servers": None if servers is None else [{"name": r.get("name") or "", "interface": r.get("interface") or "",
+                                                         "disabled": off(r)} for r in servers],
+               "walled": None if walled is None and walled_ip is None else [],
+               "dhcp": None if dhcp is None else [{"name": r.get("name") or "", "interface": r.get("interface") or "",
+                                                   "disabled": off(r)} for r in dhcp]}
+        for kind, rs in (("web", walled), ("ip", walled_ip)):
+            for r in rs or []:
+                if off(r) or str(r.get("action") or "allow").lower() in ("deny", "reject", "drop"):
+                    continue
+                host = r.get("dst-host") or r.get("dst-address") or ""
+                if host:
+                    out["walled"].append({"host": str(host), "kind": kind, "comment": r.get("comment") or ""})
+        return out
+
+    def remove_walled_garden(self, hosts):
+        drop = {str(h).lower() for h in hosts}
+        n = 0
+        for parts in (("ip", "hotspot", "walled-garden"), ("ip", "hotspot", "walled-garden", "ip")):
+            try:
+                path = self.p(*parts)
+                for r in list(path):
+                    if str(r.get("dst-host") or r.get("dst-address") or "").lower() in drop:
+                        path.remove(r[".id"])
+                        n += 1
+            except Exception:  # noqa: BLE001
+                continue
+        return f"{n} removed"
 
     def usage(self, rid, last, now):
         out = []

@@ -65197,6 +65197,15 @@ components:
           description: MAC addresses allowed online without paying (the venue's own
             till, camera or access point), one per line. Anything else that gets free
             access on the router is flagged.
+        allowed_free_sites:
+          type: string
+          description: Websites guests may open before paying besides NetPilot and
+            M-Pesa (one per line). Anything else on the router's free list is removed.
+        trusted_links:
+          type: string
+          description: 'Router ports or bridges that may hand out addresses outside
+            the hotspot: links to your other routers, staff or management networks
+            (one per line).'
         partner:
           type: integer
           nullable: true
@@ -65310,6 +65319,15 @@ components:
           description: MAC addresses allowed online without paying (the venue's own
             till, camera or access point), one per line. Anything else that gets free
             access on the router is flagged.
+        allowed_free_sites:
+          type: string
+          description: Websites guests may open before paying besides NetPilot and
+            M-Pesa (one per line). Anything else on the router's free list is removed.
+        trusted_links:
+          type: string
+          description: 'Router ports or bridges that may hand out addresses outside
+            the hotspot: links to your other routers, staff or management networks
+            (one per line).'
         partner:
           type: integer
           nullable: true
@@ -76984,6 +77002,15 @@ components:
           description: MAC addresses allowed online without paying (the venue's own
             till, camera or access point), one per line. Anything else that gets free
             access on the router is flagged.
+        allowed_free_sites:
+          type: string
+          description: Websites guests may open before paying besides NetPilot and
+            M-Pesa (one per line). Anything else on the router's free list is removed.
+        trusted_links:
+          type: string
+          description: 'Router ports or bridges that may hand out addresses outside
+            the hotspot: links to your other routers, staff or management networks
+            (one per line).'
         partner:
           type: integer
           nullable: true

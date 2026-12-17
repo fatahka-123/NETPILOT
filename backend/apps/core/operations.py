@@ -76,6 +76,10 @@ def audit_router_sessions():
                 acct.is_enabled = True  # make enforce_cutoffs re-apply the block
                 acct.save(update_fields=["is_enabled"])
     wifi = audit_hotspot_routers()
+    try:
+        audit_hotspot_setup()
+    except Exception:  # noqa: BLE001 — never let this stop the session audit
+        logger.exception("hotspot setup check failed")
     kicked += wifi["kicked"]
     unknown += wifi["unknown"]
     return {"kicked": kicked, "unknown": unknown, "at": now.isoformat()}
@@ -158,6 +162,149 @@ def audit_hotspot_routers():
     else:
         SecurityAlert.objects.filter(code="ops.wifi_bypassed", acknowledged_at__isnull=True).update(acknowledged_at=timezone.now())
     return {"kicked": kicked, "unknown": unknown, "bypassed": len(flagged)}
+
+
+# ------------------------------------------------------------------------------------------------ hotspot setup guard
+def _lines(text):
+    return {ln.strip().lower() for ln in str(text or "").replace(",", "\n").splitlines() if ln.strip()}
+
+
+def audit_hotspot_setup():
+    """Every 5 minutes, on every venue router: no free-internet holes in the hotspot setup itself.
+
+    1. Free websites: anything on the router's "reachable before paying" list (walled garden) other than NetPilot,
+       M-Pesa and the sites the owner listed is removed, and reported.
+    2. Sign-in page switched off: switched back on (unless the owner paused it in NetPilot), and reported.
+    3. Side door: an address (DHCP) server handing out addresses outside the hotspot — devices there get internet
+       without paying. Reported only (never switched off by NetPilot: it may be a link to another router); ports
+       the owner lists under "Trusted links" are never reported.
+    4. Reset: the hotspot setup is gone (or the router's name is back to "MikroTik"). Reported.
+    """
+    from apps.hotspot.admin_api import SAFARICOM_HOSTS, _hosts
+    from apps.hotspot.models import HotspotLocation
+    from apps.network import mikrotik
+    from apps.network.models import Router
+    from apps.ops.models import HotspotPause
+
+    site, api = _hosts()
+    report = {"free_sites_removed": 0, "switched_on": 0, "side_doors": 0, "reset": 0}
+    for router in Router.objects.filter(is_managed=True, hotspotlocation__isnull=False).distinct():
+        locs = list(HotspotLocation.objects.filter(router=router))
+        try:
+            st = mikrotik.call(router, "hotspot_guard_state")
+        except Exception as exc:  # noqa: BLE001 — offline routers are reported elsewhere
+            logger.info("hotspot setup check skipped for %s: %s", router, exc)
+            continue
+        if not isinstance(st, dict) or st.get("servers") is None:
+            continue  # nothing readable (old site agent, or the API user can't read the hotspot)
+        servers = st["servers"]
+        # 4. reset / hotspot deleted
+        ident = str(st.get("identity") or "")
+        if not servers or (ident == "MikroTik" and (router.identity or "MikroTik") != "MikroTik"):
+            report["reset"] += 1
+            _alert("ops.hotspot_reset", "critical", f"Hotspot setup missing on {router.name}",
+                   f"{router.name} has {'no Wi-Fi sign-in page set up' if not servers else 'lost its name (it is called MikroTik again)'}"
+                   " — it looks like it was reset or the hotspot was deleted. Guests may get free internet or no internet. "
+                   "Run NetPilot's setup script again (Hotspot → Locations → Router script) before opening the Wi-Fi.",
+                   target=router)
+            continue
+        _resolve("ops.hotspot_reset", router)
+        # 2. sign-in page switched off
+        paused = HotspotPause.objects.filter(router=router, until__gt=timezone.now()).exists()
+        off = [s_["name"] or s_["interface"] for s_ in servers if s_.get("disabled")]
+        if off and not paused:
+            try:
+                mikrotik.call(router, "set_hotspot_enabled", True)
+                fixed = "NetPilot switched it back on."
+                report["switched_on"] += 1
+            except Exception as exc:  # noqa: BLE001
+                fixed = f"NetPilot couldn't switch it back on ({exc}). Switch it on in the router: IP → Hotspot."
+            _alert("ops.hotspot_off", "critical", f"Wi-Fi sign-in page was switched off on {router.name}",
+                   f"The sign-in page ({', '.join(off)}) was switched off on the router, so guests could use the internet "
+                   f"without paying. {fixed} To switch it off on purpose, use Pause in NetPilot (owner only, recorded).",
+                   target=router)
+            audit("network.hotspot_forced_on", category="network", target=router, metadata={"servers": off})
+        # 1. free websites
+        allowed = {site.lower(), api.lower(), *(h.lower() for h in SAFARICOM_HOSTS)}
+        for loc in locs:
+            allowed |= _lines(loc.allowed_free_sites)
+        found = {w["host"] for w in (st.get("walled") or []) if not _site_allowed(str(w.get("host", "")), allowed, (site, api))}
+        ips = sorted(h for h in found if _is_ip(h))  # an address could be the sign-in page's own: report, don't remove
+        extra = sorted(found - set(ips))
+        if ips:
+            _alert("ops.hotspot_free_addresses", "warning", f"Free internet addresses listed on {router.name}",
+                   f"The router lets guests reach {', '.join(ips[:15])} before paying. If these aren't NetPilot or M-Pesa, "
+                   "remove them on the router (IP → Hotspot → Walled Garden → IP List).", target=router)
+        else:
+            _resolve("ops.hotspot_free_addresses", router)
+        if extra:
+            try:
+                mikrotik.call(router, "remove_walled_garden", extra)
+                fixed = "NetPilot removed them."
+                report["free_sites_removed"] += len(extra)
+            except Exception as exc:  # noqa: BLE001
+                fixed = f"NetPilot couldn't remove them ({exc}). Remove them on the router: IP → Hotspot → Walled Garden."
+            _alert("ops.hotspot_free_sites", "critical", f"Free websites added on {router.name}",
+                   f"These were on the router's 'reachable before paying' list, so guests could use them free: "
+                   f"{', '.join(extra[:15])}{' …' if len(extra) > 15 else ''}. {fixed} To allow a site on purpose, add it "
+                   "under Hotspot → Locations → Extra free websites.", target=router)
+            audit("network.walled_garden_cleaned", category="network", target=router, metadata={"removed": extra[:50]})
+        # 3. side door
+        hs_ifaces = {str(s_.get("interface") or "").lower() for s_ in servers}
+        trusted = set()
+        for loc in locs:
+            trusted |= _lines(loc.trusted_links)
+        doors = sorted({d["interface"] for d in (st.get("dhcp") or []) if not d.get("disabled") and d.get("interface")
+                        and d["interface"].lower() not in hs_ifaces and d["interface"].lower() not in trusted})
+        if doors:
+            report["side_doors"] += len(doors)
+            _alert("ops.hotspot_side_door", "warning", f"Internet outside the sign-in page on {router.name}",
+                   f"{router.name} hands out addresses on {', '.join(doors)}, which doesn't go through the Wi-Fi sign-in "
+                   "page. A Wi-Fi box or device plugged in there gets internet without paying. If it is a link to another of "
+                   "your routers or your own staff network, add it under Hotspot → Locations → Trusted links. Otherwise "
+                   "plug the access point into the hotspot ports, or switch that address server off on the router.",
+                   target=router)
+        else:
+            _resolve("ops.hotspot_side_door", router)
+    return report
+
+
+def _is_ip(h):
+    import ipaddress
+
+    try:
+        ipaddress.ip_network(str(h).strip(), strict=False)
+        return True
+    except ValueError:
+        return False
+
+
+def _site_allowed(host, allowed, netpilot):
+    """Allowed: NetPilot's own sites (also as a wildcard such as *.onrender.com, which the sign-in page needs),
+    M-Pesa, and the owner's extra free websites."""
+    import fnmatch
+
+    h = host.strip().lower()
+    if not h or h in allowed:
+        return True
+    pattern = h if "*" in h else None
+    for own in netpilot:
+        own = own.lower()
+        if pattern and fnmatch.fnmatch(own, pattern):
+            return True
+        if h.startswith(".") and own.endswith(h):
+            return True
+        if own.endswith("." + h):  # the parent domain of the NetPilot site
+            return True
+    return any(fnmatch.fnmatch(h, a) for a in allowed if "*" in a)
+
+
+def _resolve(code, router):
+    """The problem is gone: close its open alert so the list shows only what still needs doing."""
+    from .models import SecurityAlert
+
+    SecurityAlert.objects.filter(code=code, target_repr=str(router)[:255], acknowledged_at__isnull=True)\
+        .update(acknowledged_at=timezone.now())
 
 
 # ------------------------------------------------------------------------------------------------ paid-access guard

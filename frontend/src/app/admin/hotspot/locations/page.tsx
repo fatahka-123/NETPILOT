@@ -32,7 +32,9 @@ export default function Page() {
           { name: "help_phone", label: "Help phone (shown on sign-in page)" }, { name: "help_note", label: "Help note" },
           { name: "advert_text", label: "Promotion banner on sign-in page" }, { name: "social_links", type: "json", label: "Social links", hint: '{"facebook": "https://…", "instagram": "https://…"}' },
           { name: "allow_device_pass", type: "checkbox", label: "Sell TV / device passes here" },
-          { name: "allowed_free_devices", type: "textarea", label: "Free devices allowed", hint: "MAC addresses of the venue's own till, camera or access points that may be online without paying (one per line). Any other device getting free Wi-Fi on the router is flagged in Security & fraud." }]} />
+          { name: "allowed_free_devices", type: "textarea", label: "Free devices allowed", hint: "MAC addresses of the venue's own till, camera or access points that may be online without paying (one per line). Any other device getting free Wi-Fi on the router is flagged in Security & fraud." },
+          { name: "allowed_free_sites", type: "textarea", label: "Extra free websites", hint: "Websites guests may open before paying, besides NetPilot and M-Pesa (one per line, e.g. kenyalaw.org). Anything else added to the router's free list is removed automatically every 5 minutes." },
+          { name: "trusted_links", type: "textarea", label: "Trusted links", hint: "Router ports or bridges that may give out addresses outside the sign-in page: links to your other routers, staff or office networks (one per line, e.g. ether5 or bridge-office). Any other is reported as a side door." }]} />
       <SetupWizard open={wizard} onClose={() => setWizard(false)} onDone={(r) => { setWizard(false); setMade(r); setKey((k) => k + 1); }} />
       {config && <RouterConfig loc={config} onClose={() => setConfig(null)} />}
     </div>

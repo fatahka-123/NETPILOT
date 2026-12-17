@@ -46,7 +46,28 @@ def _clean_snapshot(rep):
         "pings": {str(ip)[:45]: {k: v.get(k) for k in ("sent", "received", "avg_ms", "loss_percent")}
                   for ip, v in list((rep.get("pings") or {}).items())[:200] if isinstance(v, dict)},
         **({"lb": _clean_lb(rep["lb"])} if isinstance(rep.get("lb"), dict) else {}),
+        **({"hotspot_free": _clean_free(rep["hotspot_free"])} if isinstance(rep.get("hotspot_free"), dict) else {}),
+        **({"hotspot_guard": _clean_guard(rep["hotspot_guard"])} if isinstance(rep.get("hotspot_guard"), dict) else {}),
     }
+
+
+def _clean_free(f):
+    by = [{k: str(b.get(k) or "")[:120] for k in ("mac", "address", "comment")} for b in (f.get("bypassed") or [])[:500] if isinstance(b, dict)]
+    return {"bypassed": by, "local_users": [str(u)[:64] for u in (f.get("local_users") or [])[:2000] if u]}
+
+
+def _clean_guard(g):
+    def lst(key, keys, cap):
+        v = g.get(key)
+        if v is None:
+            return None
+        return [{k: (bool(r.get(k)) if k == "disabled" else str(r.get(k) or "")[:120]) for k in keys}
+                for r in v[:cap] if isinstance(r, dict)]
+
+    return {"identity": str(g.get("identity") or "")[:100],
+            "servers": lst("servers", ("name", "interface", "disabled"), 20),
+            "walled": lst("walled", ("host", "kind", "comment"), 500),
+            "dhcp": lst("dhcp", ("name", "interface", "disabled"), 50)}
 
 
 def _clean_lb(lb):

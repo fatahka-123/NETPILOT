@@ -8,6 +8,17 @@ from .models import HotspotLocation, HotspotPurchase, HotspotSession, Voucher, V
 class HotspotLocationSerializer(model_serializer(HotspotLocation)):
     router_name = serializers.CharField(source="router.name", default="", read_only=True)
     router_status = serializers.CharField(source="router.status", default="", read_only=True)
+
+    OWNER_ONLY = ("allowed_free_sites", "trusted_links")  # both open a way onto the internet without paying
+
+    def validate(self, attrs):
+        user = getattr(self.context.get("request"), "user", None)
+        is_owner = getattr(user, "role", "") in ("super_admin", "isp_owner")
+        for k in self.OWNER_ONLY:
+            if k in attrs and (attrs[k] or "") != (getattr(self.instance, k, "") or "") and not is_owner:
+                raise serializers.ValidationError({k: "Only the owner can change this — it lets guests online without paying."})
+        return super().validate(attrs)
+
 class VoucherBatchSerializer(model_serializer(VoucherBatch, read_only=("created_by", "approved_by", "approved_at", "auto_rule"))):
     released = serializers.SerializerMethodField()
     created_by_name = serializers.CharField(source="created_by.get_full_name", default="", read_only=True)

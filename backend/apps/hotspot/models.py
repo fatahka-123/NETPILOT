@@ -39,6 +39,10 @@ class HotspotLocation(TimeStampedModel):
     allowed_free_devices = models.TextField(blank=True, help_text="MAC addresses allowed online without paying (the venue's "
                                             "own till, camera or access point), one per line. Anything else that gets free "
                                             "access on the router is flagged.")
+    allowed_free_sites = models.TextField(blank=True, help_text="Websites guests may open before paying besides NetPilot "
+                                          "and M-Pesa (one per line). Anything else on the router's free list is removed.")
+    trusted_links = models.TextField(blank=True, help_text="Router ports or bridges that may hand out addresses outside the "
+                                     "hotspot: links to your other routers, staff or management networks (one per line).")
 
     def __str__(self):
         return self.name

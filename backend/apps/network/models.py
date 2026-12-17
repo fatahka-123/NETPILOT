@@ -474,7 +474,7 @@ class RouterCommand(TimeStampedModel):
     ACTIONS = ("upsert_ppp_secret", "set_ppp_secret_disabled", "remove_ppp_secret", "kick_active_session",
                "ensure_ppp_profile", "ensure_hotspot_profile", "upsert_hotspot_user", "remove_hotspot_user",
                "kick_hotspot_device", "replace_policy_rules", "poe_cycle", "add_ip_binding", "remove_ip_binding",
-               "set_hotspot_enabled", "reboot", "read_path")
+               "set_hotspot_enabled", "reboot", "read_path", "remove_walled_garden")
     router = models.ForeignKey(Router, on_delete=models.CASCADE, related_name="commands")
     action = models.CharField(max_length=40)
     args = models.JSONField(default=list, blank=True)

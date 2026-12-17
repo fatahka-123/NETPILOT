@@ -53,6 +53,8 @@ class BaseRouterClient:
     def add_ip_binding(self, mac, comment=""): ...
     def remove_ip_binding(self, mac): ...
     def set_hotspot_enabled(self, enabled): ...
+    def hotspot_guard_state(self): ...
+    def remove_walled_garden(self, hosts): ...
     def reboot(self): ...
     def read_path(self, path): ...
     def replace_policy_rules(self, tag, rules): ...
@@ -325,6 +327,14 @@ class RouterOSClient(BaseRouterClient):
             path.update(**{".id": h[".id"], "disabled": "no" if enabled else "yes"})
         return {"hotspot_enabled": bool(enabled)}
 
+    def hotspot_guard_state(self):
+        """What the router's hotspot setup looks like now (see apps/core/operations.audit_hotspot_setup)."""
+        return hotspot_guard_from(lambda *p: list(self._path(*p)))
+
+    def remove_walled_garden(self, hosts):
+        """Take websites off the 'free before paying' list (both the web and the IP lists)."""
+        return {"removed": walled_garden_remove(self._path, hosts)}
+
     def reboot(self):
         try:
             tuple(self._connect()("/system/reboot"))
@@ -538,6 +548,24 @@ class DemoRouterClient(BaseRouterClient):
         self._save(st)
         return {"hotspot_enabled": bool(enabled), "simulated": True}
 
+    def hotspot_guard_state(self):
+        st = self._state()
+        if st.get("hotspot_wiped"):
+            return {"identity": "MikroTik", "servers": [], "walled": [], "dhcp": []}
+        return {"identity": st.get("identity_override") or getattr(self.router, "identity", "") or "demo",
+                "servers": [{"name": "netpilot", "interface": "bridge-hotspot", "disabled": not st.get("hotspot_enabled", True)}],
+                "walled": [dict(w) for w in st.get("walled_garden", [])],
+                "dhcp": [{"name": "hs-dhcp", "interface": "bridge-hotspot", "disabled": False}] + list(st.get("extra_dhcp", [])),
+                "simulated": True}
+
+    def remove_walled_garden(self, hosts):
+        st = self._state()
+        drop = {str(h).lower() for h in hosts}
+        before = len(st.get("walled_garden", []))
+        st["walled_garden"] = [w for w in st.get("walled_garden", []) if str(w.get("host", "")).lower() not in drop]
+        self._save(st)
+        return {"removed": before - len(st["walled_garden"]), "simulated": True}
+
     def reboot(self):
         return {"rebooting": True, "simulated": True}
 
@@ -654,6 +682,52 @@ def clean_rows(rows, limit=500):
     return out
 
 
+def hotspot_guard_from(read):
+    """The hotspot setup as plain rows. `read("ip", "hotspot")` returns a list of router rows. A part the router
+    can't give (no hotspot package, no permission) comes back as None, so it's never mistaken for "empty"."""
+    def rows(*p):
+        try:
+            return read(*p)
+        except Exception:  # noqa: BLE001
+            return None
+
+    def off(r):
+        return str(r.get("disabled")).lower() in ("true", "yes")
+
+    ident = rows("system", "identity")
+    servers, walled, walled_ip, dhcp = rows("ip", "hotspot"), rows("ip", "hotspot", "walled-garden"), \
+        rows("ip", "hotspot", "walled-garden", "ip"), rows("ip", "dhcp-server")
+    out = {"identity": (ident[0].get("name") if ident else "") or "",
+           "servers": None if servers is None else [{"name": r.get("name") or "", "interface": r.get("interface") or "",
+                                                     "disabled": off(r)} for r in servers],
+           "walled": None if walled is None and walled_ip is None else [],
+           "dhcp": None if dhcp is None else [{"name": r.get("name") or "", "interface": r.get("interface") or "",
+                                               "disabled": off(r)} for r in dhcp]}
+    for kind, rs in (("web", walled), ("ip", walled_ip)):
+        for r in rs or []:
+            if off(r) or str(r.get("action") or "allow").lower() in ("deny", "reject", "drop"):
+                continue  # a blocked site isn't a free one
+            host = r.get("dst-host") or r.get("dst-address") or ""
+            if host:
+                out["walled"].append({"host": str(host), "kind": kind, "comment": r.get("comment") or ""})
+    return out
+
+
+def walled_garden_remove(path_of, hosts):
+    drop = {str(h).lower() for h in hosts}
+    n = 0
+    for parts in (("ip", "hotspot", "walled-garden"), ("ip", "hotspot", "walled-garden", "ip")):
+        try:
+            path = path_of(*parts)
+            for r in list(path):
+                if str(r.get("dst-host") or r.get("dst-address") or "").lower() in drop:
+                    path.remove(r[".id"])
+                    n += 1
+        except Exception:  # noqa: BLE001 — that list doesn't exist on this router
+            continue
+    return n
+
+
 def check_readable(path):
     path = str(path or "").strip("/ ")
     if path not in READABLE:
@@ -767,6 +841,12 @@ class AgentRouterClient(BaseRouterClient):
 
     def set_hotspot_enabled(self, enabled):
         return self._queue("set_hotspot_enabled", bool(enabled), key="hotspot-server")
+
+    def hotspot_guard_state(self):
+        return self._snap("hotspot_guard", None)  # None: the site agent is older than 2.5 and doesn't report it yet
+
+    def remove_walled_garden(self, hosts):
+        return self._queue("remove_walled_garden", sorted({str(h).lower() for h in hosts}), key="walled-garden")
 
     def reboot(self):
         return self._queue("reboot", key="reboot")
