@@ -1,7 +1,7 @@
 "use client";
 /** Router tools (look inside, check, restart, scripts), backups, RADIUS log, fibre map, OLT/ONUs, TR-069 devices. */
 import dynamic from "next/dynamic";
-import { useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import ResourcePage, { dateCol, statusCol } from "@/components/ResourcePage";
 import TabbedPage from "@/components/TabbedPage";
@@ -40,6 +40,7 @@ function Script({ path }: { path: string }) {
 export function RouterTools() { return <Suspense><RouterToolsInner /></Suspense>; }
 function RouterToolsInner() {
   const sp = useSearchParams();
+  const lbBase = (usePathname() || "").startsWith("/admin") ? "/admin/ops" : "/noc";
   const toast = useToast();
   const { can } = useAuth();
   const routers = useApi<any>("/network/routers/?page_size=200");
@@ -82,6 +83,7 @@ function RouterToolsInner() {
       { value: "logs", label: "Router log", render: () => <Card>{logs.loading ? <Loading /> : logs.data?.error ? <Alert tone="warning">{logs.data.error}</Alert> : <RowsTable rows={(logs.data?.rows || []).slice().reverse()} />}</Card> },
       { value: "offline", label: "Offline history", render: () => <Card><Table rows={(hist.data?.rows || []).map((h: any, i: number) => ({ id: i, ...h }))} empty="No outages recorded." columns={[dateCol("date", "When"), { key: "title", label: "What" }, { key: "severity", label: "Severity" }, dateCol("resolved_at", "Fixed")]} /></Card> },
       { value: "lb", label: "Two internet lines", render: () => <Card>
+        <Alert tone="info" className="mb-3">NetPilot can set this up on the router for you, with live link checks and an automatic undo: open <a className="link" href={`${lbBase}/load-balance?router=${id}`}>Load balance</a>. The script below is for routers NetPilot can&apos;t reach.</Alert>
         <p className="mb-3 text-sm text-slate-500">Add a second line (fibre, 4G or a second dish): <b>backup only</b> switches over when Starlink drops; <b>share the load</b> uses both at once.</p>
         <div className="mb-3 grid gap-3 sm:grid-cols-5"><Field label="Mode"><Select value={lb.mode} onChange={(e) => setLb({ ...lb, mode: e.target.value })} options={[{ value: "failover", label: "Backup only" }, { value: "pcc", label: "Share the load" }]} /></Field>
           <Field label="Main port"><Input value={lb.wan1} onChange={(e) => setLb({ ...lb, wan1: e.target.value })} /></Field><Field label="Second port"><Input value={lb.wan2} onChange={(e) => setLb({ ...lb, wan2: e.target.value })} /></Field>

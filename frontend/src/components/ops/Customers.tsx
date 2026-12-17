@@ -5,7 +5,7 @@
 import dynamic from "next/dynamic";
 import { SpeedCheck } from "@/components/ops/SpeedCheck";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Activity, ArrowLeft, Copy, Eye, KeyRound, MessageCircle, Phone, Plus, RefreshCw, Send, Trash2, UserPlus, Wallet, X } from "lucide-react";
 import { confirmAction } from "@/components/Dialogs";
@@ -402,6 +402,7 @@ export function FupProfiles() {
 export function CustomerProfile({ id, extraTabs = [] }: { id: string; extraTabs?: { value: string; label: string; render: () => React.ReactNode }[] }) {
   const toast = useToast();
   const router = useRouter();
+  const inAdmin = (usePathname() || "").startsWith("/admin");
   const { data: c, loading, reload, error } = useApi<any>(`/ops/customers/${id}/profile/`);
   const [tab, setTab] = useState("orders");
   const [modal, setModal] = useState("");
@@ -434,7 +435,8 @@ export function CustomerProfile({ id, extraTabs = [] }: { id: string; extraTabs?
   ];
   return (
     <div>
-      <Link href="/admin/ops/users-directory" className="mb-3 inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-800 dark:hover:text-white"><ArrowLeft className="h-4 w-4" />Back to users</Link>
+      {inAdmin ? <Link href="/admin/ops/users-directory" className="mb-3 inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-800 dark:hover:text-white"><ArrowLeft className="h-4 w-4" />Back to users</Link>
+        : <button type="button" onClick={() => router.back()} className="mb-3 inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-800 dark:hover:text-white"><ArrowLeft className="h-4 w-4" />Back</button>}
       <div className="grid gap-6 lg:grid-cols-[22rem_1fr]">
         <div className="space-y-4">
           <Card>

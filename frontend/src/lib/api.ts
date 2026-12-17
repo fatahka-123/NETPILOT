@@ -206,7 +206,11 @@ export async function api<T = any>(path: string, opts: RequestInit & { json?: an
     return res as any;
   }
   const text = await res.text();
-  if (looksLikePage(res, text)) throw new ApiError(res.status || 503, SERVER_BUSY);
+  if (looksLikePage(res, text)) {
+    // A plain "not found" page is about the link (an old or mistyped address), not a busy server.
+    if (res.status === 404) throw new ApiError(404, "This record wasn't found. It may have been deleted, or the link is wrong.");
+    throw new ApiError(res.status || 503, SERVER_BUSY);
+  }
   const data = text ? (() => { try { return JSON.parse(text); } catch { return text; } })() : null;
   if (res.status === 403 && data?.error === "mfa_setup_required" && typeof window !== "undefined"
       && window.location.pathname !== "/setup-2fa") {

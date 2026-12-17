@@ -1,7 +1,7 @@
 "use client";
 /** Staff & roles (add staff, role chips, team list) and the Tickets section (field tickets & installations,
  *  support tickets with Speedwave's categories). */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { KeyRound, Lock, UserCheck, UserX } from "lucide-react";
 import { confirmAction } from "@/components/Dialogs";
 import { TicketPanel } from "@/components/support/TicketPanel";
@@ -209,6 +209,8 @@ export function SupportTickets() {
   const toast = useToast();
   const [status, setStatus] = useState("");
   const [view, setView] = useState<number | null>(null);
+  // Opened from the top search (?ticket=<id>): show that ticket straight away.
+  useEffect(() => { const t = Number(new URLSearchParams(window.location.search).get("ticket")); if (t) setView(t); }, []);
   const list = useApi<any>(`/support/tickets/?ordering=-created_at&page_size=100${status ? `&status=${status}` : ""}`, [status]);
   const [q, setQ] = useState("");
   const custs = useApi<any>(q.length >= 2 ? `/customers/customers/?search=${encodeURIComponent(q)}&page_size=8` : null, [q]);

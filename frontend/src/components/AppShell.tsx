@@ -33,31 +33,72 @@ function useStored<T>(key: string, initial: T): [T, (v: T) => void] {
   return [v, set];
 }
 
-function GlobalSearch() {
+/** Top search: menu pages that match, then records (customers, routers, payments…). Every result opens inside the
+ *  portal you are in, so the side panel never switches to another portal. */
+function GlobalSearch({ pages }: { pages: NavItem[] }) {
   const [q, setQ] = useState("");
   const [res, setRes] = useState<any[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [sel, setSel] = useState(0);
   const router = useRouter();
+  const path = usePathname() || "";
+  const box = useRef<HTMLDivElement>(null);
+  const term = q.trim();
   useEffect(() => {
-    if (q.length < 2) { setRes([]); return; }
-    const t = setTimeout(() => api(`/core/search/?q=${encodeURIComponent(q)}`).then((d: any) => setRes(d.results)).catch(() => setRes([])), 250);
-    return () => clearTimeout(t);
-  }, [q]);
+    if (term.length < 2) { setRes([]); setBusy(false); return; }
+    setBusy(true);
+    let live = true;
+    const t = setTimeout(() => api(`/core/search/?q=${encodeURIComponent(term)}`)
+      .then((d: any) => { if (live) setRes(Array.isArray(d?.results) ? d.results : []); })
+      .catch(() => { if (live) setRes([]); })
+      .finally(() => { if (live) setBusy(false); }), 250);
+    return () => { live = false; clearTimeout(t); };
+  }, [term]);
+  useEffect(() => {
+    const out = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener("mousedown", out);
+    return () => document.removeEventListener("mousedown", out);
+  }, []);
+  useEffect(() => { setOpen(false); setQ(""); }, [path]);
+  const portal = ["/noc", "/support-desk", "/tech", "/partner-portal", "/business", "/portal"].find((p) => path === p || path.startsWith(p + "/"));
+  const words = term.toLowerCase().split(/\s+/).filter(Boolean);
+  const pageHits = term.length >= 2 ? pages.filter((p, i, arr) => arr.findIndex((x) => x.href === p.href) === i && words.every((w) => p.label.toLowerCase().includes(w))).slice(0, 6) : [];
+  const items = [
+    ...pageHits.map((p) => ({ label: p.label, type: "Page", url: p.href })),
+    // Outside the Admin Command Centre a record is only offered when it opens inside the same portal: a link into
+    // another portal would swap the whole side panel (or land on a page this role can't use).
+    ...res.filter((r) => !portal || r.alt?.[portal]).map((r) => ({ label: r.label, type: r.type, url: portal ? r.alt[portal] : r.url })),
+  ];
+  const go = (url: string) => { setOpen(false); setQ(""); router.push(url); };
   return (
-    <div className="relative hidden w-full max-w-md md:block" data-no-edit-pause>
+    <div ref={box} className="relative hidden w-full max-w-md md:block" data-no-edit-pause data-testid="global-search">
       <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-      <input aria-label="Global search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search customers, payments, routers, tickets…" className="input pl-9" />
-      {res.length > 0 && (
-        <div className="card absolute left-0 right-0 top-12 z-40 max-h-80 overflow-y-auto p-1">
-          {res.map((r, i) => (
-            <button key={i} onClick={() => { setQ(""); router.push(r.url); }} className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm hover:bg-slate-50 dark:hover:bg-white/5">
-              <span className="truncate">{r.label}</span><span className="ml-2 text-xs text-slate-400">{r.type}</span>
+      <input aria-label="Global search" value={q} onFocus={() => setOpen(true)}
+        onChange={(e) => { setQ(e.target.value); setOpen(true); setSel(0); }}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") { setOpen(false); (e.target as HTMLInputElement).blur(); }
+          else if (e.key === "ArrowDown") { e.preventDefault(); setSel((s) => Math.min(items.length - 1, s + 1)); }
+          else if (e.key === "ArrowUp") { e.preventDefault(); setSel((s) => Math.max(0, s - 1)); }
+          else if (e.key === "Enter" && items[sel]) { e.preventDefault(); go(items[sel].url); }
+        }}
+        placeholder="Search pages, customers, payments, routers, tickets…" className="input pl-9" />
+      {open && term.length >= 2 && (
+        <div className="card absolute left-0 right-0 top-12 z-40 max-h-96 overflow-y-auto p-1" role="listbox" data-testid="global-search-results">
+          {items.map((r, i) => (
+            <button key={`${r.type}-${r.url}-${i}`} role="option" aria-selected={i === sel} onMouseEnter={() => setSel(i)} onClick={() => go(r.url)}
+              className={clsx("flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm", i === sel ? "bg-slate-100 dark:bg-white/10" : "hover:bg-slate-50 dark:hover:bg-white/5")}>
+              <span className="truncate">{r.label}</span><span className="ml-2 shrink-0 text-xs text-slate-400">{r.type}</span>
             </button>
           ))}
+          {!items.length && <p className="px-3 py-2 text-sm text-slate-500">{busy ? "Searching…" : `Nothing found for “${term}”.`}</p>}
+          {items.length > 0 && busy && <p className="px-3 py-1 text-xs text-slate-400">Searching records…</p>}
         </div>
       )}
     </div>
   );
 }
+
 
 /** Runs the portal's 15-second auto-refresh and shows when the page was last updated; click to pause/resume. */
 function LiveIndicator() {
@@ -413,7 +454,7 @@ export default function AppShell({ nav, children, portal, allow, favourites = []
           title={panelHidden ? "Show side panel" : "Hide side panel"} data-testid="panel-toggle"
           className="hidden rounded-lg p-2 text-slate-500 hover:bg-slate-100 lg:block dark:hover:bg-white/5">
           {panelHidden ? <PanelLeftOpen className="h-5 w-5" /> : <PanelLeftClose className="h-5 w-5" />}</button>
-        {user.permissions.length > 0 ? <GlobalSearch /> : <div className="flex-1" />}
+        {user.permissions.length > 0 ? <GlobalSearch pages={allVisible} /> : <div className="flex-1" />}
         <div className="ml-auto flex items-center gap-1">
           {user.is_demo && <span className="mr-2 hidden rounded-full bg-violet-100 px-2.5 py-1 text-xs font-medium text-violet-700 sm:inline dark:bg-violet-500/15 dark:text-violet-300">Demo account</span>}
           {quickActions.length > 0 && <QuickActionsMenu />}

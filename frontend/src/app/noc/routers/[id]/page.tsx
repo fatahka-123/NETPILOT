@@ -3,7 +3,7 @@ import { useParams, usePathname, useRouter } from "next/navigation";
 import { DeleteRouterDialog, useCanDeleteRouter } from "@/components/ops/DeleteRouter";
 import { useMemo, useState } from "react";
 import { Lines } from "@/components/Charts";
-import { Alert, Badge, Button, Card, DemoBadge, Field, Input, Loading, PageHeader, Stat, Table, useToast } from "@/components/ui";
+import { Alert, Badge, Button, Card, DemoBadge, ErrorState, Field, Input, Loading, PageHeader, Stat, Table, useToast } from "@/components/ui";
 import { download, post } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { dt, mbps } from "@/lib/format";
@@ -13,7 +13,8 @@ import { Cpu, MemoryStick, Timer, Users } from "lucide-react";
 export default function RouterDetail() {
   const { id } = useParams<{ id: string }>();
   // Opened from the admin portal's hotspot routers: go back there, not into Network Operations.
-  const back = usePathname().startsWith("/admin") ? "/admin/ops/routers" : "/noc/routers";
+  const p = usePathname() || "";
+  const back = p.startsWith("/admin") ? "/admin/ops/routers" : p.startsWith("/support-desk") ? "/support-desk" : "/noc/routers";
   const { can } = useAuth();
   const toast = useToast();
   const nav = useRouter();
@@ -36,6 +37,7 @@ export default function RouterDetail() {
       traffic: rx.map((p: any) => ({ t: p.t, mbps: +(p.v / 1e6).toFixed(1) })),
     };
   }, [m.data]);
+  if (r.error && !r.data) return <div className="space-y-4"><PageHeader title="Router" back={back} /><ErrorState error={r.error} retry={r.reload} /></div>;
   if (r.loading || !r.data) return <Loading />;
   const d = r.data;
   return (

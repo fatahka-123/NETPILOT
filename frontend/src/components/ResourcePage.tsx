@@ -6,7 +6,7 @@ import { confirmAction } from "@/components/Dialogs";
  * Every button calls a real backend endpoint.
  */
 import { Download, Pencil, Plus, Search, Trash2 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, api, del, download, patch, post } from "@/lib/api";
 import { dt, title as titleCase } from "@/lib/format";
 import { REFRESH_EVENT } from "@/lib/hooks";
@@ -169,8 +169,17 @@ export function ResourceForm({ fields, initial, onSubmit, submitLabel = "Save" }
 export default function ResourcePage<T extends { id?: any; is_demo?: boolean }>(p: Props<T>) {
   const toast = useToast();
   const [page, setPage] = useState(1);
+  // A search link (?q=…, e.g. from the top search box) opens the list already filtered.
   const [q, setQ] = useState("");
   const [query, setQuery] = useState("");
+  useEffect(() => {
+    const sp = new URLSearchParams(window.location.search);
+    const linked = (sp.get("q") || "").slice(0, 100);
+    // ?in=<list> picks which list on a page with several (e.g. "listings" on the marketplace tab).
+    const target = sp.get("in");
+    const mine = typeof p.title === "string" ? p.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") : "";
+    if (linked && (!target || target === mine)) { setQ(linked); setQuery(linked); }
+  }, []);
   const [filters, setFilters] = useState<Record<string, string>>({});
   const [data, setData] = useState<any>();
   const [error, setError] = useState<any>(null);
@@ -185,10 +194,13 @@ export default function ResourcePage<T extends { id?: any; is_demo?: boolean }>(
     return `${p.endpoint}${p.endpoint.includes("?") ? "&" : "?"}${params}`;
   }, [p.endpoint, page, query, filters]);
 
+  const latest = useRef("");
   const load = async () => {
+    latest.current = url;
     setLoading(true);
-    try { setData(await api(url)); setError(null); } catch (e) { setError(e); }
-    setLoading(false);
+    // Only the newest request may fill the table (typing fast, or a search link opening the page).
+    try { const d = await api(url); if (latest.current === url) { setData(d); setError(null); } } catch (e) { if (latest.current === url) setError(e); }
+    if (latest.current === url) setLoading(false);
   };
   useEffect(() => { load(); /* eslint-disable-next-line */ }, [url]);
   // Portal auto-refresh: update the rows quietly; keep what's shown if a refresh fails; pause while editing.

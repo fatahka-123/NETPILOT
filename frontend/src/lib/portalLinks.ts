@@ -13,6 +13,8 @@ export function adminEquivalent(path: string): string {
   if (path === "/noc/starlink") return "/admin/devices/starlink";
   if (path === "/noc/access-points") return "/admin/devices/access-points";
   if (path === "/noc/topology") return "/admin/devices/map";
+  if (path === "/noc/incidents") return "/admin/ops/incidents";
+  if (path === "/noc/load-balance") return "/admin/ops/load-balance";
   const router = path.match(/^\/noc\/routers\/(\d+)$/);
   if (router) return `/admin/hotspot/routers/${router[1]}`;
   return path;

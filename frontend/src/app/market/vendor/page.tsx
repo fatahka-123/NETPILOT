@@ -2,7 +2,7 @@
 import { useState } from "react";
 import ResourcePage, { dateCol, statusCol } from "@/components/ResourcePage";
 import TabbedPage from "@/components/TabbedPage";
-import { Alert, Button, Card, Field, Input, Loading, Select, Stat, Table, Textarea, useToast } from "@/components/ui";
+import { Alert, Button, Card, ErrorState, Field, Input, Loading, Select, Stat, Table, Textarea, useToast } from "@/components/ui";
 import { post } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { kes, money } from "@/lib/format";
@@ -72,6 +72,7 @@ export default function Vendor() {
 
 function VendorReviews() {
   const d = useApi<any>("/market/vendors/dashboard/");
+  if (d.error && !d.data) return <ErrorState error={d.error} retry={d.reload} />;
   if (!d.data) return <Loading />;
   return <ResourcePage title="Reviews" endpoint={`/market/reviews/?vendor=${d.data.vendor.id}`} columns={[{ key: "rating", label: "★" }, { key: "title", label: "Title" }, { key: "body", label: "Review" }, { key: "vendor_response", label: "Your response" }]}
       actions={[{ label: "Respond", endpoint: (r: any) => `/market/reviews/${r.id}/respond/`, show: (r: any) => !r.vendor_response, prompt: { field: "body", label: "Response" } }]} />;

@@ -139,6 +139,7 @@ const NAV = [
     { href: `${O}/self-install`, label: "Self install / replace router", icon: Download, code: "network.manage" },
     { href: `${O}/router-tools`, label: "Router tools", icon: Wrench, code: "network.view" },
     { href: `${O}/load-balance`, label: "Load balance", icon: Shuffle, code: "network.view" },
+    { href: `${O}/incidents`, label: "Incidents & maintenance", icon: AlertTriangle, code: "network.view" },
     { href: `${O}/ip-addresses`, label: "IP addresses", icon: MapPin, code: "network.view" },
     { href: `${O}/ppp`, label: "PPP (PPPoE)", icon: Cable, code: "network.view" },
     { href: `${O}/expired-check`, label: "Expired user getting internet", icon: AlertOctagon, code: "network.view" },
