@@ -47,6 +47,12 @@ class PublicProductSerializer(serializers.ModelSerializer):
                   "billing_period", "duration_minutes", "price", "currency", "setup_fee", "trial_days", "is_featured", "internet",
                   "popular_label", "tv_combo", "device_pass"]
 
+    def to_representation(self, obj):
+        data = super().to_representation(obj)
+        if obj.category == "hotspot":
+            data["internet"] = None  # Wi-Fi package speeds are never shown to the public
+        return data
+
 
 class BundleSerializer(serializers.ModelSerializer):
     savings = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)

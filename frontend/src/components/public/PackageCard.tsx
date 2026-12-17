@@ -13,7 +13,7 @@ export default function PackageCard({ p, cta = "Choose plan", href }: { p: any; 
     <div className={`card relative flex flex-col p-6 ${p.is_featured ? "ring-2 ring-electric-500" : ""}`}>
       {p.is_featured && <span className="absolute -top-3 left-6 rounded-full bg-electric-500 px-3 py-1 text-xs font-semibold text-white">Most popular</span>}
       <h3 className="text-lg font-semibold">{p.name}</h3>
-      {p.internet && <p className="mt-1 text-sm text-slate-500">{Number(p.internet.download_mbps)} Mbps down · {Number(p.internet.upload_mbps)} Mbps up</p>}
+      {p.internet && p.category !== "hotspot" && <p className="mt-1 text-sm text-slate-500">{Number(p.internet.download_mbps)} Mbps down · {Number(p.internet.upload_mbps)} Mbps up</p>}
       <p className="mt-4 text-3xl font-extrabold text-navy-800 dark:text-white">{kes(p.price)}<span className="text-base font-medium text-slate-500">/{period}</span></p>
       <ul className="mt-4 flex-1 space-y-2 text-sm">
         {(p.features || []).map((f: string) => <li key={f} className="flex gap-2"><Check className="h-4 w-4 shrink-0 text-emerald-500" />{f}</li>)}

@@ -391,8 +391,18 @@ class PortalLoginView(views.APIView):
 
         refuse_if_blocked(None, request.data.get("mac"))
         mac, ip = request.data.get("mac", "")[:17], client_ip(request)
+        code = str(request.data.get("code", "")).strip()
+        if code and not Voucher.objects.filter(code__iexact=code).exists():
+            # An M-Pesa transaction code (from the payment SMS) finds the code that payment bought at this hotspot.
+            from apps.payments.models import Payment
+
+            pay = (Payment.objects.filter(mpesa_receipt__iexact=code, status="completed", hotspot_purchase__location=loc,
+                                          hotspot_purchase__voucher__isnull=False)
+                   .select_related("hotspot_purchase__voucher").first())
+            if pay:
+                code = pay.hotspot_purchase.voucher.code
         try:
-            return response.Response(services.voucher_login(request.data.get("code", ""), loc, mac, ip))
+            return response.Response(services.voucher_login(code, loc, mac, ip))
         except services.WrongCode:
             services.record_wrong_code(loc, mac, ip)  # outside the sign-in transaction, so it's kept
             raise
@@ -444,6 +454,87 @@ class PortalFreeAccessView(views.APIView):
                                       ip_address=client_ip(request), started_at=now, expires_at=v.expires_at, is_free_access=True)
         return response.Response({"username": v.code, "password": v.password, "expires_at": v.expires_at,
                                   "login_url": loc.login_url})
+
+
+def _plans_for(phone, location):
+    """Codes this phone bought that still have time on them (unused ones included)."""
+    now = timezone.now()
+    return (Voucher.objects.filter(phone=phone, status__in=["sold", "active"])
+            .filter(Q(location__isnull=True) | Q(location=location))
+            .filter(Q(expires_at__isnull=True) | Q(expires_at__gt=now))
+            .exclude(valid_until__lt=now, first_used_at__isnull=True)
+            .select_related("product").order_by("-created_at")[:10])
+
+
+class PortalMeView(views.APIView):
+    """Everything the Reconnect, Move my plan, My TVs and Loyalty tabs show — only for a phone confirmed by SMS."""
+
+    permission_classes = [permissions.AllowAny]
+    throttle_classes = [PortalThrottle]
+
+    def post(self, request):
+        from apps.ops.models import DeviceBinding, LoyaltyAccount
+
+        loc = get_object_or_404(HotspotLocation, slug=request.data.get("location"))
+        guest = _verified_guest(request)
+        now = timezone.now()
+        plans = [{"id": v.id, "name": v.product.name, "status": "running" if v.first_used_at else "not started",
+                  "expires_at": v.expires_at,
+                  "remaining_seconds": max(0, int((v.expires_at - now).total_seconds())) if v.expires_at else None}
+                 for v in _plans_for(guest.phone, loc)]
+        tvs = [{"id": b.id, "name": b.name or "My TV", "mac": b.mac_address, "status": b.status, "expires_at": b.expires_at,
+                "plan": b.product.name}
+               for b in DeviceBinding.objects.filter(phone=guest.phone, location=loc).exclude(status__in=["pending", "removed"])
+               .select_related("product").order_by("-created_at")[:10]]
+        acct = LoyaltyAccount.objects.filter(phone=guest.phone).first()
+        return response.Response({"phone": guest.phone, "plans": plans, "tvs": tvs,
+                                  "loyalty": {"points": acct.points if acct else 0,
+                                              "rewards_issued": acct.rewards_issued if acct else 0}})
+
+
+class PortalUsePlanView(views.APIView):
+    """Reconnect: sign this device in again with a plan the phone already paid for.
+    move=true ("Move my plan here"): if the plan's device limit is full, the other device is signed out first."""
+
+    permission_classes = [permissions.AllowAny]
+    throttle_classes = [PortalThrottle]
+
+    def post(self, request):
+        with transaction.atomic():
+            return self._use(request)
+
+    def _use(self, request):
+        loc = get_object_or_404(HotspotLocation, slug=request.data.get("location"))
+        guest = _verified_guest(request)
+        mac = (request.data.get("mac") or "")[:17]
+        from apps.ops.services import refuse_if_blocked
+
+        refuse_if_blocked(guest.phone, mac)
+        plans = list(_plans_for(guest.phone, loc))
+        want = to_int(request.data.get("plan"), None)
+        v = next((p for p in plans if p.id == want), None) if want else (plans[0] if plans else None)
+        if not v:
+            raise ValidationError({"plan": "No active plan was found for this phone number. Choose a package to buy one."})
+        if request.data.get("move"):
+            if not mac:
+                raise ValidationError({"mac": "We can't see this device on the Wi-Fi yet. Turn Wi-Fi off and on, then open this page again."})
+            others = HotspotSession.objects.filter(voucher=v, status="active").exclude(mac_address__iexact=mac)
+            pkg = getattr(v.product, "internet", None)
+            limit = 1 if services.is_free_code(v) else (pkg.max_devices if pkg and pkg.max_devices else loc.max_devices_per_voucher)
+            if others.count() >= limit:
+                from apps.network import mikrotik
+
+                for s_ in others.order_by("started_at")[: others.count() - limit + 1]:
+                    router = s_.location.router if s_.location_id else None
+                    if router and s_.mac_address:
+                        try:
+                            mikrotik.call(router, "kick_hotspot_device", s_.mac_address)
+                        except Exception:  # noqa: BLE001 — the old device's router session ends on its own timeout
+                            logger.info("Move plan %s: could not kick %s", v.code, s_.mac_address)
+                    s_.status, s_.ended_at, s_.end_reason = "terminated", timezone.now(), "moved"
+                    s_.save(update_fields=["status", "ended_at", "end_reason"])
+                audit("hotspot.plan_moved", target=v, metadata={"to_mac": mac, "phone": guest.phone})
+        return response.Response(services.voucher_login(v.code, loc, mac, client_ip(request), phone=guest.phone))
 
 
 class MyHotspotView(views.APIView):

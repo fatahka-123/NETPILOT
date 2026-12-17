@@ -25597,6 +25597,38 @@ paths:
                 type: object
                 additionalProperties: {}
           description: ''
+  /api/v1/hotspot/portal/me/:
+    post:
+      operationId: v1_hotspot_portal_me_create
+      description: Everything the Reconnect, Move my plan, My TVs and Loyalty tabs
+        show — only for a phone confirmed by SMS.
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - cookieAuth: []
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
   /api/v1/hotspot/portal/otp/:
     post:
       operationId: v1_hotspot_portal_otp_create
@@ -25690,6 +25722,39 @@ paths:
         schema:
           type: integer
         required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - cookieAuth: []
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/hotspot/portal/use-plan/:
+    post:
+      operationId: v1_hotspot_portal_use_plan_create
+      description: |-
+        Reconnect: sign this device in again with a plan the phone already paid for.
+        move=true ("Move my plan here"): if the plan's device limit is full, the other device is signed out first.
       tags:
       - v1
       requestBody:

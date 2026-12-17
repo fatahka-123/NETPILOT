@@ -19,6 +19,8 @@ urlpatterns = [
     path("portal/login/", views.PortalLoginView.as_view()),
     path("portal/free/", views.PortalFreeAccessView.as_view()),
     path("portal/device-pass/", views.PortalDevicePassView.as_view()),
+    path("portal/me/", views.PortalMeView.as_view()),
+    path("portal/use-plan/", views.PortalUsePlanView.as_view()),
     path("portal/<slug:slug>/", views.PortalView.as_view()),
     path("me/", views.MyHotspotView.as_view()),
     path("admin/overview/", A.OverviewView.as_view()),

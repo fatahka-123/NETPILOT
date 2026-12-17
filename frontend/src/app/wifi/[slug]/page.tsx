@@ -3,68 +3,178 @@
  * Captive portal served to guests on NetPilot hotspots. The router redirects unauthenticated clients here with
  * ?mac=…&ip=…&link-login-only=… (MikroTik hotspot variables). After a voucher is issued, credentials are posted to
  * the router's login URL so the router itself grants access (FreeRADIUS authorises the voucher).
+ *
+ * Layout: tabs (Plans · Voucher · Reconnect · Loyalty), package cards in two columns, a phone dialog to pay,
+ * floating "Move my plan here" and "Connect a TV" buttons. Package speeds are never shown (the API doesn't send them).
  */
-import { CheckCircle2, Clock, Gift, KeyRound, Smartphone, Tv, Wifi } from "lucide-react";
+import "@fontsource/jetbrains-mono/400.css";
+import "@fontsource/jetbrains-mono/700.css";
+import "@fontsource/jetbrains-mono/800.css";
+import { ArrowLeft, CheckCircle2, Clock, Gift, LayoutGrid, Loader2, MonitorSmartphone, RotateCw, Star, Ticket, Tv, Wifi, X } from "lucide-react";
 import { useParams, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useRef, useState } from "react";
-import ThemeSwitcher from "@/components/ThemeSwitcher";
-import { Alert, Button, Field, Input, Loading, Spinner, Secret } from "@/components/ui";
+import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { get, post } from "@/lib/api";
 import { kes, validKePhone } from "@/lib/format";
 import { usePoll } from "@/lib/hooks";
 
-/** "30 min", "1 hour", "24 hours", "7 days" — from the package's purchased time. */
+/** "30 Minutes", "1 Hour 30 Minutes", "1 Day", "7 Days", "1 Month" — from the package's purchased time. */
 function duration(p: any) {
   const m = +p.duration_minutes || ({ hour: 60, day: 1440, week: 10080, month: 43200 } as Record<string, number>)[p.billing_period] || 0;
-  if (!m) return p.billing_period;
-  if (m < 60) return `${m} min`;
-  if (m < 1440 || m % 1440) return `${m / 60} hour${m === 60 ? "" : "s"}`;
-  return `${m / 1440} day${m === 1440 ? "" : "s"}`;
+  if (!m) return p.billing_period || "";
+  const unit = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
+  if (m % 43200 === 0) return unit(m / 43200, "Month");
+  if (m % 1440 === 0) return unit(m / 1440, "Day");
+  const h = Math.floor(m / 60), r = m % 60;
+  return [h ? unit(h, "Hour") : "", r ? unit(r, "Minute") : ""].filter(Boolean).join(" ");
 }
+const left = (s?: number | null) => (s == null ? "Starts when you connect" : s >= 86400 ? `${Math.floor(s / 86400)}d ${Math.floor((s % 86400) / 3600)}h left` : `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m left`);
+/** The TV's pairing code is its MAC without the colons, in three groups: A45E-6012-3B7C. */
+const tvCode = (mac: string) => mac.replace(/[^0-9a-f]/gi, "").toUpperCase().replace(/(.{4})(?=.)/g, "$1-");
+const codeToMac = (code: string) => { const h = code.replace(/[^0-9a-f]/gi, "").toUpperCase(); return h.length === 12 ? h.replace(/(..)(?=.)/g, "$1:") : ""; };
+
+/** "code: Invalid or expired voucher." → "Invalid or expired voucher." */
+const plain = (e: any) => String(e?.message || e || "Something went wrong.").replace(/^[a-z_]+: /, "");
+const GUEST_KEY = "np-wifi-guest";
+const loadGuest = () => { try { const g = JSON.parse(localStorage.getItem(GUEST_KEY) || "null"); return g && g.until > Date.now() ? g : null; } catch { return null; } };
+const saveGuest = (g: { token: string; phone: string } | null) => { try { if (g) localStorage.setItem(GUEST_KEY, JSON.stringify({ ...g, until: Date.now() + 23 * 3600e3 })); else localStorage.removeItem(GUEST_KEY); } catch { /* private mode */ } };
 
 type Creds = { username: string; password: string; expires_at?: string; login_url?: string };
 
-function RouterLogin({ creds, loginUrl, dst, network }: { creds: Creds; loginUrl?: string; dst?: string; network?: string }) {
-  const form = useRef<HTMLFormElement>(null);
-  const url = loginUrl || creds.login_url;
-  useEffect(() => { if (url) setTimeout(() => form.current?.submit(), 1200); }, [url]);
+/* ------------------------------------------------------------------ small building blocks (light, fixed palette) */
+function Pill({ children, onClick, disabled, busy, variant = "primary", color, type = "button", testid, className = "" }: {
+  children: ReactNode; onClick?: () => void; disabled?: boolean; busy?: boolean; variant?: "primary" | "ghost" | "dark"; color: string;
+  type?: "button" | "submit"; testid?: string; className?: string;
+}) {
+  const style = variant === "primary" ? { backgroundColor: color, backgroundImage: `linear-gradient(100deg, color-mix(in srgb, ${color} 55%, white), ${color})` } : undefined;
   return (
-    <div className="space-y-3 text-center">
-      <CheckCircle2 className="mx-auto h-12 w-12 text-emerald-500" />
-      <p className="text-lg font-semibold">{url ? "You're connected" : "Payment received — your code is ready"}</p>
-      <div className="rounded-xl bg-slate-100 p-3 font-mono text-sm dark:bg-white/5">Code: <b>{creds.username}</b><br />Password: <Secret value={creds.password} /></div>
-      {creds.expires_at && <p className="text-sm text-slate-500">Valid until {new Date(creds.expires_at).toLocaleString("en-KE")}</p>}
-      <p className="text-xs text-slate-500">Save this code — you can use it to reconnect on this hotspot until it expires.</p>
-      {url ? <form ref={form} method="post" action={url}><input type="hidden" name="username" value={creds.username} /><input type="hidden" name="password" value={creds.password} /><input type="hidden" name="dst" value={dst || (typeof window !== "undefined" ? window.location.origin : "")} /><Button type="submit" className="w-full">Continue to the internet</Button></form>
-        : <Alert tone="info">To get online: join the <b>{network || "NetPilot Wi-Fi"}</b> network. When the sign-in page opens (or after you type <b>wifi.login</b> in your browser), choose <b>I have a voucher code</b> and enter the code above. It was also sent to you by SMS.</Alert>}
+    <button type={type} onClick={onClick} disabled={disabled || busy} data-testid={testid} style={style}
+      className={`flex h-11 w-full items-center justify-center gap-2 rounded-full px-4 text-[13.6px] font-bold transition active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 ${
+        variant === "primary" ? "text-white shadow-sm hover:brightness-105" : variant === "dark" ? "border border-white/15 bg-transparent text-slate-200 hover:bg-white/5" : "text-slate-600 hover:bg-slate-100"} ${className}`}>
+      {busy && <Loader2 className="h-4 w-4 animate-spin" />}{children}
+    </button>
+  );
+}
+function TextInput({ dark, ...p }: React.InputHTMLAttributes<HTMLInputElement> & { dark?: boolean }) {
+  return <input {...p} className={`h-12 w-full rounded-xl px-3.5 text-[14px] outline-none transition focus:ring-2 ${dark
+    ? "border border-white/15 bg-white/10 text-white placeholder:text-slate-400 focus:ring-sky-400/60"
+    : "border border-slate-900/10 bg-slate-100 text-slate-900 placeholder:text-slate-400 focus:bg-white focus:ring-sky-400/50"} ${p.className || ""}`} />;
+}
+function Note({ tone, children }: { tone: "error" | "info" | "warn" | "ok"; children: ReactNode }) {
+  const c = { error: "border-rose-200 bg-rose-50 text-rose-700", info: "border-sky-200 bg-sky-50 text-sky-800", warn: "border-amber-200 bg-amber-50 text-amber-800", ok: "border-emerald-200 bg-emerald-50 text-emerald-800" }[tone];
+  return <div role={tone === "error" ? "alert" : undefined} className={`rounded-xl border px-3.5 py-2.5 text-[13px] leading-relaxed ${c}`}>{children}</div>;
+}
+function Dialog({ title, onClose, children, testid }: { title?: string; onClose: () => void; children: ReactNode; testid?: string }) {
+  useEffect(() => { const k = (e: KeyboardEvent) => e.key === "Escape" && onClose(); window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [onClose]);
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-[2px]" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div role="dialog" aria-modal="true" aria-label={title} data-testid={testid}
+        className="relative max-h-[90vh] w-full max-w-[400px] overflow-y-auto rounded-2xl bg-[#1e2a4a] p-6 text-slate-200 shadow-2xl ring-1 ring-white/10">
+        <button type="button" aria-label="Close" onClick={onClose} className="absolute right-3 top-3 rounded-full p-1.5 text-slate-400 hover:bg-white/10 hover:text-white"><X className="h-4 w-4" /></button>
+        {title && <h2 className="mb-4 pr-6 text-center text-[17px] font-bold text-white">{title}</h2>}
+        {children}
+      </div>
     </div>
   );
 }
 
+/* ------------------------------------------------------------------ "you're connected" */
+function Connected({ creds, loginUrl, dst, network, color }: { creds: Creds; loginUrl?: string; dst?: string; network?: string; color: string }) {
+  const form = useRef<HTMLFormElement>(null);
+  const url = loginUrl || creds.login_url;
+  const [shown, setShown] = useState(false);
+  useEffect(() => { if (url) setTimeout(() => form.current?.submit(), 1200); }, [url]);
+  return (
+    <div className="space-y-4 text-center" data-testid="connected">
+      <CheckCircle2 className="mx-auto h-14 w-14 text-emerald-500" />
+      <p className="text-lg font-bold text-slate-900">{url ? "You're connected" : "Payment received — your code is ready"}</p>
+      <div className="rounded-xl border border-slate-900/10 bg-slate-100 p-3.5 text-[14px] text-slate-800">
+        Code: <b className="tracking-wider">{creds.username}</b><br />
+        Password: <b className="tracking-wider">{shown ? creds.password : "••••••"}</b> <button type="button" className="ml-1 text-xs font-bold underline" style={{ color }} onClick={() => setShown(!shown)}>{shown ? "Hide" : "Show"}</button>
+      </div>
+      {creds.expires_at && <p className="text-[13px] text-slate-500">Valid until {new Date(creds.expires_at).toLocaleString("en-KE")}</p>}
+      <p className="text-xs text-slate-500">Save this code — you can use it to reconnect on this hotspot until it expires.</p>
+      {url ? <form ref={form} method="post" action={url}><input type="hidden" name="username" value={creds.username} /><input type="hidden" name="password" value={creds.password} /><input type="hidden" name="dst" value={dst || (typeof window !== "undefined" ? window.location.origin : "")} /><Pill type="submit" color={color}>Continue to the internet</Pill></form>
+        : <Note tone="info">To get online: join the <b>{network || "NetPilot Wi-Fi"}</b> network. When the sign-in page opens (or after you type <b>wifi.login</b> in your browser), open the <b>Voucher</b> tab and enter the code above. It was also sent to you by SMS.</Note>}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ phone check (SMS code), shared by every dialog */
+function PhoneCheck({ dark, color, onDone, cta, intro }: { dark?: boolean; color: string; onDone: (g: { token: string; phone: string }) => void; cta: string; intro?: string }) {
+  const [phone, setPhone] = useState("");
+  const [code, setCode] = useState("");
+  const [sent, setSent] = useState(false);
+  const [terms, setTerms] = useState(true);
+  const [demo, setDemo] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const send = async () => {
+    if (!validKePhone(phone)) return setErr("Enter a valid phone number, e.g. 0712345678.");
+    if (!terms) return setErr("Please accept the terms of use to continue.");
+    setBusy(true); setErr("");
+    try { const r = await post("/hotspot/portal/otp/", { phone, accept_terms: terms }); setDemo(r.demo_code || ""); setSent(true); } catch (e: any) { setErr(plain(e)); }
+    setBusy(false);
+  };
+  const verify = async () => {
+    setBusy(true); setErr("");
+    try { const r = await post("/hotspot/portal/verify/", { phone, code, location: window.location.pathname.split("/")[2] || "" }); const g = { token: r.guest_token, phone }; saveGuest(g); onDone(g); } catch (e: any) { setErr(plain(e)); }
+    setBusy(false);
+  };
+  const muted = dark ? "text-slate-400" : "text-slate-500";
+  return (
+    <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); sent ? verify() : send(); }}>
+      {intro && <p className={`text-[13px] leading-relaxed ${muted}`}>{intro}</p>}
+      {err && <Note tone="error">{err}</Note>}
+      {!sent ? <>
+        <TextInput dark={dark} type="tel" inputMode="tel" autoComplete="tel" aria-label="Phone number" placeholder="07XXXXXXXX or 254..." value={phone} onChange={(e) => setPhone(e.target.value)} autoFocus data-testid="phone" />
+        <label className={`flex items-start gap-2 text-[12px] ${muted}`}><input type="checkbox" className="mt-0.5" checked={terms} onChange={(e) => setTerms(e.target.checked)} /><span>I accept the <a className="underline" href="/info/terms" target="_blank">terms of use</a> and privacy notice.</span></label>
+        <Pill type="submit" busy={busy} color={color} testid="phone-continue">{cta}</Pill>
+      </> : <>
+        <p className={`text-[13px] ${muted}`}>We sent a 6-digit code by SMS to <b className={dark ? "text-white" : "text-slate-800"}>{phone}</b>.</p>
+        {demo && <Note tone="warn"><b>Demo mode</b> — no SMS was sent. Your code is <b>{demo}</b>.</Note>}
+        <TextInput dark={dark} inputMode="numeric" maxLength={6} aria-label="SMS code" placeholder="6-digit code" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} autoFocus data-testid="otp" />
+        <Pill type="submit" busy={busy} color={color} disabled={code.length < 6} testid="otp-continue">{cta}</Pill>
+        <button type="button" className={`w-full text-center text-[12px] underline ${muted}`} onClick={() => { setSent(false); setCode(""); }}>Use a different number</button>
+      </>}
+    </form>
+  );
+}
+
+/* ------------------------------------------------------------------ the page */
 function Portal() {
   const { slug } = useParams<{ slug: string }>();
   const sp = useSearchParams();
   const mac = sp.get("mac") || "";
   const routerLogin = sp.get("link-login-only") || sp.get("link-login") || undefined;
   const [loc, setLoc] = useState<any>(null);
-  const [err, setErr] = useState("");
-  const [step, setStep] = useState<"choose" | "phone" | "otp" | "pay" | "waiting" | "voucher" | "done" | "tv" | "tvwait" | "tvdone">("choose");
-  const [tv, setTv] = useState<any>({ device_mac: "", name: "" });
-  const [pass, setPass] = useState<any>(null);
-  const [phone, setPhone] = useState("");
-  const [code, setCode] = useState("");
-  const [terms, setTerms] = useState(false);
-  const [marketing, setMarketing] = useState(false);
-  const [guest, setGuest] = useState("");
-  const [pkg, setPkg] = useState<any>(null);
-  const [purchase, setPurchase] = useState<any>(null);
+  const [loadErr, setLoadErr] = useState("");
+  const [tab, setTab] = useState<"plans" | "voucher" | "reconnect" | "loyalty">("plans");
+  const [guest, setGuestState] = useState<{ token: string; phone: string } | null>(null);
+  const [me, setMe] = useState<any>(null);
   const [creds, setCreds] = useState<Creds | null>(null);
+  const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
-  const [intent, setIntent] = useState<"free" | "buy" | "tv">("buy");
-  const [demoCode, setDemoCode] = useState("");
+  // dialogs
+  const [buy, setBuy] = useState<any>(null);            // package being bought
+  const [buyStage, setBuyStage] = useState<"phone" | "pay" | "waiting">("phone");
+  const [purchase, setPurchase] = useState<any>(null);
   const [tvMac, setTvMac] = useState("");
+  const [tvOpen, setTvOpen] = useState(false);
+  const [moveOpen, setMoveOpen] = useState(false);
+  const [code, setCode] = useState("");
 
-  useEffect(() => { get(`/hotspot/portal/${slug}/`).then(setLoc).catch((e) => setErr(e.message)); }, [slug]);
+  useEffect(() => { get(`/hotspot/portal/${slug}/`).then(setLoc).catch((e) => setLoadErr(e.message)); setGuestState(loadGuest()); }, [slug]);
+  const color = loc?.portal_color || "#0EA5E9";
+
+  const refreshMe = useCallback(async (g = guest) => {
+    if (!g) return null;
+    try { const r = await post("/hotspot/portal/me/", { location: slug, guest_token: g.token }); setMe(r); return r; }
+    catch { saveGuest(null); setGuestState(null); setMe(null); return null; }  // token expired: ask for the SMS code again
+  }, [guest, slug]);
+  useEffect(() => { if (guest && (tab === "reconnect" || tab === "loyalty" || tvOpen || moveOpen)) refreshMe(); }, [guest, tab, tvOpen, moveOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+  const setGuest = (g: { token: string; phone: string }) => { setGuestState(g); refreshMe(g); };
+
+  const run = async (fn: () => Promise<void>) => { setBusy(true); setErr(""); try { await fn(); } catch (e: any) { setErr(plain(e)); } setBusy(false); };
 
   usePoll(async () => {
     if (!purchase) return true;
@@ -75,126 +185,269 @@ function Portal() {
       // then hand over to the router. Bought from elsewhere: just show the code; the time starts when it's first used.
       const fallback = { username: s.voucher.code, password: s.voucher.password };
       const started = routerLogin ? await post("/hotspot/portal/login/", { location: slug, code: s.voucher.code, mac }).catch(() => null) : null;
-      setCreds(started || fallback); setStep("done"); return true;
+      setCreds(started || fallback); setBuy(null); setPurchase(null); return true;
     }
-    if (s.payment_status === "review") { setErr("We received a different amount than the package price. Our team will check it and send your code by SMS."); setStep("pay"); setPurchase(null); return true; }
-    if (["failed", "cancelled"].includes(s.status) || ["failed", "cancelled", "timeout"].includes(s.payment_status)) { setErr(/no money was taken/i.test(s.reason || "") ? s.reason : `${s.reason || "Payment was not completed."} No money was taken — you can try again.`); setStep("pay"); setPurchase(null); return true; }
+    if (s.payment_status === "review") { setErr("We received a different amount than the package price. Our team will check it and send your code by SMS."); setBuyStage("pay"); setPurchase(null); return true; }
+    if (["failed", "cancelled"].includes(s.status) || ["failed", "cancelled", "timeout"].includes(s.payment_status)) { setErr(/no money was taken/i.test(s.reason || "") ? s.reason : `${s.reason || "Payment was not completed."} No money was taken — you can try again.`); setBuyStage("pay"); setPurchase(null); return true; }
     return false;
-  }, 3000, step === "waiting");
+  }, 3000, buyStage === "waiting" && !!purchase);
+
+  if (!loc && !loadErr) return <Shell><div className="flex justify-center py-24"><Loader2 className="h-8 w-8 animate-spin text-sky-600" /></div></Shell>;
+  if (!loc) return <Shell><div className="mx-auto max-w-md pt-16"><Note tone="error">{loadErr || "Hotspot not found."}</Note></div></Shell>;
+
+  const openBuy = (p: any) => { setErr(""); setTvMac(""); setBuy(p); setBuyStage(guest ? "pay" : "phone"); };
+  const pay = () => run(async () => {
+    const r = await post("/hotspot/portal/purchase/", { location: slug, package: buy.id, phone: guest!.phone, mac, guest_token: guest!.token, ...(buy.tv_combo && tvMac.trim() ? { tv_mac: tvMac.trim() } : {}) });
+    if (r.payment_status === "failed") throw new Error(r.message || "Could not start payment.");
+    setPurchase(r); setBuyStage("waiting");
+  });
+  const freeAccess = () => run(async () => { setCreds(await post("/hotspot/portal/free/", { location: slug, guest_token: guest!.token, mac })); });
+  const usePlan = (planId?: number, move = false) => run(async () => {
+    setCreds(await post("/hotspot/portal/use-plan/", { location: slug, guest_token: guest!.token, mac, plan: planId, move }));
+    setMoveOpen(false);
+  });
+
+  const TABS = [["plans", "Plans", LayoutGrid], ["voucher", "Voucher", Ticket], ["reconnect", "Reconnect", RotateCw], ["loyalty", "Loyalty", Star]] as const;
+  const offline = ["offline", "maintenance"].includes(loc.status);
+
+  return (
+    <Shell>
+      <header className="mb-7 text-center">
+        {loc.portal_logo ? <img src={loc.portal_logo} alt={loc.portal_title || loc.name} className="mx-auto h-12 max-w-[180px] object-contain" />
+          : <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl text-white shadow-md" style={{ background: color }}><Wifi className="h-6 w-6" /></div>}
+        <h1 className="mt-3 text-[19px] font-extrabold tracking-tight text-slate-900">{loc.portal_title || `${loc.name} Wi-Fi`}</h1>
+        <p className="mt-1 text-[13.5px] text-slate-600">{loc.portal_welcome || "High-Speed Internet Access Portal"}</p>
+      </header>
+
+      <section className="mx-auto w-full max-w-[520px] overflow-hidden rounded-[18px] bg-white shadow-[0_18px_50px_-20px_rgba(15,23,42,0.35)] ring-1 ring-slate-900/5">
+        {creds ? <div className="p-6"><Connected creds={creds} loginUrl={routerLogin} dst={sp.get("dst") || undefined} network={loc.portal_title || `${loc.name} Wi-Fi`} color={color} />
+          <button type="button" className="mt-4 w-full text-center text-[12px] text-slate-500 underline" onClick={() => setCreds(null)}>Back to packages</button></div> : <>
+        <nav className="grid grid-cols-4 border-b border-slate-900/[0.07]" role="tablist">
+          {TABS.map(([k, label, Icon]) => {
+            const on = tab === k;
+            return <button key={k} role="tab" aria-selected={on} type="button" onClick={() => { setTab(k); setErr(""); }} data-testid={`tab-${k}`}
+              className={`flex h-[60px] flex-col items-center justify-center gap-1 border-b-2 text-[12px] font-medium transition sm:h-14 sm:flex-row sm:gap-1.5 sm:text-[13.5px] ${on ? "" : "border-transparent text-slate-500 hover:text-slate-800"}`}
+              style={on ? { color, borderColor: color, background: `color-mix(in srgb, ${color} 7%, white)` } : undefined}>
+              <Icon className="h-4 w-4 shrink-0" /><span>{label}</span>
+            </button>;
+          })}
+        </nav>
+
+        <div className="px-4 pb-6 pt-5 sm:px-[22px]">
+          {offline && <div className="mb-4"><Note tone="warn">This hotspot is currently {loc.status === "offline" ? "offline" : "under maintenance"}. Service may be unavailable.</Note></div>}
+          {err && !buy && !moveOpen && !tvOpen && <div className="mb-4"><Note tone="error">{err}</Note></div>}
+
+          {tab === "plans" && <div>
+            <h2 className="mb-4 text-[20.8px] font-bold text-slate-900">Select Your Package</h2>
+            {loc.announcement && <div className="mb-3"><Note tone="info">{loc.announcement}</Note></div>}
+            {loc.advert_text && <div className="mb-4 rounded-xl px-3.5 py-3 text-[13px] font-bold text-white" style={{ background: color }}>{loc.advert_text}</div>}
+            <div className="grid grid-cols-1 gap-3.5 min-[360px]:grid-cols-2" data-testid="packages">
+              {loc.packages.map((p: any) => (
+                <article key={p.id} className="flex flex-col rounded-[14px] border border-slate-900/[0.12] bg-[#eceef1] px-[15px] py-4 shadow-[0_2px_8px_rgba(0,0,0,0.06)]" data-testid="package-card">
+                  <h3 className="text-[15.2px] font-bold uppercase leading-snug text-slate-900">{p.name}</h3>
+                  {p.is_featured && <span className="mt-1 inline-flex w-fit rounded-full px-2 py-[2px] text-[9.5px] font-extrabold uppercase tracking-wide text-white" style={{ background: color }} data-testid="popular-ribbon">{p.popular_label || "Recommended"}</span>}
+                  {p.tv_combo && loc.allow_device_pass && <span className="mt-1 flex items-center gap-1 text-[11.5px] font-bold" style={{ color }}><Tv className="h-3 w-3" />Phone + TV</span>}
+                  <span className="mt-1.5 flex items-center gap-1 text-[12.5px]" style={{ color }}><Clock className="h-3.5 w-3.5" />{duration(p)}</span>
+                  <span className="mb-4 mt-2 text-[22.4px] font-extrabold leading-none" style={{ color }}>{kes(p.price)}</span>
+                  <div className="mt-auto"><Pill color={color} onClick={() => openBuy(p)} testid={`buy-${p.id}`}>Buy Now</Pill></div>
+                </article>))}
+            </div>
+            {!loc.packages.length && <p className="py-6 text-center text-[13px] text-slate-500">No packages are on sale here right now.</p>}
+            {loc.free_minutes > 0 && <div className="mt-4"><Pill variant="ghost" color={color} className="border border-dashed border-slate-300" busy={busy}
+              onClick={() => (guest ? freeAccess() : setBuy({ free: true }))}><Gift className="h-4 w-4" />Try {loc.free_minutes} minutes free</Pill></div>}
+          </div>}
+
+          {tab === "voucher" && <form onSubmit={(e) => { e.preventDefault(); run(async () => { setCreds(await post("/hotspot/portal/login/", { location: slug, code: code.trim(), mac })); }); }}>
+            <h2 className="mb-2 text-[20.8px] font-bold text-slate-900">Redeem a Voucher</h2>
+            <p className="mb-4 text-[13px] leading-relaxed text-slate-500">Enter the code from your voucher card to get online right away. Paid by M-Pesa but didn&apos;t get a code? Enter the M-Pesa transaction code from the payment SMS.</p>
+            <label className="mb-1.5 block text-[12.5px] font-bold text-slate-800" htmlFor="vcode">Voucher or transaction code</label>
+            <TextInput id="vcode" value={code} onChange={(e) => setCode(e.target.value)} placeholder="Enter voucher or transaction code" autoCapitalize="characters" autoComplete="off" required data-testid="voucher-code" />
+            <div className="mt-4"><Pill type="submit" busy={busy} color={color} testid="voucher-submit">Redeem &amp; Connect</Pill></div>
+          </form>}
+
+          {tab === "reconnect" && <div>
+            <h2 className="mb-2 text-[20.8px] font-bold text-slate-900">Reconnect</h2>
+            <p className="mb-4 text-[13px] leading-relaxed text-slate-500">Already paid and your session dropped? Tap below and we&apos;ll send you back to the router to pick up your active plan.</p>
+            {!guest ? <PhoneCheck color={color} cta="Reconnect me" intro="First confirm the phone number you paid with." onDone={setGuest} />
+              : !me ? <div className="flex justify-center py-6"><Loader2 className="h-6 w-6 animate-spin text-slate-400" /></div>
+              : me.plans.length === 0 ? <><Note tone="info">No active plan was found for <b>{me.phone}</b>. Choose a package to get online.</Note><div className="mt-4"><Pill color={color} onClick={() => setTab("plans")}>See packages</Pill></div></>
+              : <div className="space-y-2.5">
+                {me.plans.length === 1 ? <Pill color={color} busy={busy} onClick={() => usePlan(me.plans[0].id)} testid="reconnect-me">Reconnect me</Pill>
+                  : me.plans.map((p: any) => <PlanRow key={p.id} p={p} color={color} busy={busy} cta="Reconnect" onClick={() => usePlan(p.id)} />)}
+                {me.plans.length === 1 && <p className="text-center text-[12px] text-slate-500">{me.plans[0].name} · {left(me.plans[0].remaining_seconds)}</p>}
+              </div>}
+            {guest && <SwitchNumber phone={guest.phone} onSwitch={() => { saveGuest(null); setGuestState(null); setMe(null); }} />}
+          </div>}
+
+          {tab === "loyalty" && <div>
+            <h2 className="mb-4 text-[20.8px] font-bold text-slate-900">Loyalty Points</h2>
+            {!loc.loyalty?.enabled ? <Note tone="info">Loyalty points aren&apos;t running at this hotspot yet. Check back soon.</Note> : <>
+              <div className="mb-3 flex items-baseline gap-2 rounded-[14px] border border-slate-900/[0.12] bg-[#eceef1] px-4 py-4" data-testid="points">
+                <span className="text-[28px] font-extrabold leading-none" style={{ color }}>{me ? me.loyalty.points : guest ? "…" : "–"}</span><span className="text-[13px] text-slate-700">points</span>
+              </div>
+              <p className="mb-4 text-[13px] leading-relaxed text-slate-500">Earn {loc.loyalty.points_per_100} points for every KES 100 you spend on packages. At {loc.loyalty.threshold} points we send you a free <b className="text-slate-700">{loc.loyalty.reward}</b> code by SMS — automatically.</p>
+              <div className="flex items-center justify-between border-t border-slate-900/[0.07] py-3">
+                <span><span className="block text-[13.5px] font-bold uppercase text-slate-900">{loc.loyalty.reward}</span><span className="text-[12px] text-slate-500">{loc.loyalty.threshold} points</span></span>
+                <span className="w-32"><Progress value={me ? me.loyalty.points / loc.loyalty.threshold : 0} color={color} /></span>
+              </div>
+              {me?.loyalty.rewards_issued > 0 && <p className="text-[12px] text-slate-500">Free codes earned so far: <b>{me.loyalty.rewards_issued}</b></p>}
+              {!guest && <div className="mt-3"><PhoneCheck color={color} cta="Check my points" intro="Confirm your phone number to see your points." onDone={setGuest} /></div>}
+              {guest && <SwitchNumber phone={guest.phone} onSwitch={() => { saveGuest(null); setGuestState(null); setMe(null); }} />}
+            </>}
+          </div>}
+        </div>
+        </>}
+      </section>
+
+      <footer className="mx-auto mt-6 max-w-[520px] space-y-2 pb-20 text-center text-[12.5px] text-slate-600">
+        {!routerLogin && <p>Connected to the Wi-Fi but this page didn&apos;t open by itself? Type <b>wifi.login</b> in your browser.</p>}
+        <p>Need help? {loc.help_phone ? <>Call <a className="font-bold text-slate-800" href={`tel:${loc.help_phone}`}>{loc.help_phone}</a> · </> : null}{loc.help_note ? <>{loc.help_note} · </> : null}Powered by NetPilot</p>
+        {loc.social_links && Object.keys(loc.social_links).length > 0 && <p className="flex justify-center gap-3">{Object.entries(loc.social_links).filter(([, u]) => typeof u === "string" && /^https:\/\//.test(u as string)).map(([k, u]) => <a key={k} className="capitalize underline" href={u as string} target="_blank" rel="noreferrer noopener">{k}</a>)}</p>}
+        <p className="text-[11.5px] text-slate-500"><a className="underline" href="/info/terms">Terms</a> · <a className="underline" href="/info/buy-voucher">How to buy</a> · <a className="underline" href="/login">Customer login</a>{mac ? <> · This device&apos;s TV code: <b data-testid="tv-code">{tvCode(mac)}</b></> : null}</p>
+      </footer>
+
+      {/* floating actions */}
+      <button type="button" onClick={() => { setErr(""); setMoveOpen(true); }} data-testid="move-plan"
+        className="fixed bottom-4 left-4 z-40 flex items-center gap-2 rounded-full bg-slate-800 px-4 py-2.5 text-[13px] font-bold text-white shadow-lg hover:bg-slate-700">
+        <MonitorSmartphone className="h-4 w-4" />Move my plan here</button>
+      {loc.allow_device_pass && loc.device_passes?.length > 0 && <button type="button" onClick={() => { setErr(""); setTvOpen(true); }} data-testid="connect-tv"
+        className="fixed bottom-4 right-4 z-40 flex items-center gap-2 rounded-full px-4 py-2.5 text-[13px] font-bold text-white shadow-lg hover:brightness-110" style={{ background: color }}>
+        <Tv className="h-4 w-4" />Connect a TV</button>}
+
+      {/* Buy Now / free time: phone, then M-Pesa */}
+      {buy && <Dialog title={buy.free ? "Free Wi-Fi" : buyStage === "waiting" ? "Check your phone" : "Enter Your Phone Number"} onClose={() => { if (!busy) { setBuy(null); setPurchase(null); setErr(""); } }} testid="buy-dialog">
+        {!buy.free && <p className="-mt-2 mb-4 text-center text-[13px] text-slate-400">{buy.name} · {duration(buy)} · <b className="text-white">{kes(buy.price)}</b></p>}
+        {err && <div className="mb-3"><Note tone="error">{err}</Note></div>}
+        {(!guest || buyStage === "phone") && !buy.free ? <PhoneCheck dark color={color} cta="Pay & Connect" onDone={(g) => { setGuest(g); setBuyStage("pay"); }} />
+          : buy.free && !guest ? <PhoneCheck dark color={color} cta="Get free access" intro={`${loc.free_minutes} minutes free, once a day per phone and device.`} onDone={(g) => { setGuest(g); }} />
+          : buy.free ? <div className="space-y-3"><p className="text-center text-[13px] text-slate-400">{loc.free_minutes} minutes free on <b className="text-white">{guest!.phone}</b>.</p>
+            <Pill color={color} busy={busy} onClick={async () => { await freeAccess(); setBuy(null); }}>Get free access</Pill><Pill variant="dark" color={color} onClick={() => setBuy(null)}>Cancel</Pill></div>
+          : buyStage === "waiting" ? <div className="space-y-3 text-center">
+            <Loader2 className="mx-auto h-9 w-9 animate-spin text-sky-400" />
+            <p className="text-[13.5px]">Enter your M-Pesa PIN on <b className="text-white">{guest!.phone}</b>. This updates by itself.</p>
+            {purchase?.environment === "sandbox" && <Note tone="warn"><b>Test mode:</b> M-Pesa is connected to Safaricom&apos;s test system, which doesn&apos;t send prompts to real phones.</Note>}
+            <p className="text-[11.5px] text-slate-400">No prompt after a minute? Make sure your phone is on and unlocked and close any open M-Pesa menu. If M-Pesa doesn&apos;t answer within about two minutes you can try again — no money is taken.</p>
+            {purchase?.demo && <div className="flex gap-2"><Pill color={color} onClick={() => post(`/hotspot/portal/purchase/${purchase.purchase_id}/simulate/`, { success: true, token: purchase.token })}>Simulate success</Pill><Pill variant="dark" color={color} onClick={() => post(`/hotspot/portal/purchase/${purchase.purchase_id}/simulate/`, { success: false, token: purchase.token })}>Simulate cancel</Pill></div>}
+          </div>
+          : <div className="space-y-3">
+            <TextInput dark type="tel" aria-label="Phone number" value={guest!.phone} readOnly />
+            {buy.tv_combo && loc.allow_device_pass && <TextInput dark value={tvMac} onChange={(e) => setTvMac(e.target.value)} placeholder="Add your TV's MAC (optional)" data-testid="combo-tv-mac" />}
+            <Pill color={color} busy={busy} onClick={pay} testid="pay">Pay &amp; Connect</Pill>
+            <Pill variant="dark" color={color} onClick={() => setBuy(null)}>Cancel</Pill>
+            <button type="button" className="w-full text-center text-[12px] text-slate-400 underline" onClick={() => { saveGuest(null); setGuestState(null); setBuyStage("phone"); }}>Use a different number</button>
+          </div>}
+        {buyStage === "phone" && !buy.free && <div className="mt-2"><Pill variant="dark" color={color} onClick={() => setBuy(null)}>Cancel</Pill></div>}
+      </Dialog>}
+
+      {moveOpen && <Dialog title="Move your plan to this device" onClose={() => setMoveOpen(false)} testid="move-dialog">
+        {!mac ? <div className="text-center text-[13.5px]" data-testid="move-no-device"><p className="text-rose-300">We can&apos;t see this device on the Wi-Fi yet.</p><p className="mt-2">Turn Wi-Fi off and on, then open this page again.</p></div>
+          : <>{err && <div className="mb-3"><Note tone="error">{err}</Note></div>}
+            {!guest ? <PhoneCheck dark color={color} cta="Find my plan" intro="Bought a plan on another phone or laptop? Confirm the number you paid with and we'll move it to this device." onDone={setGuest} />
+            : !me ? <div className="flex justify-center py-4"><Loader2 className="h-6 w-6 animate-spin text-slate-400" /></div>
+            : me.plans.length === 0 ? <p className="text-center text-[13.5px]">No active plan was found for <b className="text-white">{me.phone}</b>.</p>
+            : <div className="space-y-2.5">{me.plans.map((p: any) => <PlanRow dark key={p.id} p={p} color={color} busy={busy} cta="Move here" onClick={() => usePlan(p.id, true)} />)}
+              <p className="text-center text-[11.5px] text-slate-400">If the plan is already on its device limit, the other device is signed out.</p></div>}</>}
+      </Dialog>}
+
+      {tvOpen && <TvDialog loc={loc} slug={slug} color={color} guest={guest} me={me} onGuest={setGuest} onClose={() => setTvOpen(false)} refresh={() => refreshMe()} />}
+    </Shell>
+  );
+}
+
+function Shell({ children }: { children: ReactNode }) {
+  return <main className="np-wifi min-h-screen px-4 pb-10 pt-7" style={{ fontFamily: '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace', background: "linear-gradient(170deg, #e0f2fe 0%, #c7d7e3 55%, #afbdc6 100%) fixed" }}>
+    <style>{".np-wifi h1,.np-wifi h2,.np-wifi h3{font-family:inherit;letter-spacing:normal}.np-wifi input,.np-wifi button{font-family:inherit}"}</style>{children}</main>;
+}
+function Progress({ value, color }: { value: number; color: string }) {
+  return <span className="block h-2 w-full overflow-hidden rounded-full bg-slate-200"><span className="block h-full rounded-full transition-all" style={{ width: `${Math.min(100, Math.round(value * 100))}%`, background: color }} /></span>;
+}
+function PlanRow({ p, color, cta, onClick, busy, dark }: { p: any; color: string; cta: string; onClick: () => void; busy?: boolean; dark?: boolean }) {
+  return (
+    <div className={`flex items-center justify-between gap-3 rounded-xl px-3.5 py-3 ${dark ? "bg-white/5 ring-1 ring-white/10" : "border border-slate-900/[0.12] bg-[#eceef1]"}`}>
+      <span><span className={`block text-[13.5px] font-bold uppercase ${dark ? "text-white" : "text-slate-900"}`}>{p.name}</span><span className="text-[12px]" style={{ color }}>{left(p.remaining_seconds)}</span></span>
+      <span className="w-28 shrink-0"><Pill color={color} busy={busy} onClick={onClick}>{cta}</Pill></span>
+    </div>
+  );
+}
+function SwitchNumber({ phone, onSwitch }: { phone: string; onSwitch: () => void }) {
+  return <p className="mt-4 text-center text-[12px] text-slate-500">Phone: <b>{phone}</b> · <button type="button" className="underline" onClick={onSwitch}>use a different number</button></p>;
+}
+
+/* ------------------------------------------------------------------ Connect a TV */
+function TvDialog({ loc, slug, color, guest, me, onGuest, onClose, refresh }: any) {
+  const [view, setView] = useState<"list" | "add" | "plans" | "waiting" | "done">("list");
+  const [byCode, setByCode] = useState(false);
+  const [f, setF] = useState({ mac: "", code: "", name: "", phone: guest?.phone || "" });
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [pass, setPass] = useState<any>(null);
+  const [needPhone, setNeedPhone] = useState(false);
+  const deviceMac = byCode ? codeToMac(f.code) : f.mac.trim();
 
   usePoll(async () => {
     if (!pass) return true;
     const s = await get(`/hotspot/portal/device-pass/?id=${pass.id}&token=${encodeURIComponent(pass.token)}`).catch(() => null);
     if (!s) return false;
-    if (s.status === "active") { setPass({ ...pass, expires_at: s.expires_at }); setStep("tvdone"); return true; }
-    if (["failed", "cancelled", "timeout"].includes(s.payment_status)) { setErr("Payment was not completed. No money was taken — you can try again."); setStep("tv"); setPass(null); return true; }
+    if (s.status === "active") { setPass({ ...pass, expires_at: s.expires_at }); setView("done"); refresh(); return true; }
+    if (["failed", "cancelled", "timeout"].includes(s.payment_status)) { setErr("Payment was not completed. No money was taken — you can try again."); setView("plans"); setPass(null); return true; }
     return false;
-  }, 3000, step === "tvwait");
+  }, 3000, view === "waiting");
 
-  const run = async (fn: () => Promise<void>) => { setBusy(true); setErr(""); try { await fn(); } catch (e: any) { setErr(e.message); } setBusy(false); };
-
-  if (!loc && !err) return <Loading />;
-  if (!loc) return <div className="mx-auto max-w-md p-6"><Alert tone="error">{err || "Hotspot not found."}</Alert></div>;
-  const color = loc.portal_color || "#1E7BFF";
+  const find = () => {
+    setErr("");
+    if (!/^([0-9A-F]{2}[:-]){5}[0-9A-F]{2}$/i.test(deviceMac) && !/^[0-9A-F]{12}$/i.test(deviceMac)) return setErr(byCode ? "Enter the 12-character code shown on the TV." : "Enter the TV's Wi-Fi MAC address, e.g. A4:5E:60:12:3B:7C.");
+    if (!guest || (f.phone && f.phone !== guest.phone)) { if (!validKePhone(f.phone)) return setErr("Enter your phone number, e.g. 0712345678."); setNeedPhone(true); return; }
+    setView("plans");
+  };
+  const buyPass = (p: any) => { setBusy(true); setErr(""); post("/hotspot/portal/device-pass/", { location: slug, package: p.id, phone: guest.phone, guest_token: guest.token, device_mac: deviceMac, name: f.name })
+    .then((r) => { setPass(r); setView("waiting"); }).catch((e) => setErr(plain(e))).finally(() => setBusy(false)); };
+  const muted = "text-[12.5px] leading-relaxed text-slate-400";
 
   return (
-    <main className="min-h-screen bg-slate-50 px-4 py-8 dark:bg-charcoal-900">
-      <div className="mx-auto max-w-md">
-        <div className="mb-2 flex justify-end"><ThemeSwitcher /></div>
-        <div className="mb-6 text-center">
-          {loc.portal_logo ? <img src={loc.portal_logo} alt="" className="mx-auto h-14" /> : <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl text-white" style={{ background: color }}><Wifi className="h-7 w-7" /></div>}
-          <h1 className="mt-3 text-2xl font-bold">{loc.portal_title || `${loc.name} Wi-Fi`}</h1>
-          <p className="text-sm text-slate-500">{loc.portal_welcome || "Fast Wi-Fi powered by NetPilot"}</p>
-          {["offline", "maintenance"].includes(loc.status) && <Alert tone="warning" className="mt-3">This hotspot is currently {loc.status === "offline" ? "offline" : "under maintenance"}. Service may be unavailable.</Alert>}
-        </div>
-        <div className="card p-6">
-          {err && <Alert tone="error" className="mb-4">{err}</Alert>}
+    <Dialog title={view === "list" ? "My TVs" : view === "done" ? "Your TV is connected" : undefined} onClose={onClose} testid="tv-dialog">
+      {err && <div className="mb-3"><Note tone="error">{err}</Note></div>}
+      {view === "list" && <div className="space-y-3">
+        {guest && me?.tvs?.length ? me.tvs.map((t: any) => (
+          <div key={t.id} className="flex items-center justify-between gap-2 rounded-xl bg-white/5 px-3.5 py-3 ring-1 ring-white/10">
+            <span><span className="block text-[13.5px] font-bold text-white">{t.name}</span><span className="text-[11.5px] text-slate-400">{t.mac} · {t.status === "active" && t.expires_at ? `until ${new Date(t.expires_at).toLocaleString("en-KE", { dateStyle: "medium", timeStyle: "short" })}` : "expired"}</span></span>
+            {t.status !== "active" && <span className="w-24 shrink-0"><Pill color={color} onClick={() => { setF({ ...f, mac: t.mac, name: t.name }); setByCode(false); setView("plans"); }}>Renew</Pill></span>}
+          </div>)) : <p className="py-1 text-center text-[13px] text-slate-400">Add your TV to get started.</p>}
+        <Pill variant="dark" color={color} onClick={() => setView("add")} testid="add-tv">+ Add a New TV</Pill>
+      </div>}
 
-          {step === "choose" && <div className="space-y-3">
-            {loc.announcement && <Alert tone="info">{loc.announcement}</Alert>}
-            {loc.advert_text && <div className="rounded-xl p-3 text-sm font-medium text-white" style={{ background: color }}>{loc.advert_text}</div>}
-            <h2 className="font-semibold">Choose a package</h2>
-            {loc.packages.map((p: any) => (
-              <button key={p.id} onClick={() => { setPkg(p); setIntent("buy"); setStep(guest ? "pay" : "phone"); }} className={`relative flex w-full items-center justify-between overflow-hidden rounded-xl border p-4 text-left hover:border-electric-500 ${p.is_featured ? "border-2" : "border-slate-200 dark:border-white/10"}`} style={p.is_featured ? { borderColor: color } : undefined}>
-                {p.is_featured && <span className="absolute right-0 top-0 rounded-bl-lg px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-white" style={{ background: color }} data-testid="popular-ribbon">{p.popular_label || "Most popular"}</span>}
-                <span><span className="block font-semibold">{p.name}</span>{p.tv_combo && loc.allow_device_pass && <span className="mb-0.5 flex items-center gap-1 text-xs font-medium" style={{ color }}><Tv className="h-3 w-3" />Phone + TV in one payment</span>}<span className="flex items-center gap-1 text-xs text-slate-500"><Clock className="h-3 w-3" />{duration(p)}{p.internet ? ` · up to ${+p.internet.download_mbps} Mbps` : ""}</span></span>
-                <span className="text-lg font-bold" style={{ color }}>{kes(p.price)}</span>
-              </button>))}
-            {!loc.packages.length && <p className="text-sm text-slate-500">No packages configured for this location.</p>}
-            {loc.free_minutes > 0 && <Button variant="outline" className="w-full" onClick={() => { setIntent("free"); setStep(guest ? "otp" : "phone"); }}><Gift className="h-4 w-4" />{loc.free_minutes} minutes free (once a day)</Button>}
-            <Button variant="ghost" className="w-full" onClick={() => setStep("voucher")}><KeyRound className="h-4 w-4" />I have a voucher code</Button>
-            {loc.allow_device_pass && loc.device_passes?.length > 0 && <Button variant="outline" className="w-full" onClick={() => { setIntent("tv"); setStep(guest ? "tv" : "phone"); }}><Tv className="h-4 w-4" />Connect a smart TV or decoder</Button>}
-          </div>}
+      {view === "add" && (needPhone ? <div className="space-y-3">
+          <button type="button" className="flex items-center gap-1 text-[12.5px] text-slate-300 hover:text-white" onClick={() => setNeedPhone(false)}><ArrowLeft className="h-3.5 w-3.5" />Back</button>
+          <PhoneCheck dark color={color} cta="Continue" intro="Confirm your phone number — the M-Pesa prompt for the TV goes to this number." onDone={(g: any) => { onGuest(g); setNeedPhone(false); setView("plans"); }} />
+        </div> : <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); find(); }}>
+        <button type="button" className="flex items-center gap-1 text-[12.5px] text-slate-300 hover:text-white" onClick={() => setView("list")}><ArrowLeft className="h-3.5 w-3.5" />My TVs</button>
+        {!byCode ? <>
+          <p className="text-[13.5px] leading-relaxed text-slate-200">Enter your TV&apos;s <b className="text-white">Wi-Fi MAC address</b>. The TV must be <b className="text-white">switched on and connected to this Wi-Fi</b>.</p>
+          <p className={muted}>Find it on the TV under <b className="text-slate-200">Settings → Network</b> (or <b className="text-slate-200">Settings → About / Support → TV information</b>). Use the <b className="text-slate-200">Wireless / Wi-Fi</b> MAC, not the Ethernet one.</p>
+        </> : <p className="text-[13.5px] leading-relaxed text-slate-200">Open any website on the TV&apos;s browser. The Wi-Fi page shows <b className="text-white">This device&apos;s TV code</b> at the bottom — enter it here.</p>}
+        <p className="text-[12.5px] leading-relaxed text-amber-300">⚠ Make sure the TV&apos;s <b>date and time</b> are correct (Settings → General / System → Date &amp; Time, set to automatic). A wrong date stops apps like YouTube and Netflix from loading even when the TV is online.</p>
+        {byCode ? <TextInput dark value={f.code} onChange={(e) => setF({ ...f, code: e.target.value })} placeholder="E.G. A45E-6012-3B7C" aria-label="TV code" autoCapitalize="characters" data-testid="tv-code-input" />
+          : <TextInput dark value={f.mac} onChange={(e) => setF({ ...f, mac: e.target.value })} placeholder="E.G. A4:5E:60:12:3B:7C" aria-label="TV MAC address" autoCapitalize="characters" data-testid="tv-mac" />}
+        <TextInput dark value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="TV name (optional, e.g. Living Room)" aria-label="TV name" />
+        <TextInput dark type="tel" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} placeholder="Your phone (07XXXXXXXX)" aria-label="Your phone" />
+        <Pill type="submit" color={color} testid="find-tv">Find my TV</Pill>
+        <button type="button" className="w-full rounded-xl border border-white/10 py-2.5 text-[12.5px] text-slate-300 hover:bg-white/5" onClick={() => setByCode(!byCode)}>{byCode ? "Know the MAC address? Enter it instead" : "TV screen shows a code? Enter the code instead"}</button>
+      </form>)}
 
-          {step === "tv" && <div className="space-y-3">
-            <h2 className="font-semibold">Connect a TV or decoder</h2>
-            <p className="text-sm text-slate-500">Devices without a browser can't use this page. Pay for a pass and the device connects by itself until the time is up. Find its MAC address in the TV's Settings → Network → About.</p>
-            <Field label="Device MAC address"><Input value={tv.device_mac} onChange={(e) => setTv({ ...tv, device_mac: e.target.value })} placeholder="AA:BB:CC:11:22:33" /></Field>
-            <Field label="Name (optional)"><Input value={tv.name} onChange={(e) => setTv({ ...tv, name: e.target.value })} placeholder="Living room TV" /></Field>
-            {loc.device_passes.map((p: any) => (
-              <button key={p.id} disabled={busy} onClick={() => run(async () => { const r = await post("/hotspot/portal/device-pass/", { location: slug, package: p.id, phone, guest_token: guest, ...tv }); setPass(r); setStep("tvwait"); })}
-                className="flex w-full items-center justify-between rounded-xl border border-slate-200 p-4 text-left hover:border-electric-500 dark:border-white/10">
-                <span><span className="block font-semibold">{p.name}</span><span className="text-xs text-slate-500">{duration(p)}</span></span><span className="text-lg font-bold" style={{ color }}>{kes(p.price)}</span>
-              </button>))}
-            <Button variant="ghost" className="w-full" onClick={() => setStep("choose")}>Back</Button>
-          </div>}
-          {step === "tvwait" && <div className="space-y-3 text-center"><Spinner /><p className="font-semibold">Check your phone</p><p className="text-sm text-slate-500">Enter your M-Pesa PIN. The device connects as soon as the payment is confirmed.</p></div>}
-          {step === "tvdone" && pass && <div className="space-y-2 text-center"><CheckCircle2 className="mx-auto h-12 w-12 text-emerald-500" /><p className="text-lg font-semibold">Your device is connected</p>
-            {pass.expires_at && <p className="text-sm text-slate-500">Until {new Date(pass.expires_at).toLocaleString("en-KE")}. Restart the TV's Wi-Fi if it doesn't connect within a minute.</p>}</div>}
-
-          {step === "phone" && <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (!validKePhone(phone)) return setErr("Enter a valid phone number, e.g. 0712345678."); run(async () => { const r = await post("/hotspot/portal/otp/", { phone, accept_terms: terms }); setDemoCode(r.demo_code || ""); setStep("otp"); }); }}>
-            <h2 className="font-semibold">Verify your phone</h2>
-            <Field label="Phone number"><Input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="0712 345 678" autoComplete="tel" required /></Field>
-            <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={terms} onChange={(e) => setTerms(e.target.checked)} required /><span>I accept the <a className="link" href={loc.terms_url || "/privacy"} target="_blank">terms of use</a> and privacy notice.</span></label>
-            <p className="text-xs text-slate-500">{loc.privacy_notice}</p>
-            <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={marketing} onChange={(e) => setMarketing(e.target.checked)} /><span>Send me NetPilot offers by SMS (optional)</span></label>
-            <Button type="submit" className="w-full" loading={busy}>Send code</Button>
-            <Button type="button" variant="ghost" className="w-full" onClick={() => setStep("choose")}>Back</Button>
-          </form>}
-
-          {step === "otp" && <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); run(async () => {
-            let token = guest;
-            if (!token) { const r = await post("/hotspot/portal/verify/", { phone, code, location: slug, marketing_consent: marketing }); token = r.guest_token; setGuest(token); }
-            if (intent === "free") { setCreds(await post("/hotspot/portal/free/", { location: slug, guest_token: token, mac })); setStep("done"); } else setStep(intent === "tv" ? "tv" : "pay");
-          }); }}>
-            <h2 className="font-semibold">{guest ? "Confirm free access" : "Enter the code we sent by SMS"}</h2>
-            {!guest && demoCode && <Alert tone="warning"><b>Demo mode</b> — no SMS was sent. Your code is <b className="font-mono">{demoCode}</b>.</Alert>}
-            {!guest && <Field label="6-digit code"><Input inputMode="numeric" maxLength={6} value={code} onChange={(e) => setCode(e.target.value)} required /></Field>}
-            <Button type="submit" className="w-full" loading={busy}>{intent === "free" ? "Get free access" : "Continue"}</Button>
-          </form>}
-
-          {step === "pay" && pkg && <div className="space-y-3">
-            <h2 className="font-semibold">{pkg.name} — {kes(pkg.price)}</h2>
-            <p className="text-sm text-slate-500">You'll get an M-Pesa prompt on {phone}. Enter your PIN to pay. Access starts only after Safaricom confirms the payment.</p>
-            {pkg.tv_combo && loc.allow_device_pass && <Field label="Add your TV (optional)" hint="TV's MAC address: Settings → Network → About. The TV and this phone end at the same time. Skip it if you have no TV.">
-              <Input value={tvMac} onChange={(e) => setTvMac(e.target.value)} placeholder="AA:BB:CC:11:22:33" data-testid="combo-tv-mac" /></Field>}
-            <Button className="w-full" loading={busy} onClick={() => run(async () => { const r = await post("/hotspot/portal/purchase/", { location: slug, package: pkg.id, phone, mac, guest_token: guest, ...(pkg.tv_combo && tvMac.trim() ? { tv_mac: tvMac.trim() } : {}) }); if (r.payment_status === "failed") throw new Error(r.message || "Could not start payment."); setPurchase(r); setStep("waiting"); })}><Smartphone className="h-4 w-4" />Pay with M-Pesa</Button>
-            <Button variant="ghost" className="w-full" onClick={() => setStep("choose")}>Choose another package</Button>
-          </div>}
-
-          {step === "waiting" && <div className="space-y-4 text-center">
-            <Spinner /><p className="font-semibold">Check your phone</p><p className="text-sm text-slate-500">Enter your M-Pesa PIN to complete payment. This page updates automatically.</p>
-            {purchase?.environment === "sandbox" && !/708374149$/.test(phone.replace(/\s/g, "")) && <Alert tone="warning" className="text-left"><b>Test mode:</b> M-Pesa is connected to Safaricom's test system, which does not send prompts to real phones. This works for real customers once the live paybill is connected.</Alert>}
-            <p className="text-xs text-slate-500">No prompt after a minute? Make sure your phone is on and unlocked and close any open M-Pesa menu. If M-Pesa doesn't answer within about two minutes, this page will let you try again — no money is taken.</p>
-            {purchase?.demo && <Alert tone="warning"><b>Demo mode</b> — no real STK prompt was sent.<span className="mt-2 flex gap-2"><Button size="sm" onClick={() => post(`/hotspot/portal/purchase/${purchase.purchase_id}/simulate/`, { success: true, token: purchase.token })}>Simulate success</Button><Button size="sm" variant="outline" onClick={() => post(`/hotspot/portal/purchase/${purchase.purchase_id}/simulate/`, { success: false, token: purchase.token })}>Simulate cancel</Button></span></Alert>}
-          </div>}
-
-          {step === "voucher" && <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); run(async () => { setCreds(await post("/hotspot/portal/login/", { location: slug, code: code.trim().toUpperCase(), mac })); setStep("done"); }); }}>
-            <h2 className="font-semibold">Use a voucher</h2>
-            <Field label="Voucher code"><Input value={code} onChange={(e) => setCode(e.target.value)} autoCapitalize="characters" required /></Field>
-            <Button type="submit" className="w-full" loading={busy}>Connect</Button>
-            <Button type="button" variant="ghost" className="w-full" onClick={() => setStep("choose")}>Back</Button>
-          </form>}
-
-          {step === "done" && creds && <RouterLogin creds={creds} loginUrl={routerLogin} dst={sp.get("dst") || undefined} network={loc.portal_title || `${loc.name} Wi-Fi`} />}
-        </div>
-        {!routerLogin && step === "choose" && <p className="mt-4 rounded-xl bg-white/70 p-3 text-center text-xs text-slate-600 dark:bg-white/5 dark:text-slate-300">Connected to the Wi-Fi but this page didn't open by itself? Type <b>wifi.login</b> in your browser, or scan the QR code at the counter.</p>}
-        {(loc.help_phone || loc.help_note) && <p className="mt-4 rounded-xl bg-white/70 p-3 text-center text-sm dark:bg-white/5">Need help? {loc.help_phone && <a className="link font-semibold" href={`tel:${loc.help_phone}`}>{loc.help_phone}</a>} {loc.help_note}</p>}
-        {loc.social_links && Object.keys(loc.social_links).length > 0 && <p className="mt-3 flex justify-center gap-3 text-xs">{Object.entries(loc.social_links).filter(([, u]) => typeof u === "string" && /^https:\/\//.test(u as string)).map(([k, u]) => <a key={k} className="link capitalize" href={u as string} target="_blank" rel="noreferrer noopener">{k}</a>)}</p>}
-        <p className="mt-6 text-center text-xs text-slate-500">{loc.address} · Help: <a className="link" href="/help">netpilot.co.ke/help</a> · <a className="link" href="/info/buy-voucher">How to buy</a> · <a className="link" href="/info/terms">Terms</a> · <a className="link" href="/login">Customer login</a></p>
-      </div>
-    </main>
+      {view === "plans" && <div className="space-y-3">
+        <button type="button" className="flex items-center gap-1 text-[12.5px] text-slate-300 hover:text-white" onClick={() => setView("add")}><ArrowLeft className="h-3.5 w-3.5" />Back</button>
+        <p className="text-[13.5px] text-slate-200">Choose a TV pass for <b className="text-white">{f.name || deviceMac}</b>. The M-Pesa prompt goes to <b className="text-white">{guest?.phone}</b>.</p>
+        {loc.device_passes.map((p: any) => (
+          <div key={p.id} className="flex items-center justify-between gap-3 rounded-xl bg-white/5 px-3.5 py-3 ring-1 ring-white/10">
+            <span><span className="block text-[13.5px] font-bold uppercase text-white">{p.name}</span><span className="text-[12px]" style={{ color }}>{duration(p)} · {kes(p.price)}</span></span>
+            <span className="w-24 shrink-0"><Pill color={color} busy={busy} onClick={() => buyPass(p)}>Pay</Pill></span>
+          </div>))}
+      </div>}
+      {view === "waiting" && <div className="space-y-3 py-2 text-center"><Loader2 className="mx-auto h-9 w-9 animate-spin text-sky-400" /><p className="font-bold text-white">Check your phone</p><p className="text-[13px] text-slate-400">Enter your M-Pesa PIN. The TV connects as soon as the payment is confirmed.</p></div>}
+      {view === "done" && pass && <div className="space-y-2 text-center"><CheckCircle2 className="mx-auto h-12 w-12 text-emerald-400" />
+        {pass.expires_at && <p className="text-[13px] text-slate-300">Until {new Date(pass.expires_at).toLocaleString("en-KE")}. Restart the TV&apos;s Wi-Fi if it doesn&apos;t connect within a minute.</p>}
+        <Pill variant="dark" color={color} onClick={onClose}>Done</Pill></div>}
+    </Dialog>
   );
 }
 
-export default function WifiPortal() { return <Suspense fallback={<Loading />}><Portal /></Suspense>; }
+export default function WifiPortal() { return <Suspense fallback={<Shell><div className="flex justify-center py-24"><Loader2 className="h-8 w-8 animate-spin text-sky-600" /></div></Shell>}><Portal /></Suspense>; }

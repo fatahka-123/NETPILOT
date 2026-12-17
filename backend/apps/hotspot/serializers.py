@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from apps.catalog.serializers import PublicProductSerializer
+from apps.catalog.models import Product
 from apps.core.api import model_serializer
 
 from .models import HotspotLocation, HotspotPurchase, HotspotSession, Voucher, VoucherBatch
@@ -38,6 +38,16 @@ class VoucherSerializer(serializers.ModelSerializer):
         fields = "__all__"
 
 
+class PortalPackageSerializer(serializers.ModelSerializer):
+    """What a guest sees for a Wi-Fi package: name, time and price. Never the download/upload speed (owner's choice:
+    speeds are not advertised on the hotspot page) — so they aren't even sent to the phone."""
+
+    class Meta:
+        model = Product
+        fields = ["id", "code", "name", "billing_period", "duration_minutes", "price", "currency", "is_featured",
+                  "popular_label", "tv_combo", "device_pass"]
+
+
 class PortalLocationSerializer(serializers.ModelSerializer):
     packages = serializers.SerializerMethodField()
     device_passes = serializers.SerializerMethodField()
@@ -46,7 +56,20 @@ class PortalLocationSerializer(serializers.ModelSerializer):
         model = HotspotLocation
         fields = ["id", "name", "slug", "address", "portal_title", "portal_welcome", "portal_logo", "portal_color", "terms_url",
                   "free_minutes", "packages", "device_passes", "status", "help_phone", "help_note", "advert_text",
-                  "social_links", "allow_device_pass", "announcement"]
+                  "social_links", "allow_device_pass", "announcement", "loyalty"]
+
+    loyalty = serializers.SerializerMethodField()
+
+    def get_loyalty(self, obj):
+        """How the loyalty scheme works (no one's balance — that needs the phone confirmed by SMS)."""
+        from apps.ops.services import loyalty_settings
+
+        cfg = loyalty_settings()
+        reward = Product.objects.filter(pk=cfg["reward_product"]).first() if cfg["reward_product"] else None
+        if not (cfg["enabled"] and reward):
+            return {"enabled": False}
+        return {"enabled": True, "points_per_100": cfg["points_per_100"], "threshold": cfg["threshold"],
+                "reward": reward.name}
 
     def get_packages(self, obj):
         from apps.ops.services import package_visible
@@ -58,7 +81,7 @@ class PortalLocationSerializer(serializers.ModelSerializer):
         rows = [p for p in obj.packages.all() if p.is_active and p.self_purchase and not (hide_tv and p.device_pass)
                 and package_visible(p)]
         rows.sort(key=lambda p: (p.sort_order, p.price))
-        return PublicProductSerializer(rows, many=True).data
+        return PortalPackageSerializer(rows, many=True).data
 
     announcement = serializers.SerializerMethodField()
     free_minutes = serializers.SerializerMethodField()
@@ -81,7 +104,7 @@ class PortalLocationSerializer(serializers.ModelSerializer):
         live = [p for p in obj.packages.all() if p.is_active and p.self_purchase]
         rows = [p for p in live if p.device_pass] or live  # no TV plans chosen = every plan can connect a TV
         rows.sort(key=lambda p: (p.sort_order, p.price))
-        return PublicProductSerializer(rows, many=True).data
+        return PortalPackageSerializer(rows, many=True).data
 
 
 class NearbySerializer(serializers.ModelSerializer):
