@@ -145,7 +145,7 @@ def test_site_agent_runs_the_same_steps():
 # ------------------------------------------------------------------------------------------------- API
 def test_turn_on_keep_and_turn_off_on_a_router(seeded):
     r = _demo()
-    c = login("noc@demo.netpilot.co.ke")
+    c = login("owner@demo.netpilot.co.ke")
     view = c.get(_url(r)).json()
     assert view["state"] == "off" and {p["name"] for p in view["ports"]} >= {"ether1-starlink", "ether5-safaricom", "ether2-dist"}
     on = c.post(_url(r, "on"), {"mode": "share", "links": TWO}, format="json")
@@ -164,22 +164,31 @@ def test_turn_on_keep_and_turn_off_on_a_router(seeded):
 
 def test_bad_settings_get_a_plain_reason(seeded):
     r = _demo()
-    res = login("noc@demo.netpilot.co.ke").post(_url(r, "on"), {"mode": "share", "links": [TWO[0], {"port": "ether2-dist", "gateway": "x"}]}, format="json")
+    res = login("owner@demo.netpilot.co.ke").post(_url(r, "on"), {"mode": "share", "links": [TWO[0], {"port": "ether2-dist", "gateway": "x"}]}, format="json")
     assert res.status_code == 400 and "bridge" in str(res.json())
     assert not LoadBalance.objects.filter(router=r, state="trial").exists()
 
 
-def test_only_network_managers_can_change_it(seeded):
+@pytest.mark.parametrize("who", ["noc", "ops", "support"])
+def test_only_the_owner_or_super_admin_can_change_it(seeded, who):
     r = _demo()
-    c = login("support@demo.netpilot.co.ke")
-    assert c.get(_url(r)).status_code == 200
-    assert c.post(_url(r, "on"), {"mode": "share", "links": TWO}, format="json").status_code == 403
-    assert c.post(_url(r, "off")).status_code == 403
+    c = login(f"{who}@demo.netpilot.co.ke")
+    view = c.get(_url(r))
+    assert view.status_code == 200 and view.json()["can_change"] is False
+    for action in ("on", "keep", "off"):
+        res = c.post(_url(r, action), {"mode": "share", "links": TWO}, format="json")
+        assert res.status_code == 403 and "owner" in str(res.json())
+    assert c.post(_url(r, "check")).status_code == 200  # anyone who can see the network can re-check the links
+    assert not LoadBalance.objects.filter(router=r).exclude(state="off").exists()
+
+
+def test_owner_can_change_it(seeded):
+    assert login("owner@demo.netpilot.co.ke").get(_url(_demo())).json()["can_change"] is True
 
 
 def test_nobody_confirms_so_it_undoes_itself(seeded):
     r = _demo()
-    c = login("noc@demo.netpilot.co.ke")
+    c = login("owner@demo.netpilot.co.ke")
     c.post(_url(r, "on"), {"mode": "backup", "links": TWO, "main_port": "ether1-starlink"}, format="json")
     LoadBalance.objects.filter(router=r).update(confirm_by=timezone.now() - timezone.timedelta(seconds=1))
     assert lb.undo_unconfirmed() == {"undone": 1}
@@ -194,7 +203,7 @@ def test_router_behind_starlink_goes_through_the_site_agent(seeded):
     r = Router.objects.create(name="SLB-core", host="192.168.88.1", node=node, management="agent", provisioning_method="api", role="core")
     secret = "agent-SLB"
     AgentToken.objects.create(name="SLB agent", node=node, token_hash=hashlib.sha256(secret.encode()).hexdigest())
-    c = login("noc@demo.netpilot.co.ke")
+    c = login("owner@demo.netpilot.co.ke")
 
     def report(extra):
         body = {"heartbeat": {"version": "2.4", "host": "pi"}, "results": [],

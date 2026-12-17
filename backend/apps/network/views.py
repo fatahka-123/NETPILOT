@@ -1241,7 +1241,11 @@ class LoadBalanceView(views.APIView):
         _need(request, "network.view", "see load balancing")
         from . import loadbalance
 
-        return response.Response(loadbalance.overview(get_object_or_404(Router, pk=pk)))
+        from apps.ops.services import is_owner
+
+        data = loadbalance.overview(get_object_or_404(Router, pk=pk))
+        data["can_change"] = is_owner(request.user)
+        return response.Response(data)
 
     def post(self, request, pk, action):
         from . import loadbalance
@@ -1251,8 +1255,13 @@ class LoadBalanceView(views.APIView):
         router = get_object_or_404(Router, pk=pk)
         if action == "check":
             _need(request, "network.view", "check the links")
-            return response.Response(loadbalance.overview(router))
-        _need(request, "network.manage", "change load balancing")
+            from apps.ops.services import is_owner
+
+            return response.Response({**loadbalance.overview(router), "can_change": is_owner(request.user)})
+        from apps.ops.services import is_owner
+
+        if not is_owner(request.user):  # it changes how every customer reaches the internet
+            raise PermissionDenied("Only the owner or a super admin can change load balancing.")
         try:
             if action == "on":
                 d = request.data

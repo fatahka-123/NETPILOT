@@ -262,7 +262,7 @@ def _call(router, method, *args):
     return mikrotik.call(router, method, *args)
 
 
-def overview(router, with_status=True):
+def overview(router, with_status=True, can_change=True):
     from django.utils import timezone
 
     lb = _get(router)
@@ -273,7 +273,8 @@ def overview(router, with_status=True):
            "confirm_by": lb.confirm_by, "seconds_left": None, "note": lb.last_note,
            "changed_by": (lb.changed_by.get_full_name() or lb.changed_by.username) if lb.changed_by_id else "",
            "ports": [], "ports_error": "", "health": [], "status_error": "", "installed": None, "trial_minutes": TRIAL_MINUTES,
-           "script": plan_script(build_plan(lb.links, lb.mode, lb.main_port)) if len(lb.links) >= 2 else ""}
+           "script": plan_script(build_plan(lb.links, lb.mode, lb.main_port)) if len(lb.links) >= 2 else "",
+           "can_change": can_change}
     if lb.state == "trial" and lb.confirm_by:
         out["seconds_left"] = max(0, int((lb.confirm_by - timezone.now()).total_seconds()))
     try:

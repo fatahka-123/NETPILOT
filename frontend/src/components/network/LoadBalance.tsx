@@ -12,14 +12,13 @@ import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { confirmAction } from "@/components/Dialogs";
 import { Alert, Badge, Button, Card, DemoBadge, Input, Loading, Modal, PageHeader, Select, useToast } from "@/components/ui";
 import { api, post } from "@/lib/api";
-import { useAuth } from "@/lib/auth";
 import { useApi } from "@/lib/hooks";
 
 type Port = { name: string; type: string; running: boolean; disabled: boolean; address: string; gateway: string; source: string; bridge: string; comment: string; rx_bytes?: number; tx_bytes?: number };
 type Health = { port: string; gateway: string; weight: number; role: string; probe: string; up: boolean | null; ping_ms: number | null; loss_percent: number | null; ping_error?: string; carried_by: string | null };
 type LB = { router: { id: number; name: string; management: string; demo: boolean }; mode: "share" | "backup"; links: { port: string; gateway: string; weight: number }[]; main_port: string;
   state: "off" | "trial" | "on" | "pending"; state_label: string; seconds_left: number | null; note: string; changed_by: string; turned_on_at: string | null; confirmed_at: string | null;
-  ports: Port[]; ports_error: string; health: Health[]; status_error: string; installed: boolean | null; trial_minutes: number; script: string };
+  ports: Port[]; ports_error: string; can_change?: boolean; health: Health[]; status_error: string; installed: boolean | null; trial_minutes: number; script: string };
 type Pick = { on: boolean; gateway: string; weight: number };
 
 const COLORS = ["bg-electric-500", "bg-emerald-500", "bg-amber-500", "bg-fuchsia-500", "bg-sky-500", "bg-rose-500"];
@@ -32,8 +31,6 @@ export default function LoadBalance() { return <Suspense><Inner /></Suspense>; }
 
 function Inner() {
   const sp = useSearchParams();
-  const { can } = useAuth();
-  const manage = can("network.manage");
   const routers = useApi<any>("/network/router-choices/");
   const list: any[] = routers.data?.results || [];
   const [rid, setRid] = useState(sp.get("router") || "");
@@ -54,12 +51,12 @@ function Inner() {
         {routers.loading && <Loading />}
         {!routers.loading && !list.length && <Alert tone="info" className="mt-3">Add a MikroTik router under Network → Routers first.</Alert>}
       </Card>
-      {rid && <RouterLB key={rid} id={rid} manage={manage} />}
+      {rid && <RouterLB key={rid} id={rid} />}
     </div>
   );
 }
 
-function RouterLB({ id, manage }: { id: string; manage: boolean }) {
+function RouterLB({ id }: { id: string }) {
   const toast = useToast();
   const [data, setData] = useState<LB | null>(null);
   const [error, setError] = useState("");
@@ -125,6 +122,7 @@ function RouterLB({ id, manage }: { id: string; manage: boolean }) {
   if (loading) return <Loading label="Reading the ports on this router…" />;
   if (error) return <Alert tone="error">{error} <Button size="sm" variant="ghost" onClick={() => load(true)}>Try again</Button></Alert>;
   if (!data) return null;
+  const manage = !!data.can_change;
 
   const act = async (what: "on" | "keep" | "off" | "check", body?: any) => {
     try {
@@ -256,7 +254,7 @@ function RouterLB({ id, manage }: { id: string; manage: boolean }) {
             <Button variant="ghost" onClick={() => load(true)}><RefreshCw className="h-4 w-4" /> Refresh ports</Button>
             {problems[0] && <span className="text-sm text-slate-500">{problems[0]}</span>}
           </div>
-        ) : <Alert tone="info" className="mt-4">You can see load balancing; changing it needs the network manager role.</Alert>}
+        ) : <Alert tone="info" className="mt-4">You can see load balancing and check the links. Only the owner or a super admin can change it.</Alert>}
       </Card>
 
       {data.script && <Commands script={data.script} />}
