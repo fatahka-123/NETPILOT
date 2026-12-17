@@ -61,6 +61,7 @@ class BaseRouterClient:
     def lb_apply(self, plan): ...
     def lb_remove(self): ...
     def lb_status(self): ...
+    def apply_tagged(self, tag, plan): ...
 
 
 class RouterOSClient(BaseRouterClient):
@@ -334,6 +335,11 @@ class RouterOSClient(BaseRouterClient):
     def read_path(self, path):
         return clean_rows(self._path(*check_readable(path).split("/")))
 
+    def apply_tagged(self, tag, plan):
+        from .tagged import routeros_apply_tagged
+
+        return {"entries": routeros_apply_tagged(self._path, tag, plan)}
+
     # ---- load balancing (see loadbalance.py)
     def lb_ports(self):
         from . import loadbalance
@@ -584,6 +590,12 @@ class DemoRouterClient(BaseRouterClient):
         self._save(st)
         return {"rules": len(rules), "simulated": True}
 
+    def apply_tagged(self, tag, plan):
+        st = self._state()
+        st.setdefault("tagged", {})[tag] = plan
+        self._save(st)
+        return {"entries": len(plan), "simulated": True}
+
     DEMO_WANS = [("ether1-starlink", "192.168.1.20/24", "192.168.1.1", "dhcp"),
                  ("ether5-safaricom", "10.71.20.2/30", "10.71.20.1", "static"),
                  ("lte1", "", "lte1", "")]
@@ -679,7 +691,7 @@ class AgentRouterClient(BaseRouterClient):
                 "remove_hotspot_user": ("upsert_hotspot_user", "remove_hotspot_user"),
                 "ensure_ppp_profile": ("ensure_ppp_profile",), "ensure_hotspot_profile": ("ensure_hotspot_profile",),
                 "replace_policy_rules": ("replace_policy_rules",), "lb_apply": ("lb_apply", "lb_remove"),
-                "lb_remove": ("lb_apply", "lb_remove")}
+                "lb_remove": ("lb_apply", "lb_remove"), "apply_tagged": ("apply_tagged",)}
 
     def _queue(self, action, *args, key="", **kwargs):
         from .models import RouterCommand
@@ -850,6 +862,9 @@ class AgentRouterClient(BaseRouterClient):
 
     def lb_status(self):
         return self._lb_snap("status") or {"installed": False, "tables": {}, "pings": {}}
+
+    def apply_tagged(self, tag, plan):
+        return self._queue("apply_tagged", tag, plan, key=f"tagged:{tag}")
 
 
 def client_for(router) -> BaseRouterClient:

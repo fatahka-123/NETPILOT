@@ -54,13 +54,20 @@ class PortalLocationSerializer(serializers.ModelSerializer):
         # Only what's on sale right now (night plans show at night), and not TV/device passes.
         from apps.catalog.plans_api import settings_get
 
-        tv_too = settings_get()["tv_on_main"]  # TV plans → "also show TV passes on the main price list"
-        rows = [p for p in obj.packages.all() if p.is_active and p.self_purchase and (tv_too or not p.device_pass)
+        hide_tv = settings_get()["tv_hide_main"]  # TV plans → "hide the selected TV plans from the main pricing cards"
+        rows = [p for p in obj.packages.all() if p.is_active and p.self_purchase and not (hide_tv and p.device_pass)
                 and package_visible(p)]
         rows.sort(key=lambda p: (p.sort_order, p.price))
         return PublicProductSerializer(rows, many=True).data
 
     announcement = serializers.SerializerMethodField()
+    free_minutes = serializers.SerializerMethodField()
+
+    def get_free_minutes(self, obj):
+        from .models import HotspotTrial
+
+        t = HotspotTrial.objects.filter(router_id=obj.router_id, is_enabled=True).first() if obj.router_id else None
+        return t.uptime_limit_minutes if t else obj.free_minutes
 
     def get_announcement(self, obj):
         from apps.ops.models import SitePage
@@ -71,7 +78,9 @@ class PortalLocationSerializer(serializers.ModelSerializer):
     def get_device_passes(self, obj):
         if not obj.allow_device_pass:
             return []
-        rows = [p for p in obj.packages.all() if p.is_active and p.device_pass and p.self_purchase]
+        live = [p for p in obj.packages.all() if p.is_active and p.self_purchase]
+        rows = [p for p in live if p.device_pass] or live  # no TV plans chosen = every plan can connect a TV
+        rows.sort(key=lambda p: (p.sort_order, p.price))
         return PublicProductSerializer(rows, many=True).data
 
 

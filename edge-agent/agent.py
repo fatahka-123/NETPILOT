@@ -76,7 +76,7 @@ VERSION = "2.4"
 ALLOWED = {"upsert_ppp_secret", "set_ppp_secret_disabled", "remove_ppp_secret", "kick_active_session", "ensure_ppp_profile",
            "ensure_hotspot_profile", "upsert_hotspot_user", "remove_hotspot_user", "kick_hotspot_device",
            "replace_policy_rules", "poe_cycle", "add_ip_binding", "remove_ip_binding", "set_hotspot_enabled", "reboot",
-           "read_path", "lb_apply", "lb_remove"}
+           "read_path", "lb_apply", "lb_remove", "apply_tagged"}
 READABLE = {"ip/pool", "ip/address", "ip/dhcp-server/lease", "ip/arp", "ip/route", "ip/neighbor", "ip/firewall/nat",
             "ppp/active", "ppp/secret", "ppp/profile", "ip/hotspot", "ip/hotspot/active", "ip/hotspot/user",
             "ip/hotspot/ip-binding", "ip/hotspot/host", "queue/simple", "queue/tree", "interface", "interface/bridge",
@@ -171,6 +171,9 @@ class Router:
 
     def lb_remove(self):
         return f"{routeros_remove(self.p)} load-balance entries removed"
+
+    def apply_tagged(self, tag, plan):
+        return f"{routeros_apply_tagged(self.p, tag, plan)} {tag} entries"
 
     def _wifi_clients(self):
         rows = []
@@ -466,6 +469,45 @@ def routeros_status(p, ping=None):
             except Exception as exc:  # noqa: BLE001
                 pings[probe] = {"error": str(exc)[:120]}
     return {"installed": bool(routes), "tables": tables, "pings": pings}
+
+
+
+# ---- app-only / social rules: the same steps as NetPilot's apps/network/tagged.py (keep them in step)
+TAGGED_ALLOWED = ("ip/firewall/address-list", "ip/firewall/filter")
+
+
+def routeros_remove_tagged(p, tag):
+    n = 0
+    for path in TAGGED_ALLOWED:
+        rows = p(*path.split("/"))
+        for row in list(rows):
+            if str(row.get("comment") or "").startswith(tag) and not _truthy(row.get("dynamic")):
+                rows.remove(row[".id"])
+                n += 1
+    return n
+
+
+def routeros_apply_tagged(p, tag, plan):
+    """Replace every entry whose comment starts with ``tag`` by ``plan`` ([{path, data, top?}]). Filter rules marked
+    ``top`` go above the router's own forward rules, so an earlier "accept" can't let traffic past them."""
+    if any(r["path"] not in TAGGED_ALLOWED for r in plan):
+        raise ValueError("NetPilot only changes address lists and filter rules here.")
+    routeros_remove_tagged(p, tag)
+    try:
+        for row in plan:
+            data = dict(row["data"])
+            data["comment"] = f"{tag} {data.get('comment', '')}".strip()[:200]
+            path = p(*row["path"].split("/"))
+            if row.get("top"):
+                first = next((r for r in path if r.get("chain") == data.get("chain") and not _truthy(r.get("dynamic"))
+                              and not str(r.get("comment") or "").startswith(tag)), None)
+                if first is not None:
+                    data["place-before"] = first[".id"]
+            path.add(**data)
+    except Exception:
+        routeros_remove_tagged(p, tag)
+        raise
+    return len(plan)
 
 
 _counters = {}

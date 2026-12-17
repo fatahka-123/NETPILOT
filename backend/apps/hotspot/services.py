@@ -76,8 +76,18 @@ def provision_voucher(voucher, location, seconds=None, devices=None):
     package_devices = pkg.max_devices or location.max_devices_per_voucher
     shared = devices or package_devices
     social = bool(getattr(voucher, "social_only", False) and pkg.social_apps)
-    if router.provisioning_method == "radius":
-        radius.upsert_user(voucher.code, voucher.password, pkg.profile_name, pkg.rate_limit(), service="hotspot",
+    speed = pkg
+    if getattr(voucher, "fup_slowed", False) and pkg.fup_profile_id:
+        slow = getattr(pkg.fup_profile.switch_plan, "internet", None)
+        speed = slow or pkg  # hotspot FUP: the FUP plan's speed until the period starts afresh
+    rate = speed.rate_limit()
+    if pkg.time_limit_minutes and pkg.limit_type in ("time", "both"):
+        # Online-time limit inside the validity (e.g. 1 hour of use within 3 hours)
+        cap = pkg.time_limit_minutes * 60
+        seconds = cap if seconds is None else min(int(seconds), cap)
+    use_radius = router.provisioning_method == "radius" and (pkg.radius_plan or not router.api_username)
+    if use_radius:
+        radius.upsert_user(voucher.code, voucher.password, pkg.profile_name, rate, service="hotspot",
                            session_timeout=max(60, int(seconds if seconds is not None else minutes * 60)),
                            total_bytes=bytes_left(voucher), simultaneous_use=shared,
                            nas_identifier=router.identity or "", access_until=access_deadline(voucher),
@@ -87,16 +97,18 @@ def provision_voucher(voucher, location, seconds=None, devices=None):
         profile = pkg.profile_name
         if shared != package_devices:
             profile = f"{pkg.profile_name}-{shared}dev"  # own profile so the package's device count isn't changed
+        if speed is not pkg:
+            profile = f"{pkg.profile_name}-fup"
         if social:
             profile = f"{pkg.profile_name}-social"
-            mikrotik.call(router, "ensure_hotspot_profile", profile, pkg.rate_limit(), shared, "np-social")
+            mikrotik.call(router, "ensure_hotspot_profile", profile, rate, shared, "np-social")
         else:
-            mikrotik.call(router, "ensure_hotspot_profile", profile, pkg.rate_limit(), shared)
+            mikrotik.call(router, "ensure_hotspot_profile", profile, rate, shared)
         limit_minutes = max(1, (int(seconds) + 59) // 60) if seconds is not None else minutes
         result = mikrotik.call(router, "upsert_hotspot_user", voucher.code, voucher.password, profile,
                                _limit_uptime(limit_minutes), f"NetPilot voucher {voucher.code}", limit_bytes=bytes_left(voucher))
     voucher.provisioned = True
-    voucher.applied_rate = pkg.rate_limit()
+    voucher.applied_rate = rate
     voucher.save(update_fields=["provisioned", "applied_rate"])
     return result
 
@@ -116,7 +128,10 @@ def reconcile_vouchers(limit=300):
         pkg = getattr(v.product, "internet", None)
         if not pkg:
             continue
-        if v.provisioned and v.applied_rate == pkg.rate_limit():
+        expected = pkg.rate_limit()
+        if v.fup_slowed and pkg.fup_profile_id and getattr(pkg.fup_profile.switch_plan, "internet", None):
+            expected = pkg.fup_profile.switch_plan.internet.rate_limit()
+        if v.provisioned and v.applied_rate == expected:
             continue
         if not v.provisioned and v.status == "sold" and v.created_at < now - timedelta(days=8):
             continue  # old unsold-looking stock; expire_vouchers handles it
@@ -453,6 +468,38 @@ def expire_vouchers(skip=()):
     return n
 
 
+def hotspot_fup(voucher, pkg):
+    """Hotspot FUP: after the profile's data in its period the code runs at the FUP plan's speed until the period
+    starts afresh (daily at midnight; 7/30 days from the first sign-in)."""
+    from decimal import Decimal
+
+    from django.db.models import Sum
+
+    from apps.ops.fup import UNIT_BYTES
+
+    f = pkg.fup_profile
+    if not f.is_active or f.service_type not in ("", "hotspot"):
+        return None
+    now = timezone.now()
+    if f.period == "day":
+        start = timezone.localtime(now).replace(hour=0, minute=0, second=0, microsecond=0)
+    else:
+        n = {"7d": 7, "30d": 30}.get(f.period, 1)
+        first = voucher.first_used_at or now
+        start = first + timedelta(days=n * max(0, int((now - first).total_seconds() // (n * 86400))))
+    agg = voucher.sessions.filter(started_at__gte=start).aggregate(i=Sum("bytes_in"), o=Sum("bytes_out"))
+    used = int((agg["i"] or 0) + (agg["o"] or 0))
+    over = used >= int(Decimal(f.limit_value) * UNIT_BYTES[f.unit])
+    if over == voucher.fup_slowed:
+        return None
+    voucher.fup_slowed = over
+    voucher.save(update_fields=["fup_slowed", "updated_at"])
+    secs = int((voucher.expires_at - now).total_seconds()) if voucher.expires_at else None
+    provision_voucher(voucher, voucher.location, seconds=secs)
+    audit("hotspot.fup_slowed" if over else "hotspot.fup_lifted", target=voucher, metadata={"profile": f.name, "used": used})
+    return over
+
+
 def to_social_only(voucher):
     """A social bundle's data is used up: from now on the code opens only the chosen apps until its time ends."""
     from apps.network import mikrotik
@@ -658,6 +705,11 @@ def sync_usage():
                         provision_voucher(s.voucher, s.location, seconds=secs)
                 except Exception:  # noqa: BLE001
                     pass
+            if pkg and pkg.fup_profile_id:
+                try:
+                    hotspot_fup(s.voucher, pkg)
+                except Exception as exc:  # noqa: BLE001
+                    logger.info("Hotspot FUP check for %s skipped: %s", s.voucher.code, exc)
             if cap and bytes_used(s.voucher) >= cap and not s.voucher.social_only and pkg.social_apps \
                     and s.voucher.expires_at and s.voucher.expires_at > now:
                 # Social media bundle: the data is finished but the time isn't — keep the chosen apps only.

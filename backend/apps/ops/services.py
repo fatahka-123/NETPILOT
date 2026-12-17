@@ -842,6 +842,48 @@ def app_bundle_script():
     return "\n".join(lines) + "\n"
 
 
+def _app_rules(tag, apps, label):
+    plan = []
+    for a in apps:
+        for d in APP_DOMAINS.get(a, []):
+            plan.append({"path": "ip/firewall/address-list", "data": {"list": f"{tag}-ok", "address": d, "comment": a}})
+    plan += [{"path": "ip/firewall/filter", "top": True, "data": {"chain": "forward", "src-address-list": tag, "dst-address-list": f"{tag}-ok",
+                                                               "action": "accept", "comment": f"{label}: allowed apps"}},
+             {"path": "ip/firewall/filter", "top": True, "data": {"chain": "forward", "src-address-list": tag, "protocol": "udp",
+                                                               "dst-port": "53", "action": "accept", "comment": "name lookups"}},
+             {"path": "ip/firewall/filter", "top": True, "data": {"chain": "forward", "src-address-list": tag, "action": "drop",
+                                                               "comment": f"{label}: everything else blocked"}}]
+    return plan
+
+
+def apply_app_rules(kind):
+    """Save and Apply to Routers (app-only packages / social media bundles): put the rules and profiles on every
+    hotspot venue router. Returns {routers_updated, routers_failed}."""
+    from apps.catalog.models import InternetPackage
+    from apps.hotspot.models import HotspotLocation
+    from apps.network import mikrotik
+
+    routers = {loc.router for loc in HotspotLocation.objects.select_related("router").filter(router__isnull=False)}
+    done, failed = 0, []
+    for r in routers:
+        try:
+            if kind == "apps":
+                for pkg in InternetPackage.objects.exclude(allowed_apps=[]).select_related("product"):
+                    tag = f"np-app-{pkg.product.code}"[:40]
+                    mikrotik.call(r, "ensure_hotspot_profile", pkg.profile_name, pkg.rate_limit(), pkg.max_devices or 1, tag)
+                    mikrotik.call(r, "apply_tagged", tag, _app_rules(tag, pkg.allowed_apps, f"NetPilot {pkg.product.name}"))
+            else:
+                pkgs = list(InternetPackage.objects.exclude(social_apps=[]).select_related("product"))
+                apps = sorted({a for p in pkgs for a in p.social_apps})
+                for p in pkgs:
+                    mikrotik.call(r, "ensure_hotspot_profile", f"{p.profile_name}-social", p.rate_limit(), p.max_devices or 1, "np-social")
+                mikrotik.call(r, "apply_tagged", "np-social", _app_rules("np-social", apps, "NetPilot social bundle") if apps else [])
+            done += 1
+        except Exception:  # noqa: BLE001 — offline router: reported; Save and Apply again later
+            failed.append(r.name)
+    return {"routers_updated": done, "routers_failed": sorted(failed)}
+
+
 def social_script():
     """Router rules for social media bundles: once a bundle's data is used up the code moves to its "-social"
     profile, whose address list may only reach the chosen apps until the package time ends."""

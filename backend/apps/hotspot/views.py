@@ -306,7 +306,7 @@ class PortalPurchaseView(views.APIView):
         refuse_if_blocked(phone, request.data.get("mac"))
         from apps.catalog.plans_api import settings_get
 
-        if (product.device_pass and not settings_get()["tv_on_main"]) or not package_visible(product) or not product.self_purchase:
+        if (product.device_pass and settings_get()["tv_hide_main"]) or not package_visible(product) or not product.self_purchase:
             raise ValidationError({"package": "This package isn't on sale right now."})
         tv_mac = ""
         if request.data.get("tv_mac"):
@@ -411,7 +411,11 @@ class PortalFreeAccessView(views.APIView):
         # Locked: two taps (or two scripted requests) at the same moment can't both get the day's free time.
         guest = HotspotGuest.objects.select_for_update().filter(token=str(request.data.get("guest_token") or "") or None,
                                                                 verified_at__gte=timezone.now() - timedelta(hours=24)).first()
-        if not loc.free_minutes:
+        from .models import HotspotTrial
+
+        trial = HotspotTrial.objects.filter(router_id=loc.router_id, is_enabled=True).select_related("plan").first() if loc.router_id else None
+        minutes = trial.uptime_limit_minutes if trial else loc.free_minutes
+        if not minutes:
             raise ValidationError("Free access is not offered here.")
         if not guest:
             raise ValidationError("Verify your phone number first.")
@@ -419,6 +423,8 @@ class PortalFreeAccessView(views.APIView):
 
         refuse_if_blocked(guest.phone, request.data.get("mac"))
         today = timezone.localtime().replace(hour=0, minute=0, second=0, microsecond=0)
+        if trial:  # a trial comes back after its reset period (counted per phone and per device)
+            today = timezone.now() - timedelta(days=max(1, trial.reset_days))
         mac = (request.data.get("mac", "") or "")[:17]
         used = HotspotSession.objects.filter(location=loc, is_free_access=True, started_at__gte=today)
         # Once a day per phone number AND per device, so switching SIM cards doesn't give endless free time.
@@ -426,14 +432,14 @@ class PortalFreeAccessView(views.APIView):
             raise ValidationError("Free access already used today. Choose a package to continue.")
         from apps.catalog.models import Product
 
-        product = loc.packages.order_by("price").first() or Product.objects.filter(category="hotspot").order_by("price").first()
+        product = (trial.plan if trial else None) or loc.packages.order_by("price").first() or Product.objects.filter(category="hotspot").order_by("price").first()
         v = Voucher.objects.create(code=Voucher.new_code(), password=Voucher.new_code()[:6], product=product, location=loc,
                                    status="sold", phone=guest.phone)
         now = timezone.now()
-        v.first_used_at, v.expires_at, v.status = now, now + timedelta(minutes=loc.free_minutes), "active"
+        v.first_used_at, v.expires_at, v.status = now, now + timedelta(minutes=minutes), "active"
         v.save()
         # Router gets the free minutes (not the package time), for this one device only.
-        services.provision_voucher(v, loc, seconds=loc.free_minutes * 60, devices=1)
+        services.provision_voucher(v, loc, seconds=minutes * 60, devices=1)
         HotspotSession.objects.create(voucher=v, location=loc, phone=guest.phone, mac_address=mac,
                                       ip_address=client_ip(request), started_at=now, expires_at=v.expires_at, is_free_access=True)
         return response.Response({"username": v.code, "password": v.password, "expires_at": v.expires_at,
@@ -469,7 +475,8 @@ class PortalDevicePassView(views.APIView):
         loc = get_object_or_404(HotspotLocation, slug=request.data.get("location"))
         if not loc.allow_device_pass:
             raise ValidationError("Device passes aren't offered here.")
-        product = loc.packages.filter(pk=request.data.get("package"), is_active=True, device_pass=True).first()
+        tv = loc.packages.filter(is_active=True, device_pass=True)
+        product = (tv if tv.exists() else loc.packages.filter(is_active=True)).filter(pk=request.data.get("package")).first()
         if not product:
             raise ValidationError({"package": "Choose a TV / device pass."})
         mac = _norm_mac(request.data.get("device_mac"))

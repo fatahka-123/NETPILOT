@@ -60,7 +60,7 @@ def _text(v, n):
 
 def settings_get():
     s = SystemSetting.get("plans.qos", {}) or {}
-    return {"priority_tiers": s.get("priority_tiers", True) is not False, "tv_on_main": bool(s.get("tv_on_main", False))}
+    return {"priority_tiers": s.get("priority_tiers", True) is not False, "tv_hide_main": bool(s.get("tv_hide_main", False))}
 
 
 def _kind_of(p):
@@ -90,7 +90,8 @@ class _Base(views.APIView):
 
 
 def _qs(kind):
-    qs = Product.objects.select_related("internet", "internet__bandwidth_profile", "internet__shared_pool", "internet__fup_profile")
+    qs = Product.objects.select_related("internet", "internet__bandwidth_profile", "internet__shared_pool", "internet__fup_profile",
+                                        "internet__router")
     if kind == "hotspot":
         return qs.filter(category="hotspot")
     return qs.filter(category="internet", internet__service_type=kind)
@@ -111,7 +112,10 @@ def plan_row(p, sold=None):
                     "shared_pool": i.shared_pool_id, "shared_pool_name": i.shared_pool.name if i.shared_pool_id else "",
                     "active_pool": i.active_pool, "expired_pool": i.expired_pool, "static_ip_range": i.static_ip_range,
                     "allowed_apps": i.allowed_apps, "social_apps": i.social_apps,
-                    "fup_profile": i.fup_profile_id, "fup_profile_name": i.fup_profile.name if i.fup_profile_id else ""})
+                    "fup_profile": i.fup_profile_id, "fup_profile_name": i.fup_profile.name if i.fup_profile_id else "",
+                    "router": i.router_id, "router_name": i.router.name if i.router_id else "", "radius_plan": i.radius_plan,
+                    "limit_type": i.limit_type or ("data" if i.data_cap_mb else ""), "time_limit_minutes": i.time_limit_minutes,
+                    "plan_type": "Limited" if (i.limit_type or i.data_cap_mb) else "Unlimited"})
     if kind == "hotspot":
         row["locations"] = [{"id": l.id, "name": l.name, "router": l.router.name if l.router_id else ""}
                             for l in p.hotspotlocation_set.select_related("router").all()]
@@ -151,6 +155,29 @@ def _apply_fields(p, i, d, kind):
             if v and not all(c.isalnum() or c in "-_." for c in v):
                 raise ValidationError({f: "Use the pool's name as it is on the router (letters, numbers, - _ .)."})
             setattr(i, f, v)
+    if "radius_plan" in d:
+        i.radius_plan = _bool(d["radius_plan"])
+    if "limit_type" in d:
+        lt = str(d.get("limit_type") or "")
+        if lt not in ("", "time", "data", "both"):
+            raise ValidationError({"limit_type": "Choose Time limit, Data limit or Both."})
+        i.limit_type = lt
+        if lt not in ("time", "both"):
+            i.time_limit_minutes = None
+        if lt not in ("data", "both"):
+            i.data_cap_mb = None
+    if "time_limit_minutes" in d and i.limit_type in ("time", "both"):
+        i.time_limit_minutes = _int(d["time_limit_minutes"], "time_limit_minutes", 1, 60 * 24 * 400)
+    if i.limit_type in ("time", "both") and not i.time_limit_minutes:
+        raise ValidationError({"time_limit": "Enter the time limit."})
+    if i.limit_type in ("data", "both") and not i.data_cap_mb:
+        raise ValidationError({"data_limit": "Enter the data limit."})
+    if "router" in d:
+        from apps.network.models import Router
+
+        i.router = Router.objects.filter(pk=d["router"]).first() if d["router"] else None
+        if d["router"] and not i.router:
+            raise ValidationError({"router": "Choose a router."})
     if "bandwidth_profile" in d:
         i.bandwidth_profile = BandwidthProfile.objects.filter(pk=d["bandwidth_profile"]).first() if d["bandwidth_profile"] else None
     if "shared_pool" in d:
@@ -166,6 +193,18 @@ def _apply_fields(p, i, d, kind):
     return before != i.rate_limit()
 
 
+def _venues_for_router(p, i):
+    """Hotspot plans live on a router: they are sold at that router's hotspot venue(s)."""
+    from apps.hotspot.models import HotspotLocation
+
+    if not i.router_id:
+        return
+    locs = list(HotspotLocation.objects.filter(router_id=i.router_id))
+    if not locs:
+        raise ValidationError({"router": f"{i.router.name} has no hotspot venue yet. Add one in Hotspot → Locations first."})
+    p.hotspotlocation_set.set(locs)
+
+
 def push_plan(p, router=None):
     """Put the plan's speed profile on the routers that use it. Returns {routers_updated, routers_failed}."""
     from apps.network import mikrotik
@@ -173,6 +212,10 @@ def push_plan(p, router=None):
 
     i = p.internet
     done, failed = 0, []
+    if router is None and i.router_id:
+        router = i.router
+    elif router is not None and i.router_id and i.router_id != router.pk:
+        return {"routers_updated": 0, "routers_failed": []}  # this plan isn't on that router
     if _kind_of(p) == "hotspot":
         locs = p.hotspotlocation_set.select_related("router").filter(router__isnull=False)
         if router:
@@ -243,6 +286,8 @@ class PlansView(_Base):
 
             for loc in HotspotLocation.objects.filter(pk__in=d.get("locations") or []):
                 loc.packages.add(p)
+        if kind == "hotspot" and d.get("router"):
+            _venues_for_router(p, i)
         audit("catalog.plan_created", category="catalog", target=p, metadata={"kind": kind, "price": str(p.price)})
         p = _qs(kind).get(pk=p.pk)
         return response.Response({**plan_row(p, 0), "pushed": push_plan(p)}, status=201)
@@ -267,8 +312,10 @@ class PlanDetailView(_Base):
             from apps.hotspot.models import HotspotLocation
 
             p.hotspotlocation_set.set(HotspotLocation.objects.filter(pk__in=request.data.get("locations") or []))
+        if kind == "hotspot" and request.data.get("router"):
+            _venues_for_router(p, i)
         audit("catalog.plan_updated", category="catalog", target=p, changes={k: v for k, v in request.data.items() if k != "locations"})
-        pushed = push_plan(p) if changed or "locations" in request.data else None
+        pushed = push_plan(p) if changed or "locations" in request.data or "router" in request.data else None
         return response.Response({**plan_row(_qs(kind).get(pk=p.pk)), "pushed": pushed})
 
     @transaction.atomic
@@ -309,6 +356,54 @@ class PlanDetailView(_Base):
         raise ValidationError("Unknown action.")
 
 
+def _clone(p, router):
+    import uuid
+
+    i = p.internet
+    p.pk, p.id, p.public_id = None, None, uuid.uuid4()
+    p.code = f"{p.code[:28]}-{slugify(router.name)[:6]}-{timezone.now():%M%S%f}"[:60]
+    p.save()
+    i.pk, i.id, i.product, i.public_id, i.router, i.mikrotik_profile = None, None, p, uuid.uuid4(), router, ""
+    i.save()
+    if p.category == "hotspot":
+        from apps.hotspot.models import HotspotLocation
+
+        p.hotspotlocation_set.set(HotspotLocation.objects.filter(router=router))
+    return p
+
+
+@transaction.atomic
+def copy_between_routers(kind, source, target):
+    """Copy every enabled plan of this type from one router to another. Names already on the target are skipped."""
+    from apps.network.models import Router
+
+    src = get_object_or_404(Router, pk=source) if source else None
+    dst = get_object_or_404(Router, pk=target) if target else None
+    if not src or not dst or src.pk == dst.pk:
+        raise ValidationError("Choose two different routers: where to copy from and where to copy to.")
+    if kind == "hotspot":
+        from apps.hotspot.models import HotspotLocation
+
+        if not HotspotLocation.objects.filter(router=dst).exists():
+            raise ValidationError(f"{dst.name} has no hotspot venue yet. Add one in Hotspot → Locations first.")
+        plans = _qs(kind).filter(is_active=True).filter(Q(internet__router=src) | Q(hotspotlocation__router=src)).distinct()
+    else:
+        plans = _qs(kind).filter(is_active=True, internet__router=src)
+    existing = {n.lower() for n in _qs(kind).filter(Q(internet__router=dst) | (Q(hotspotlocation__router=dst) if kind == "hotspot" else Q(pk=None)))
+                .values_list("name", flat=True)}
+    copied, skipped = [], []
+    for p in list(plans):
+        if p.name.lower() in existing:
+            skipped.append(p.name)
+            continue
+        c = _clone(Product.objects.select_related("internet").get(pk=p.pk), dst)
+        copied.append(c.name)
+        push_plan(c)
+    audit("catalog.plans_copied_between_routers", category="catalog",
+          metadata={"kind": kind, "from": src.name, "to": dst.name, "copied": copied, "skipped": skipped})
+    return {"copied": copied, "skipped": skipped}
+
+
 class PlansBulkView(_Base):
     """POST /catalog/plans/bulk/<action>/ — delete, reorder, sync (all or one router)."""
 
@@ -341,6 +436,8 @@ class PlansBulkView(_Base):
                     hidden.append(name)
             audit("catalog.plans_deleted", category="catalog", metadata={"kind": kind, "deleted": deleted, "hidden": hidden})
             return response.Response({"deleted": deleted, "hidden": hidden})
+        if action == "copy":
+            return response.Response(copy_between_routers(kind, request.data.get("source"), request.data.get("target")))
         if action == "sync":
             from apps.network.models import Router
 
@@ -363,6 +460,7 @@ def _profile_row(b):
             "burst_upload_mbps": float(b.burst_upload_mbps or 0) or None,
             "threshold_download_mbps": float(b.threshold_download_mbps or 0) or None,
             "threshold_upload_mbps": float(b.threshold_upload_mbps or 0) or None, "burst_seconds": b.burst_seconds,
+            "priority": b.priority,
             "used_by": [{"id": i.product_id, "name": i.product.name} for i in b.packages.select_related("product")]}
 
 
@@ -389,6 +487,7 @@ class BandwidthView(_Base):
         for f in ("burst_download_mbps", "burst_upload_mbps", "threshold_download_mbps", "threshold_upload_mbps"):
             setattr(b, f, _dec(d.get(f), f, Decimal("0.1"), Decimal("10000")) if b.burst else None)
         b.burst_seconds = _int(d.get("burst_seconds"), "burst_seconds", 1, 3600) if b.burst else None
+        b.priority = _int(d.get("priority"), "priority", 1, 8) if b.burst else None
         if b.burst:
             if not (b.burst_download_mbps and b.burst_upload_mbps and b.burst_seconds):
                 raise ValidationError("With burst on, enter the burst speeds and the burst time.")
@@ -497,7 +596,7 @@ class PlanSettingsView(_Base):
     def post(self, request):
         self.need_manage()
         cur = SystemSetting.get("plans.qos", {}) or {}
-        for k in ("priority_tiers", "tv_on_main"):
+        for k in ("priority_tiers", "tv_hide_main"):
             if k in request.data:
                 cur[k] = _bool(request.data[k])
         SystemSetting.objects.update_or_create(key="plans.qos", defaults={"value": cur, "category": "general"})
@@ -552,8 +651,10 @@ class FupPlansView(_Base):
         return response.Response({"profiles": [{"id": f.id, "name": f.name, "plans": [{"id": i.product_id, "name": i.product.name, "kind": _kind_of(i.product)}
                                                                                        for i in f.plans.select_related("product")]}
                                                for f in FupProfile.objects.all()],
-                                  "plans": [{"id": p.id, "name": p.name, "kind": _kind_of(p), "fup_profile": p.internet.fup_profile_id}
-                                            for p in Product.objects.filter(category="internet", internet__isnull=False).select_related("internet").order_by("name")]})
+                                  "plans": [{"id": p.id, "name": p.name, "kind": _kind_of(p), "fup_profile": p.internet.fup_profile_id,
+                                             "router": _routers_of(p)}
+                                            for p in Product.objects.filter(category__in=("internet", "hotspot"), internet__isnull=False)
+                                            .select_related("internet", "internet__router").prefetch_related("hotspotlocation_set__router").order_by("name")]})
 
     @transaction.atomic
     def post(self, request):
@@ -563,7 +664,7 @@ class FupPlansView(_Base):
         f = get_object_or_404(FupProfile, pk=request.data.get("profile"))
         ids = [int(x) for x in (request.data.get("plans") or []) if str(x).isdigit()]
         InternetPackage.objects.filter(fup_profile=f).exclude(product_id__in=ids).update(fup_profile=None)
-        n = InternetPackage.objects.filter(product_id__in=ids, product__category="internet").update(fup_profile=f)
+        n = InternetPackage.objects.filter(product_id__in=ids, product__category__in=("internet", "hotspot")).update(fup_profile=f)
         audit("ops.fup_plans_set", category="catalog", target=f, metadata={"plans": ids})
         return response.Response({"profile": f.id, "plans": n})
 
@@ -596,4 +697,155 @@ class SocialView(_Base):
             i.save(update_fields=["social_apps", "updated_at"])
             n += 1
         audit("hotspot.social_bundles_set", category="hotspot", metadata={"apps": apps, "packages": ids})
-        return self.get(request)
+        out = self.get(request).data
+        if _bool(request.data.get("apply")):
+            from apps.ops.services import apply_app_rules
+
+            out["applied"] = apply_app_rules("social")
+        return response.Response(out)
+
+
+# ------------------------------------------------------------------------------------- router IP pools
+class RouterPoolsView(_Base):
+    """The IP pools on a router, to choose a plan's active / expired / static pool from."""
+
+    def get(self, request):
+        self.can_view()
+        from apps.network import mikrotik
+        from apps.network.models import Router, Subnet
+
+        r = get_object_or_404(Router, pk=request.query_params.get("router"))
+        names, note = [], ""
+        try:
+            names = [row.get("name") for row in (mikrotik.call(r, "read_path", "ip/pool") or []) if row.get("name")]
+        except Exception as exc:  # noqa: BLE001 — offline / behind Starlink: fall back to the pools NetPilot knows
+            note = str(exc)[:200]
+        names += [n for n in Subnet.objects.filter(router=r).exclude(pool_name="").values_list("pool_name", flat=True) if n not in names]
+        return response.Response({"pools": names, "note": note})
+
+
+# --------------------------------------------------------------------------------- hotspot trial profiles
+class TrialProfilesView(_Base):
+    """Hotspot trial profiles (Fast Hotspot "Hotspot Trials"): owner only to change — it is free internet."""
+
+    def get(self, request):
+        self.can_view("hotspot")
+        from apps.hotspot.admin_api import mask
+        from apps.hotspot.models import HotspotSession, HotspotTrial
+        from apps.network.models import Router
+
+        rows = [{"id": t.id, "name": t.name, "router": t.router_id, "router_name": t.router.name, "plan": t.plan_id, "plan_name": t.plan.name,
+                 "uptime_limit_minutes": t.uptime_limit_minutes, "reset_days": t.reset_days, "is_enabled": t.is_enabled}
+                for t in HotspotTrial.objects.select_related("router", "plan")]
+        out = {"results": rows, "can_change": getattr(request.user, "role", "") in OWNER_ROLES,
+               "routers": [{"id": r.id, "name": r.name, "trial_on": HotspotTrial.objects.filter(router=r, is_enabled=True).exists(),
+                            "has_trial": HotspotTrial.objects.filter(router=r).exists()} for r in Router.objects.order_by("name")]}
+        rid = request.query_params.get("router")
+        if rid:
+            t = HotspotTrial.objects.filter(router_id=rid).first()
+            days = t.reset_days if t else 1
+            ss = (HotspotSession.objects.filter(is_free_access=True, location__router_id=rid,
+                                                started_at__gte=timezone.now() - timedelta(days=max(1, days)))
+                  .select_related("location").order_by("-started_at")[:500])
+            out["users"] = [{"id": x.id, "phone": mask(x.phone), "mac": x.mac_address, "location": x.location.name,
+                             "started_at": x.started_at, "status": x.status,
+                             "minutes_used": int(((x.ended_at or timezone.now()) - x.started_at).total_seconds() // 60) if x.started_at else 0}
+                            for x in ss]
+        return response.Response(out)
+
+    @transaction.atomic
+    def post(self, request, pk=None, action=None):
+        self.need_owner()
+        from apps.hotspot.models import HotspotTrial
+        from apps.network.models import Router
+
+        if action == "router":  # Trial On/Off for a router
+            r = get_object_or_404(Router, pk=request.data.get("router"))
+            on = _bool(request.data.get("enabled"))
+            n = HotspotTrial.objects.filter(router=r).update(is_enabled=on)
+            if on and not n:
+                raise ValidationError("Add a trial profile for this router first.")
+            audit("hotspot.trial_switched", category="hotspot", target=r, metadata={"enabled": on})
+            return response.Response({"router": r.id, "enabled": on})
+        t = get_object_or_404(HotspotTrial, pk=pk) if pk else HotspotTrial()
+        d = request.data
+        t.name = _text(d.get("name", t.name), 80)
+        if "router" in d:
+            t.router = get_object_or_404(Router, pk=d["router"])
+        if "plan" in d:
+            t.plan = get_object_or_404(Product, pk=d["plan"], category="hotspot")
+        t.uptime_limit_minutes = _int(d.get("uptime_limit_minutes"), "uptime_limit_minutes", 1, 240, blank=t.uptime_limit_minutes)
+        t.reset_days = _int(d.get("reset_days"), "reset_days", 1, 365, blank=t.reset_days)
+        if not t.name or not t.router_id or not t.plan_id:
+            raise ValidationError("Enter the trial name, router and plan.")
+        if HotspotTrial.objects.filter(router=t.router).exclude(pk=t.pk).exists():
+            raise ValidationError(f"{t.router.name} already has a trial. Edit that one (one trial per router).")
+        t.save()
+        audit("hotspot.trial_saved", category="hotspot", target=t, metadata={"minutes": t.uptime_limit_minutes, "reset_days": t.reset_days})
+        return response.Response({"id": t.id}, status=200 if pk else 201)
+
+    def delete(self, request, pk):
+        self.need_owner()
+        from apps.hotspot.models import HotspotTrial
+
+        t = get_object_or_404(HotspotTrial, pk=pk)
+        audit("hotspot.trial_deleted", category="hotspot", metadata={"name": t.name})
+        t.delete()
+        return response.Response(status=204)
+
+
+# ------------------------------------------------- schedule / TV / app-only tables (Save ... / Clear All, batch)
+def _routers_of(p):
+    i = getattr(p, "internet", None)
+    if i and i.router_id:
+        return i.router.name
+    names = sorted({l.router.name for l in p.hotspotlocation_set.all() if l.router_id})
+    return ", ".join(names) or "—"
+
+
+class PlanOptionsBatchView(_Base):
+    def get(self, request):
+        self.can_view("hotspot")
+        from apps.ops.services import APP_DOMAINS, package_visible
+
+        rows = []
+        for p in (_qs("hotspot").prefetch_related("hotspotlocation_set__router").order_by("sort_order", "price")):
+            i = p.internet
+            rows.append({"id": p.id, "name": p.name, "router": _routers_of(p), "price": str(p.price), "minutes": p.service_minutes,
+                         "is_active": p.is_active, "visible_from": p.visible_from, "visible_until": p.visible_until,
+                         "visible_days": p.visible_days, "device_pass": p.device_pass, "allowed_apps": i.allowed_apps,
+                         "visible_now": package_visible(p)})
+        return response.Response({"results": rows, "apps": list(APP_DOMAINS), "settings": settings_get()})
+
+    @transaction.atomic
+    def post(self, request):
+        self.need_manage("hotspot")
+        from apps.ops.services import APP_DOMAINS
+
+        n = 0
+        for row in request.data.get("rows") or []:
+            p = Product.objects.filter(pk=row.get("id"), category="hotspot").select_related("internet").first()
+            if not p:
+                continue
+            for f in ("visible_from", "visible_until"):
+                if f in row:
+                    setattr(p, f, row[f] or None)
+            if "visible_days" in row:
+                p.visible_days = "".join(sorted({c for c in str(row["visible_days"] or "") if c in "0123456"}))
+            if "device_pass" in row:
+                p.device_pass = _bool(row["device_pass"])
+            p.save()
+            if "allowed_apps" in row:
+                InternetPackage.objects.filter(product=p).update(allowed_apps=[a for a in (row["allowed_apps"] or []) if a in APP_DOMAINS])
+            n += 1
+        if "tv_hide_main" in request.data:
+            cur = SystemSetting.get("plans.qos", {}) or {}
+            cur["tv_hide_main"] = _bool(request.data["tv_hide_main"])
+            SystemSetting.objects.update_or_create(key="plans.qos", defaults={"value": cur, "category": "general"})
+        audit("catalog.plan_options_saved", category="catalog", metadata={"what": request.data.get("what"), "plans": n})
+        out = self.get(request).data
+        if _bool(request.data.get("apply")):
+            from apps.ops.services import apply_app_rules
+
+            out["applied"] = apply_app_rules("apps")
+        return response.Response(out)

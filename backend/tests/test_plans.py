@@ -187,15 +187,18 @@ def test_customers_only_see_self_purchase_plans_and_the_ribbon(owner, calls):
     assert r.status_code == 400
 
 
-def test_tv_plans_can_also_show_on_the_main_price_list(owner, calls):
+def test_tv_plans_show_on_both_unless_hidden_from_the_main_list(owner, calls):
     loc = _loc()
+    loc.allow_device_pass = True
+    loc.save(update_fields=["allow_device_pass"])
     tv = Product.objects.create(code="tv-day-test", name="TV day", category="hotspot", price=50, billing_period="day",
                                 duration_minutes=1440, device_pass=True)
     InternetPackage.objects.create(product=tv, service_type="hotspot", download_mbps=5, upload_mbps=2)
     loc.packages.add(tv)
+    data = _portal(loc)
+    assert tv.id in [x["id"] for x in data["packages"]] and [x["id"] for x in data["device_passes"]] == [tv.id]
+    owner.post(f"{P}options/", {"rows": [], "tv_hide_main": True}, format="json")
     assert tv.id not in [x["id"] for x in _portal(loc)["packages"]]
-    owner.post(f"{P}settings/", {"tv_on_main": True}, format="json")
-    assert tv.id in [x["id"] for x in _portal(loc)["packages"]]
 
 
 def test_tv_and_phone_combo_end_together(owner, calls):
@@ -246,3 +249,153 @@ def test_social_bundle_keeps_the_apps_after_the_data(owner, calls):
     # a normal data bundle still ends when the data is finished
     owner.post(f"{P}social/", {"apps": ["whatsapp"], "packages": []}, format="json")
     assert InternetPackage.objects.get(pk=p.internet.pk).social_apps == []
+
+
+# ------------------------------------------------------------------------- Fast Hotspot form parity
+def test_hotspot_plan_on_a_router_is_sold_at_its_venue(owner, calls):
+    loc = _loc()
+    r = owner.post(P, {"kind": "hotspot", "name": "Router plan", "price": 25, "minutes": 180, "download_mbps": 5, "upload_mbps": 2,
+                       "router": loc.router_id, "limit_type": "both", "time_limit_minutes": 60, "data_cap_mb": 500}, format="json")
+    assert r.status_code == 201, r.content
+    p = r.json()
+    assert p["router"] == loc.router_id and [l["id"] for l in p["locations"]] == [loc.id]
+    assert p["plan_type"] == "Limited" and p["time_limit_minutes"] == 60 and p["data_cap_mb"] == 500
+    from apps.network.models import Router
+
+    bare = Router.objects.create(name="No venue router", host="10.1.1.1", role="hotspot")
+    bad = owner.post(P, {"kind": "hotspot", "name": "x", "price": 5, "download_mbps": 1, "upload_mbps": 1, "router": bare.id}, format="json")
+    assert bad.status_code == 400 and "venue" in str(bad.json())
+
+
+def test_time_limit_is_sent_to_the_router(seeded, calls):
+    log, _ = calls
+    loc = _loc()
+    loc.router.provisioning_method = "api"
+    loc.router.save()
+    p = loc.packages.filter(is_active=True, device_pass=False).first()
+    i = p.internet
+    i.limit_type, i.time_limit_minutes = "time", 30
+    i.save()
+    v = Voucher.objects.create(code=Voucher.new_code(), password="x", product=p, location=loc, status="sold")
+    hs.provision_voucher(v, loc, seconds=3 * 3600)
+    assert [c for c in log if c[0] == "upsert_hotspot_user"][-1][1][3] == "00:30:00"
+
+
+def test_router_logins_when_not_a_radius_plan(seeded, calls, monkeypatch):
+    from apps.network import radius
+
+    log, _ = calls
+    sent = []
+    monkeypatch.setattr(radius, "upsert_user", lambda *a, **k: sent.append(a))
+    loc = _loc()
+    loc.router.provisioning_method, loc.router.api_username = "radius", "netpilot"
+    loc.router.save()
+    p = loc.packages.filter(is_active=True, device_pass=False).first()
+    v = Voucher.objects.create(code=Voucher.new_code(), password="x", product=p, location=loc, status="sold")
+    hs.provision_voucher(v, loc)
+    assert sent and not [c for c in log if c[0] == "upsert_hotspot_user"]
+    p.internet.radius_plan = False
+    p.internet.save()
+    sent.clear()
+    hs.provision_voucher(v, loc)
+    assert not sent and [c for c in log if c[0] == "upsert_hotspot_user"]
+
+
+def test_copy_plans_between_routers(owner, calls):
+    from apps.network.models import Router
+
+    a = Router.objects.create(name="Router A", host="10.0.0.1", role="core")
+    b = Router.objects.create(name="Router B", host="10.0.0.2", role="core")
+    for n in ("P1", "P2"):
+        owner.post(P, {"kind": "pppoe", "name": n, "price": 100, "download_mbps": 5, "upload_mbps": 5, "router": a.id}, format="json")
+    owner.post(P, {"kind": "pppoe", "name": "P2", "price": 100, "download_mbps": 5, "upload_mbps": 5, "router": b.id}, format="json")
+    r = owner.post(f"{P}bulk/copy/", {"kind": "pppoe", "source": a.id, "target": b.id}, format="json").json()
+    assert r == {"copied": ["P1"], "skipped": ["P2"]}
+    assert InternetPackage.objects.filter(router=b, product__name="P1", product__is_active=True).exists()
+
+
+def test_bandwidth_priority_goes_to_its_plans(owner, calls):
+    b = owner.post(f"{P}bandwidth/", {"name": "Prio", "download_mbps": 5, "upload_mbps": 5, "burst": True, "burst_download_mbps": 8,
+                                      "burst_upload_mbps": 8, "burst_seconds": 5, "priority": 3}, format="json").json()
+    plan = owner.post(P, {"kind": "pppoe", "name": "Prio plan", "price": 100, "bandwidth_profile": b["id"]}, format="json").json()
+    assert plan["priority"] == 3 and plan["rate_limit"].endswith(" 3")
+
+
+def test_trial_profile_drives_the_free_trial(seeded):
+    from apps.hotspot.models import HotspotTrial
+
+    loc = _loc()
+    o = login("owner@demo.netpilot.co.ke")
+    plan = loc.packages.filter(is_active=True, device_pass=False).first()
+    assert login("noc@demo.netpilot.co.ke").post(f"{P}trial-profiles/", {"name": "t", "router": loc.router_id, "plan": plan.id},
+                                                  format="json").status_code == 403
+    r = o.post(f"{P}trial-profiles/", {"name": "Kitengela trial", "router": loc.router_id, "plan": plan.id,
+                                       "uptime_limit_minutes": 12, "reset_days": 3}, format="json")
+    assert r.status_code == 201, r.content
+    assert _portal(loc)["free_minutes"] == 12
+    o.post(f"{P}trial-profiles/switch/", {"router": loc.router_id, "enabled": False}, format="json")
+    assert HotspotTrial.objects.get(pk=r.json()["id"]).is_enabled is False and _portal(loc)["free_minutes"] == loc.free_minutes
+
+
+def test_hotspot_fup_slows_and_lifts(seeded, calls):
+    log, state = calls
+    loc = _loc()
+    loc.router.provisioning_method = "api"
+    loc.router.save()
+    p = loc.packages.filter(is_active=True, device_pass=False).first()
+    slow = loc.packages.exclude(pk=p.pk).first()
+    slow.internet.download_mbps = 1
+    slow.internet.upload_mbps = 1
+    slow.internet.save()
+    f = FupProfile.objects.create(name="Hotspot daily", limit_value=50, unit="MB", period="day", switch_plan=slow, service_type="hotspot")
+    InternetPackage.objects.filter(pk=p.internet.pk).update(fup_profile=f)
+    v = Voucher.objects.create(code=Voucher.new_code(), password="abc", product=p, location=loc, status="active",
+                               first_used_at=timezone.now(), expires_at=timezone.now() + timedelta(hours=5))
+    HotspotSession.objects.create(voucher=v, location=loc, phone="254700000777", started_at=timezone.now(),
+                                  expires_at=v.expires_at, status="active")
+    state["active"] = [{"user": v.code, "bytes_in": 40 * 10 ** 6, "bytes_out": 20 * 10 ** 6}]
+    hs.sync_usage()
+    v.refresh_from_db()
+    assert v.fup_slowed and v.applied_rate == "1M/1M"
+
+
+def test_save_and_apply_app_rules_to_routers(owner, calls):
+    log, _ = calls
+    loc = _loc()
+    p = loc.packages.filter(is_active=True, device_pass=False).first()
+    r = owner.post(f"{P}options/", {"rows": [{"id": p.id, "allowed_apps": ["whatsapp"]}], "apply": True}, format="json").json()
+    assert r["applied"]["routers_updated"] >= 1
+    tagged = [c for c in log if c[0] == "apply_tagged"]
+    assert tagged and any(row["data"].get("address") == "whatsapp.net" for row in tagged[-1][1][1])
+
+
+def test_tagged_rules_go_above_the_routers_own_rules():
+    from apps.network import tagged
+
+    store = {"ip/firewall/filter": [{".id": "*1", "chain": "forward", "action": "accept", "comment": "allow all"}]}
+
+    class Path(list):
+        def __init__(self, key):
+            super().__init__(store.setdefault(key, []))
+            self.key = key
+
+        def add(self, **d):
+            rows = store[self.key]
+            row = {".id": f"*n{len(rows)}", **{k: v for k, v in d.items() if k != "place-before"}}
+            if "place-before" in d:
+                i = next(n for n, r in enumerate(rows) if r[".id"] == d["place-before"])
+                rows.insert(i, row)
+            else:
+                rows.append(row)
+
+        def remove(self, rid):
+            store[self.key] = [r for r in store[self.key] if r[".id"] != rid]
+
+    p = lambda *parts: Path("/".join(parts))  # noqa: E731
+    from apps.ops.services import _app_rules
+
+    tagged.routeros_apply_tagged(p, "np-app-x", _app_rules("np-app-x", ["whatsapp"], "x"))
+    actions = [r["action"] for r in store["ip/firewall/filter"]]
+    assert actions == ["accept", "accept", "drop", "accept"] and store["ip/firewall/filter"][-1]["comment"] == "allow all"
+    tagged.routeros_remove_tagged(p, "np-app-x")
+    assert len(store["ip/firewall/filter"]) == 1 and not store["ip/firewall/address-list"]

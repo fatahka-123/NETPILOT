@@ -1,4 +1,4 @@
 "use client";
-import { PlanOptions } from "@/components/ops/Selling";
+import { AppOnlyPackages } from "@/components/plans";
 
-export default function Page() { return <PlanOptions mode="apps" />; }
+export default function Page() { return <AppOnlyPackages />; }

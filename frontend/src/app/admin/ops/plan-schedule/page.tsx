@@ -1,4 +1,4 @@
 "use client";
-import { PlanOptions } from "@/components/ops/Selling";
+import { SchedulePlans } from "@/components/plans";
 
-export default function Page() { return <PlanOptions mode="schedule" />; }
+export default function Page() { return <SchedulePlans />; }

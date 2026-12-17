@@ -35,7 +35,7 @@ def policy(sub):
         if p:
             return p
     pkg = getattr(sub.package, "internet", None)
-    if pkg and pkg.fup_profile_id:
+    if pkg and pkg.fup_profile_id and pkg.fup_profile.is_active and pkg.fup_profile.service_type != "hotspot":
         # Plans under FUP: the plan carries a FUP profile, so everyone on it follows that rule.
         p = pkg.fup_profile
         return {"limit": int(Decimal(p.limit_value) * UNIT_BYTES[p.unit]), "period": p.period, "switch_plan": p.switch_plan,

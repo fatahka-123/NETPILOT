@@ -10693,6 +10693,49 @@ paths:
                 type: object
                 additionalProperties: {}
           description: ''
+  /api/v1/catalog/plans/options/:
+    get:
+      operationId: v1_catalog_plans_options_retrieve
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    post:
+      operationId: v1_catalog_plans_options_create
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
   /api/v1/catalog/plans/pools/:
     get:
       operationId: v1_catalog_plans_pools_retrieve
@@ -10815,6 +10858,23 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/v1/catalog/plans/router-pools/:
+    get:
+      operationId: v1_catalog_plans_router_pools_retrieve
+      description: The IP pools on a router, to choose a plan's active / expired /
+        static pool from.
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
   /api/v1/catalog/plans/settings/:
     get:
       operationId: v1_catalog_plans_settings_retrieve
@@ -10901,6 +10961,198 @@ paths:
                 type: object
                 additionalProperties: {}
           description: ''
+  /api/v1/catalog/plans/trial-profiles/:
+    get:
+      operationId: v1_catalog_plans_trial_profiles_retrieve
+      description: 'Hotspot trial profiles (Fast Hotspot "Hotspot Trials"): owner
+        only to change — it is free internet.'
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    post:
+      operationId: v1_catalog_plans_trial_profiles_create
+      description: 'Hotspot trial profiles (Fast Hotspot "Hotspot Trials"): owner
+        only to change — it is free internet.'
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    delete:
+      operationId: v1_catalog_plans_trial_profiles_destroy
+      description: 'Hotspot trial profiles (Fast Hotspot "Hotspot Trials"): owner
+        only to change — it is free internet.'
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/catalog/plans/trial-profiles/{id}/:
+    get:
+      operationId: v1_catalog_plans_trial_profiles_retrieve_2
+      description: 'Hotspot trial profiles (Fast Hotspot "Hotspot Trials"): owner
+        only to change — it is free internet.'
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    post:
+      operationId: v1_catalog_plans_trial_profiles_create_2
+      description: 'Hotspot trial profiles (Fast Hotspot "Hotspot Trials"): owner
+        only to change — it is free internet.'
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    delete:
+      operationId: v1_catalog_plans_trial_profiles_destroy_2
+      description: 'Hotspot trial profiles (Fast Hotspot "Hotspot Trials"): owner
+        only to change — it is free internet.'
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/catalog/plans/trial-profiles/switch/:
+    get:
+      operationId: v1_catalog_plans_trial_profiles_switch_retrieve
+      description: 'Hotspot trial profiles (Fast Hotspot "Hotspot Trials"): owner
+        only to change — it is free internet.'
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    post:
+      operationId: v1_catalog_plans_trial_profiles_switch_create
+      description: 'Hotspot trial profiles (Fast Hotspot "Hotspot Trials"): owner
+        only to change — it is free internet.'
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    delete:
+      operationId: v1_catalog_plans_trial_profiles_switch_destroy
+      description: 'Hotspot trial profiles (Fast Hotspot "Hotspot Trials"): owner
+        only to change — it is free internet.'
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
   /api/v1/catalog/plans/trials/:
     get:
       operationId: v1_catalog_plans_trials_retrieve
@@ -64511,10 +64763,19 @@ components:
         note:
           type: string
           maxLength: 200
+        service_type:
+          oneOf:
+          - $ref: '#/components/schemas/FupProfileServiceTypeEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        is_active:
+          type: boolean
         switch_plan:
           type: integer
           description: The slower plan whose speed applies once the limit is used
             up
+        router:
+          type: integer
+          nullable: true
       required:
       - created_at
       - id
@@ -64553,14 +64814,33 @@ components:
         note:
           type: string
           maxLength: 200
+        service_type:
+          oneOf:
+          - $ref: '#/components/schemas/FupProfileServiceTypeEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        is_active:
+          type: boolean
         switch_plan:
           type: integer
           description: The slower plan whose speed applies once the limit is used
             up
+        router:
+          type: integer
+          nullable: true
       required:
       - limit_value
       - name
       - switch_plan
+    FupProfileServiceTypeEnum:
+      enum:
+      - hotspot
+      - pppoe
+      - static
+      type: string
+      description: |-
+        * `hotspot` - Hotspot
+        * `pppoe` - PPPOE
+        * `static` - Static
     GuestNetwork:
       type: object
       properties:
@@ -66233,6 +66513,20 @@ components:
           type: string
           description: IP pool static customers are given addresses from
           maxLength: 64
+        radius_plan:
+          type: boolean
+          description: Logins checked by the RADIUS server (on routers set up for
+            RADIUS). Off = the router's own hotspot/PPP users
+        limit_type:
+          oneOf:
+          - $ref: '#/components/schemas/LimitTypeEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        time_limit_minutes:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+          nullable: true
+          description: Online time allowed (uptime), within the plan validity
         social_apps: {}
         product:
           type: integer
@@ -66244,6 +66538,10 @@ components:
         shared_pool:
           type: integer
           nullable: true
+        router:
+          type: integer
+          nullable: true
+          description: Router this plan is on (blank = every router)
         fup_profile:
           type: integer
           nullable: true
@@ -66363,6 +66661,20 @@ components:
           type: string
           description: IP pool static customers are given addresses from
           maxLength: 64
+        radius_plan:
+          type: boolean
+          description: Logins checked by the RADIUS server (on routers set up for
+            RADIUS). Off = the router's own hotspot/PPP users
+        limit_type:
+          oneOf:
+          - $ref: '#/components/schemas/LimitTypeEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        time_limit_minutes:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+          nullable: true
+          description: Online time allowed (uptime), within the plan validity
         social_apps: {}
         bandwidth_profile:
           type: integer
@@ -66371,6 +66683,10 @@ components:
         shared_pool:
           type: integer
           nullable: true
+        router:
+          type: integer
+          nullable: true
+          description: Router this plan is on (blank = every router)
         fup_profile:
           type: integer
           nullable: true
@@ -67920,6 +68236,17 @@ components:
         * `text` - Reading
         * `download` - Downloadable material
         * `live` - Live class
+    LimitTypeEnum:
+      enum:
+      - time
+      - data
+      - both
+      type: string
+      description: |-
+        * `` - Unlimited
+        * `time` - Time limit
+        * `data` - Data limit
+        * `both` - Both
     Listing:
       type: object
       properties:
@@ -76435,10 +76762,19 @@ components:
         note:
           type: string
           maxLength: 200
+        service_type:
+          oneOf:
+          - $ref: '#/components/schemas/FupProfileServiceTypeEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        is_active:
+          type: boolean
         switch_plan:
           type: integer
           description: The slower plan whose speed applies once the limit is used
             up
+        router:
+          type: integer
+          nullable: true
     PatchedGuestNetworkRequest:
       type: object
       properties:
@@ -87573,6 +87909,9 @@ components:
           readOnly: true
         is_demo:
           type: boolean
+        fup_slowed:
+          type: boolean
+          description: 'Hotspot FUP: running at the FUP plan''s speed'
         social_only:
           type: boolean
           description: 'Data used up on a social bundle: only the chosen apps work
@@ -87864,6 +88203,9 @@ components:
       properties:
         is_demo:
           type: boolean
+        fup_slowed:
+          type: boolean
+          description: 'Hotspot FUP: running at the FUP plan''s speed'
         social_only:
           type: boolean
           description: 'Data used up on a social bundle: only the chosen apps work

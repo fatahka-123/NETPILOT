@@ -539,6 +539,9 @@ class FupProfile(TimeStampedModel):
     switch_plan = models.ForeignKey("catalog.Product", on_delete=models.PROTECT, related_name="+",
                                     help_text="The slower plan whose speed applies once the limit is used up")
     note = models.CharField(max_length=200, blank=True)
+    router = models.ForeignKey("network.Router", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    service_type = models.CharField(max_length=8, blank=True, choices=[("hotspot", "Hotspot"), ("pppoe", "PPPOE"), ("static", "Static")])
+    is_active = models.BooleanField(default=True)
 
     class Meta:
         ordering = ["name"]

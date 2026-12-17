@@ -116,6 +116,15 @@ class InternetPackage(TimeStampedModel):
     expired_pool = models.CharField(max_length=64, blank=True, help_text="IP pool for expired customers (they only see "
                                     "the payment page)")
     static_ip_range = models.CharField(max_length=64, blank=True, help_text="IP pool static customers are given addresses from")
+    # Fast Hotspot plan form: the router the plan is on, RADIUS or router logins, plan type / limit type
+    router = models.ForeignKey("network.Router", on_delete=models.SET_NULL, null=True, blank=True, related_name="plans",
+                               help_text="Router this plan is on (blank = every router)")
+    radius_plan = models.BooleanField(default=True, help_text="Logins checked by the RADIUS server (on routers set up "
+                                      "for RADIUS). Off = the router's own hotspot/PPP users")
+    limit_type = models.CharField(max_length=5, blank=True, choices=[("", "Unlimited"), ("time", "Time limit"),
+                                                                     ("data", "Data limit"), ("both", "Both")])
+    time_limit_minutes = models.PositiveIntegerField(null=True, blank=True, help_text="Online time allowed (uptime), "
+                                                     "within the plan validity")
     # Social media bundle: when the data runs out, these apps keep working until the package time ends
     social_apps = models.JSONField(default=list, blank=True)
     fup_profile = models.ForeignKey("ops.FupProfile", on_delete=models.SET_NULL, null=True, blank=True, related_name="plans",
@@ -189,6 +198,7 @@ class BandwidthProfile(TimeStampedModel):
     threshold_download_mbps = models.DecimalField(max_digits=7, decimal_places=2, null=True, blank=True)
     threshold_upload_mbps = models.DecimalField(max_digits=7, decimal_places=2, null=True, blank=True)
     burst_seconds = models.PositiveSmallIntegerField(null=True, blank=True)
+    priority = models.PositiveSmallIntegerField(null=True, blank=True, help_text="1 (highest) – 8")
 
     class Meta:
         ordering = ["name"]
@@ -204,6 +214,8 @@ class BandwidthProfile(TimeStampedModel):
         pkg.burst_threshold_download_mbps = self.threshold_download_mbps if on else None
         pkg.burst_threshold_upload_mbps = self.threshold_upload_mbps if on else None
         pkg.burst_seconds = self.burst_seconds if on else None
+        if self.priority:
+            pkg.priority = self.priority
 
 
 class SharedPool(TimeStampedModel):

@@ -67,6 +67,7 @@ class VoucherBatch(TimeStampedModel):
 class Voucher(TimeStampedModel):
     STATUS_CHOICES = [("available", "Available"), ("sold", "Sold / issued"), ("active", "In use"), ("expired", "Expired"),
                       ("revoked", "Revoked")]
+    fup_slowed = models.BooleanField(default=False, help_text="Hotspot FUP: running at the FUP plan's speed")
     social_only = models.BooleanField(default=False, help_text="Data used up on a social bundle: only the chosen apps "
                                       "work until the time ends")
     code = models.CharField(max_length=16, unique=True)
@@ -176,3 +177,21 @@ class VoucherStockRule(TimeStampedModel):
 
     def __str__(self):
         return f"{self.product} @ {self.location or 'any location'}"
+
+
+class HotspotTrial(TimeStampedModel):
+    """Hotspot trial profile (free try-out): on one router, with the speed of an assigned plan, for a few minutes,
+    once per device and per phone every <reset_days>. Off unless the owner switches it on."""
+
+    name = models.CharField(max_length=80)
+    router = models.ForeignKey("network.Router", on_delete=models.CASCADE, related_name="hotspot_trials")
+    plan = models.ForeignKey("catalog.Product", on_delete=models.PROTECT, related_name="+")
+    uptime_limit_minutes = models.PositiveSmallIntegerField(default=10)
+    reset_days = models.PositiveSmallIntegerField(default=1)
+    is_enabled = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["router__name", "name"]
+
+    def __str__(self):
+        return self.name
