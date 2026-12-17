@@ -1,0 +1,376 @@
+"""Load balancing: use two or more internet links on one MikroTik (RouterOS 7).
+
+Two ways to use the links:
+  * share  - new connections are spread over the links by weight (PCC). A customer's connections to one website stay on
+             one link, so banking and video sites don't see their address jump. If a link fails its share moves to the
+             others; when it recovers it takes its share back.
+  * backup - everything uses the main link; the others take over only while it is down and hand back when it recovers.
+
+Better than a plain gateway check: each link is checked by pinging a public address *through that link* (recursive
+routes), so a Starlink router that is up but has no sky connection still counts as down.
+
+Everything NetPilot adds carries the comment TAG, so turning it off removes exactly what was added and nothing else.
+After turning it on, staff have TRIAL_MINUTES to confirm customers can browse; if nobody does, NetPilot turns it off
+again by itself (the same idea as MikroTik's Safe Mode), so a wrong setting can't leave customers offline.
+
+The RouterOS steps are plain functions of ``p(*path)`` (a librouteros path opener) so the site agent runs the very same
+code for routers behind Starlink.
+"""
+
+import re
+
+TAG = "NetPilot LB"
+TRIAL_MINUTES = 10
+MAX_LINKS = 6
+PROBES = ["1.1.1.1", "8.8.8.8", "9.9.9.9", "208.67.222.222", "1.0.0.1", "8.8.4.4"]
+LOCAL_NETS = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10"]
+WAN_TYPES = {"ether", "vlan", "pppoe-out", "lte", "sfp", "l2tp-out", "sstp-out", "ovpn-out", "wg"}
+# Removed in this order (users of a thing before the thing), added in the reverse order.
+PATHS = ["ip/route", "ip/firewall/mangle", "ip/firewall/nat", "ip/firewall/address-list", "interface/list/member",
+         "interface/list", "routing/table"]
+WAN_LIST = "np-lb-wan"
+LOCAL_LIST = "np-lb-local"
+
+
+def _safe(port):
+    return re.sub(r"[^A-Za-z0-9_-]", "-", str(port))[:40]
+
+
+def table_for(port):
+    return f"np-lb-{_safe(port)}"
+
+
+def conn_mark(port):
+    return f"np-c-{_safe(port)}"
+
+
+def _truthy(v):
+    return v is True or str(v).lower() in ("true", "yes")
+
+
+# --------------------------------------------------------------------------------------------- the plan
+def build_plan(links, mode, main=None):
+    """The RouterOS entries for these links, in the order they are added. links: [{port, gateway, weight}]."""
+    links = [dict(l) for l in links]
+    for i, l in enumerate(links):
+        l["probe"] = PROBES[i]
+    if mode == "backup":
+        main = main or links[0]["port"]
+        links.sort(key=lambda l: 0 if l["port"] == main else 1)
+    plan = []
+    add = lambda path, **data: plan.append({"path": path, "data": {**data, "comment": TAG}})  # noqa: E731
+
+    for l in links:
+        add("routing/table", name=table_for(l["port"]), fib="yes")
+    add("interface/list", name=WAN_LIST)
+    for l in links:
+        add("interface/list/member", list=WAN_LIST, interface=l["port"])
+    for net in LOCAL_NETS:
+        add("ip/firewall/address-list", list=LOCAL_LIST, address=net)
+    for l in links:
+        add("ip/firewall/nat", chain="srcnat", **{"out-interface": l["port"]}, action="masquerade")
+
+    # Traffic between customers and to private networks keeps using the normal routes.
+    add("ip/firewall/mangle", chain="prerouting", **{"dst-address-list": LOCAL_LIST}, action="accept")
+    # Connections that arrive on a link answer back on the same link.
+    for l in links:
+        add("ip/firewall/mangle", chain="prerouting", **{"in-interface": l["port"], "connection-mark": "no-mark"},
+            action="mark-connection", **{"new-connection-mark": conn_mark(l["port"]), "passthrough": "yes"})
+    new = {"in-interface-list": f"!{WAN_LIST}", "dst-address-type": "!local", "connection-mark": "no-mark"}
+    if mode == "backup":
+        add("ip/firewall/mangle", chain="prerouting", **new, action="mark-connection",
+            **{"new-connection-mark": conn_mark(links[0]["port"]), "passthrough": "yes"})
+    else:
+        total, slot = sum(int(l.get("weight") or 1) for l in links), 0
+        for l in links:
+            for _ in range(int(l.get("weight") or 1)):
+                add("ip/firewall/mangle", chain="prerouting", **new,
+                    **{"per-connection-classifier": f"both-addresses:{total}/{slot}"}, action="mark-connection",
+                    **{"new-connection-mark": conn_mark(l["port"]), "passthrough": "yes"})
+                slot += 1
+    for l in links:
+        add("ip/firewall/mangle", chain="prerouting",
+            **{"in-interface-list": f"!{WAN_LIST}", "connection-mark": conn_mark(l["port"])}, action="mark-routing",
+            **{"new-routing-mark": table_for(l["port"]), "passthrough": "no"})
+        add("ip/firewall/mangle", chain="output", **{"connection-mark": conn_mark(l["port"])}, action="mark-routing",
+            **{"new-routing-mark": table_for(l["port"]), "passthrough": "no"})
+
+    # Each link's own table: its own link first, the others as backups. The check pings a public address through
+    # the link (recursive route), not just the next router.
+    for l in links:
+        add("ip/route", **{"dst-address": f"{l['probe']}/32"}, gateway=l["gateway"], scope="10")
+    for own in links:
+        order = [own] + [l for l in links if l is not own]
+        for rank, l in enumerate(order, start=1):
+            add("ip/route", **{"dst-address": f"{l['probe']}/32", "routing-table": table_for(own["port"])},
+                gateway=l["gateway"], scope="10")
+            add("ip/route", **{"dst-address": "0.0.0.0/0", "routing-table": table_for(own["port"])}, gateway=l["probe"],
+                distance=str(rank), **{"target-scope": "11", "check-gateway": "ping"})
+    return plan
+
+
+def plan_script(plan):
+    """The same changes as RouterOS terminal commands (to read, or to paste on a router NetPilot can't reach)."""
+    lines = [f"# {TAG}: made by NetPilot. Remove everything with: "
+             + "; ".join(f'/{p.replace("/", " ")} remove [find comment="{TAG}"]' for p in PATHS)]
+    for row in plan:
+        args = " ".join(f'{k}={v}' if re.fullmatch(r"[\w./:!%-]+", str(v)) else f'{k}="{v}"' for k, v in row["data"].items())
+        lines.append(f"/{row['path'].replace('/', ' ')} add {args}")
+    return "\n".join(lines)
+
+
+def validate(links, mode, main, ports=None):
+    """Raise ValueError with a plain reason when the settings can't work."""
+    if mode not in ("share", "backup"):
+        raise ValueError("Choose how to use the links: share the load or backup only.")
+    if not 2 <= len(links) <= MAX_LINKS:
+        raise ValueError(f"Tick at least two ports that have an internet link plugged in (at most {MAX_LINKS}).")
+    seen = set()
+    known = {p["name"]: p for p in (ports or [])}
+    for l in links:
+        port, gw = str(l.get("port") or "").strip(), str(l.get("gateway") or "").strip()
+        if not port or port in seen:
+            raise ValueError("Each port can be used once.")
+        seen.add(port)
+        if not re.fullmatch(r"[A-Za-z0-9_.@<>-]{1,60}", port):
+            raise ValueError(f"'{port}' isn't a port name.")
+        if not gw or not re.fullmatch(r"[A-Za-z0-9_.:%-]{1,60}", gw):
+            raise ValueError(f"Enter the gateway (the next router's address) for {port}.")
+        try:
+            w = int(l.get("weight") or 1)
+        except (TypeError, ValueError):
+            w = 0
+        if not 1 <= w <= 10:
+            raise ValueError("Share must be between 1 and 10.")
+        p = known.get(port)
+        if ports is not None and p is None:
+            raise ValueError(f"{port} isn't on this router.")
+        if p and p.get("bridge"):
+            raise ValueError(f"{port} is part of the customer bridge ({p['bridge']}). Take it out of the bridge first.")
+    if mode == "backup" and main and main not in seen:
+        raise ValueError("The main link must be one of the ticked ports.")
+
+
+# ------------------------------------------------------------------------------------- RouterOS steps
+def routeros_ports(p):
+    """The router's ports that could carry an internet link, with their address and gateway."""
+    addrs = [a for a in p("ip", "address") if not _truthy(a.get("disabled"))]
+    try:
+        dhcp = list(p("ip", "dhcp-client"))
+    except Exception:  # noqa: BLE001
+        dhcp = []
+    bridged = {b.get("interface"): b.get("bridge") for b in p("interface", "bridge", "port")}
+    gw_by_port = {}
+    for r in p("ip", "route"):
+        if r.get("dst-address") == "0.0.0.0/0" and str(r.get("routing-table", "main")) == "main":
+            m = re.match(r"([\d.]+)%(.+)", str(r.get("immediate-gw") or ""))
+            if m:
+                gw_by_port.setdefault(m.group(2), m.group(1))
+    out = []
+    for i in p("interface"):
+        name, kind = i.get("name"), str(i.get("type") or "")
+        if kind not in WAN_TYPES or not name:
+            continue
+        dc = next((d for d in dhcp if d.get("interface") == name and not _truthy(d.get("disabled"))), None)
+        gw = (dc or {}).get("gateway") or gw_by_port.get(name) or ""
+        if kind in ("pppoe-out", "lte", "l2tp-out", "sstp-out", "ovpn-out") and not gw:
+            gw = name  # point-to-point links: the port itself is the way out
+        out.append({"name": name, "type": kind, "running": _truthy(i.get("running")), "disabled": _truthy(i.get("disabled")),
+                    "address": ", ".join(a.get("address", "") for a in addrs if a.get("interface") == name),
+                    "gateway": gw, "source": "dhcp" if dc else ("static" if any(a.get("interface") == name for a in addrs) else ""),
+                    "bridge": bridged.get(name) or "", "comment": i.get("comment") or "",
+                    "rx_bytes": int(i.get("rx-byte") or 0), "tx_bytes": int(i.get("tx-byte") or 0)})
+    return out
+
+
+def routeros_remove(p):
+    n = 0
+    for path in PATHS:
+        rows = p(*path.split("/"))
+        for row in list(rows):
+            if str(row.get("comment") or "") == TAG and not _truthy(row.get("dynamic")):
+                rows.remove(row[".id"])
+                n += 1
+    return n
+
+
+def routeros_apply(p, plan):
+    """Replace NetPilot's load-balance entries with ``plan``. On any error, what was added is removed again."""
+    if any(row["path"] not in PATHS for row in plan):
+        raise ValueError("NetPilot only changes routes, marks, NAT and lists for load balancing.")
+    routeros_remove(p)
+    try:
+        for row in plan:
+            p(*row["path"].split("/")).add(**row["data"])
+    except Exception:
+        routeros_remove(p)
+        raise
+    return len(plan)
+
+
+def routeros_status(p, ping=None):
+    """Which link each table is using right now, from the router's own route checks, plus a ping through each link."""
+    routes = [r for r in p("ip", "route") if str(r.get("comment") or "") == TAG and r.get("dst-address") == "0.0.0.0/0"]
+    tables = {}
+    for r in routes:
+        tables.setdefault(r.get("routing-table"), []).append({"via": r.get("gateway"), "distance": int(r.get("distance") or 1),
+                                                              "active": _truthy(r.get("active"))})
+    pings = {}
+    if ping:
+        for probe in {r.get("gateway") for r in routes}:
+            try:
+                pings[probe] = ping(probe)
+            except Exception as exc:  # noqa: BLE001
+                pings[probe] = {"error": str(exc)[:120]}
+    return {"installed": bool(routes), "tables": tables, "pings": pings}
+
+
+# -------------------------------------------------------------------------------------- what staff see
+def link_health(links, status, mode, main=None):
+    """Per link: up/down from the router's check, the ping through it, and whether it is carrying traffic."""
+    by_probe = {}
+    for i, l in enumerate(links):
+        by_probe[PROBES[i]] = l["port"]
+    tables, pings = (status or {}).get("tables") or {}, (status or {}).get("pings") or {}
+    out = []
+    for i, l in enumerate(links):
+        own = tables.get(table_for(l["port"])) or []
+        first = next((r for r in own if r["distance"] == 1), None)
+        using = next((r for r in sorted(own, key=lambda r: r["distance"]) if r["active"]), None)
+        p = pings.get(PROBES[i]) or {}
+        up = bool(first and first["active"]) if own else None
+        if mode == "backup":
+            role = "main" if l["port"] == (main or links[0]["port"]) else "backup"
+        else:
+            role = "sharing"
+        out.append({"port": l["port"], "gateway": l["gateway"], "weight": int(l.get("weight") or 1), "role": role,
+                    "probe": PROBES[i], "up": up, "ping_ms": p.get("avg_ms"), "loss_percent": p.get("loss_percent"),
+                    "ping_error": p.get("error"), "carried_by": by_probe.get((using or {}).get("via")) if own else None})
+    return out
+
+
+# ------------------------------------------------------------------------------------------ NetPilot side
+def _get(router):
+    from .models import LoadBalance
+
+    return LoadBalance.objects.filter(router=router).first() or LoadBalance(router=router)
+
+
+def _call(router, method, *args):
+    from . import mikrotik
+
+    return mikrotik.call(router, method, *args)
+
+
+def overview(router, with_status=True):
+    from django.utils import timezone
+
+    lb = _get(router)
+    out = {"router": {"id": router.pk, "name": router.name, "management": getattr(router, "management", "direct"),
+                      "demo": bool(getattr(router, "is_demo", False))},
+           "mode": lb.mode, "links": lb.links, "main_port": lb.main_port, "state": lb.state,
+           "state_label": lb.get_state_display(), "turned_on_at": lb.turned_on_at, "confirmed_at": lb.confirmed_at,
+           "confirm_by": lb.confirm_by, "seconds_left": None, "note": lb.last_note,
+           "changed_by": (lb.changed_by.get_full_name() or lb.changed_by.username) if lb.changed_by_id else "",
+           "ports": [], "ports_error": "", "health": [], "status_error": "", "installed": None, "trial_minutes": TRIAL_MINUTES,
+           "script": plan_script(build_plan(lb.links, lb.mode, lb.main_port)) if len(lb.links) >= 2 else ""}
+    if lb.state == "trial" and lb.confirm_by:
+        out["seconds_left"] = max(0, int((lb.confirm_by - timezone.now()).total_seconds()))
+    try:
+        out["ports"] = _call(router, "lb_ports")
+    except Exception as exc:  # noqa: BLE001 — offline router, old agent...: say why
+        out["ports_error"] = str(exc)[:300]
+    if with_status and not out["ports_error"]:
+        try:
+            st = _call(router, "lb_status")
+            out["installed"] = st.get("installed")
+            if lb.links:
+                out["health"] = link_health(lb.links, st, lb.mode, lb.main_port)
+        except Exception as exc:  # noqa: BLE001
+            out["status_error"] = str(exc)[:300]
+    return out
+
+
+def clean_links(raw):
+    links = []
+    for l in raw or []:
+        if not isinstance(l, dict):
+            continue
+        try:
+            weight = int(l.get("weight") or 1)
+        except (TypeError, ValueError):
+            weight = 0
+        links.append({"port": str(l.get("port") or "").strip(), "gateway": str(l.get("gateway") or "").strip(), "weight": weight})
+    return links
+
+
+def turn_on(router, user, mode, links, main=""):
+    from django.utils import timezone
+
+    from apps.core.audit import audit
+
+    links = clean_links(links)
+    ports = _call(router, "lb_ports")
+    validate(links, mode, main, ports)
+    main = main if mode == "backup" else ""
+    plan = build_plan(links, mode, main)
+    _call(router, "lb_apply", plan)
+    lb = _get(router)
+    now = timezone.now()
+    lb.mode, lb.links, lb.main_port, lb.state = mode, links, main, "trial"
+    lb.turned_on_at, lb.confirm_by, lb.confirmed_at, lb.changed_by = now, now + timezone.timedelta(minutes=TRIAL_MINUTES), None, user
+    lb.last_note = ("Waiting for the site agent to apply it (within a minute). " if router.management == "agent" else "") + \
+        f"Check customers can browse, then keep the settings within {TRIAL_MINUTES} minutes or NetPilot turns it off again."
+    lb.save()
+    audit("network.load_balance_on", category="network", target=router, actor=user,
+          metadata={"mode": mode, "links": links, "main": main, "entries": len(plan)})
+    return overview(router)
+
+
+def keep(router, user):
+    from django.utils import timezone
+
+    from apps.core.audit import audit
+
+    lb = _get(router)
+    if lb.state != "trial":
+        raise ValueError("There's nothing waiting for confirmation.")
+    lb.state, lb.confirmed_at, lb.confirm_by, lb.changed_by = "on", timezone.now(), None, user
+    lb.last_note = "Confirmed: customers can browse."
+    lb.save()
+    audit("network.load_balance_kept", category="network", target=router, actor=user)
+    return overview(router)
+
+
+def turn_off(router, user=None, reason=""):
+    from apps.core.audit import audit
+
+    _call(router, "lb_remove")
+    lb = _get(router)
+    if lb.pk:
+        lb.state, lb.confirm_by, lb.changed_by = "off", None, user
+        lb.last_note = reason or "Turned off: the router uses its normal internet route again."
+        lb.save()
+    audit("network.load_balance_off", category="network", target=router, actor=user, metadata={"reason": reason})
+    return overview(router)
+
+
+def undo_unconfirmed():
+    """Scheduler: turn off load balancing nobody confirmed in time (the Safe Mode promise)."""
+    from django.utils import timezone
+
+    from apps.core.alerts import notify_owner
+
+    from .models import LoadBalance
+
+    done = 0
+    for lb in LoadBalance.objects.select_related("router").filter(state="trial", confirm_by__lt=timezone.now()):
+        try:
+            turn_off(lb.router, None, f"Turned off by itself: nobody confirmed customers could browse within {TRIAL_MINUTES} minutes.")
+            notify_owner(f"Load balancing undone on {lb.router.name}",
+                         "Nobody confirmed it within 10 minutes, so NetPilot put the router back on its normal internet route.",
+                         tags="arrows_counterclockwise")
+            done += 1
+        except Exception as exc:  # noqa: BLE001 — router unreachable: try again next minute
+            LoadBalance.objects.filter(pk=lb.pk).update(last_note=f"Couldn't undo yet ({str(exc)[:200]}); trying again every minute.")
+    return {"undone": done}

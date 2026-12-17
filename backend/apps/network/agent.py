@@ -45,7 +45,27 @@ def _clean_snapshot(rep):
         "wifi_clients": rows(rep.get("wifi_clients"), ("interface", "mac", "signal"), 5000),
         "pings": {str(ip)[:45]: {k: v.get(k) for k in ("sent", "received", "avg_ms", "loss_percent")}
                   for ip, v in list((rep.get("pings") or {}).items())[:200] if isinstance(v, dict)},
+        **({"lb": _clean_lb(rep["lb"])} if isinstance(rep.get("lb"), dict) else {}),
     }
+
+
+def _clean_lb(lb):
+    """Load balancing as the agent reads it: the router's possible internet ports and how each link is doing."""
+    st = lb.get("status") if isinstance(lb.get("status"), dict) else {}
+    tables = {}
+    for name, routes in list((st.get("tables") or {}).items())[:12]:
+        if isinstance(routes, list):
+            tables[str(name)[:60]] = [{"via": str(r.get("via") or "")[:60], "distance": int(r.get("distance") or 1),
+                                       "active": bool(r.get("active"))} for r in routes[:12] if isinstance(r, dict)]
+    ports = []
+    for p in (lb.get("ports") or [])[:64]:
+        if isinstance(p, dict):
+            ports.append({k: (p.get(k) if isinstance(p.get(k), (bool, int)) else str(p.get(k) or "")[:120])
+                          for k in ("name", "type", "running", "disabled", "address", "gateway", "source", "bridge",
+                                    "comment", "rx_bytes", "tx_bytes")})
+    return {"ports": ports, "status": {"installed": bool(st.get("installed")), "tables": tables,
+                                       "pings": {str(ip)[:45]: {k: v.get(k) for k in ("sent", "received", "avg_ms", "loss_percent", "error")}
+                                                 for ip, v in list((st.get("pings") or {}).items())[:12] if isinstance(v, dict)}}}
 
 
 def handle_report(tok, data):

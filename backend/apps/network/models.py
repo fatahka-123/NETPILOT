@@ -583,3 +583,23 @@ class SelfHealCase(TimeStampedModel):
 
     def __str__(self):
         return f"{self.get_kind_display()} ({self.get_state_display()})"
+
+
+class LoadBalance(TimeStampedModel):
+    """Two or more internet links on one router (see loadbalance.py). One per router."""
+
+    MODE_CHOICES = [("share", "Share the load"), ("backup", "Backup only")]
+    STATE_CHOICES = [("off", "Off"), ("trial", "On, waiting for confirmation"), ("on", "On"), ("pending", "Waiting for the site agent")]
+    router = models.OneToOneField(Router, on_delete=models.CASCADE, related_name="load_balance")
+    mode = models.CharField(max_length=8, choices=MODE_CHOICES, default="share")
+    links = models.JSONField(default=list, blank=True, help_text="[{port, gateway, weight}]")
+    main_port = models.CharField(max_length=60, blank=True)
+    state = models.CharField(max_length=8, choices=STATE_CHOICES, default="off", db_index=True)
+    confirm_by = models.DateTimeField(null=True, blank=True, help_text="turned off by itself if nobody confirms by then")
+    turned_on_at = models.DateTimeField(null=True, blank=True)
+    confirmed_at = models.DateTimeField(null=True, blank=True)
+    changed_by = models.ForeignKey("accounts.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    last_note = models.CharField(max_length=300, blank=True)
+
+    def __str__(self):
+        return f"Load balance on {self.router} ({self.get_state_display()})"

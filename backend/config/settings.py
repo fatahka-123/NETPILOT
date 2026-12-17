@@ -281,6 +281,7 @@ CELERY_TASK_ALWAYS_EAGER = env_bool("CELERY_TASK_ALWAYS_EAGER", not bool(REDIS_U
 CELERY_TIMEZONE = TIME_ZONE
 CELERY_BEAT_SCHEDULE = {
     "expire-subscriptions": {"task": "apps.subscriptions.tasks.process_expirations", "schedule": 60.0},
+    "load-balance-safe-mode": {"task": "apps.network.tasks.undo_unconfirmed_load_balance", "schedule": 60.0},
     "enforce-cutoffs": {"task": "apps.subscriptions.tasks.enforce_cutoffs", "schedule": 120.0},
     "fair-usage": {"task": "apps.subscriptions.tasks.check_fair_usage", "schedule": 900.0},
     "router-session-audit": {"task": "apps.core.tasks.audit_router_sessions", "schedule": 300.0},

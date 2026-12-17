@@ -35,6 +35,8 @@ urlpatterns = [
     path("cpe/checkin/", views.CPECheckinView.as_view()),
     path("self-heal/", views.SelfHealView.as_view()),
     path("router-choices/", views.RouterChoicesView.as_view()),
+    path("routers/<int:pk>/load-balance/", views.LoadBalanceView.as_view()),
+    path("routers/<int:pk>/load-balance/<str:action>/", views.LoadBalanceView.as_view()),
     path("speed-check/", views.CustomerSpeedCheckView.as_view()),
     path("radius-server/", views.RadiusServerView.as_view()),
     path("radius-server/manage/<str:action>/", views.RadiusServerView.as_view()),

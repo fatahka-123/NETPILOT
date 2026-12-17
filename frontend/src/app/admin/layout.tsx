@@ -5,6 +5,7 @@ import {
   Map, MapPin, MessageCircle, MessageSquare, MonitorDot, Navigation, NotebookPen, Package, PackageOpen, Phone, Radio, RadioTower,
   Receipt, Recycle, Rocket, Router as RouterIcon, Search, Send, Server, Settings, ShieldAlert, ShieldCheck, ShoppingCart, Smartphone,
   Palette, Sparkles, Ticket, TicketCheck, Download, TimerOff, TrendingUp, Truck, Tv, Upload, UserCheck, UserPlus, UserX, Users, Wallet, Wifi, WifiOff, Wrench, Zap,
+  Shuffle,
 } from "lucide-react";
 import AppShell from "@/components/AppShell";
 import { STAFF_ROLES } from "@/lib/auth";
@@ -137,6 +138,7 @@ const NAV = [
     { href: `${O}/routers`, label: "Routers", icon: RouterIcon, code: "network.view" },
     { href: `${O}/self-install`, label: "Self install / replace router", icon: Download, code: "network.manage" },
     { href: `${O}/router-tools`, label: "Router tools", icon: Wrench, code: "network.view" },
+    { href: `${O}/load-balance`, label: "Load balance", icon: Shuffle, code: "network.view" },
     { href: `${O}/ip-addresses`, label: "IP addresses", icon: MapPin, code: "network.view" },
     { href: `${O}/ppp`, label: "PPP (PPPoE)", icon: Cable, code: "network.view" },
     { href: `${O}/expired-check`, label: "Expired user getting internet", icon: AlertOctagon, code: "network.view" },

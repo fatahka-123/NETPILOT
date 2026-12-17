@@ -43,3 +43,10 @@ def provisioning_task(self, subscription_id, action):
         if exc.retryable:
             raise self.retry(exc=exc)
         raise
+
+
+@shared_task
+def undo_unconfirmed_load_balance():
+    from .loadbalance import undo_unconfirmed
+
+    return undo_unconfirmed()

@@ -2,6 +2,7 @@ import hashlib
 import secrets
 from datetime import timedelta
 
+from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from rest_framework import decorators, permissions, response, views
@@ -1229,3 +1230,38 @@ class CustomerSpeedCheckView(views.APIView):
         if part == "tests":  # the customer's own speed tests, to show a new one as soon as they finish it
             return response.Response({"device_tests": speedcheck.device_tests(cust)})
         return response.Response(speedcheck.customer_speed(cust, ping=request.query_params.get("ping", "1") != "0"))
+
+
+class LoadBalanceView(views.APIView):
+    """Use two or more internet links on one router: read its ports, turn it on (share or backup), keep, check, turn off."""
+
+    ACTIONS = {"on", "keep", "off", "check"}
+
+    def get(self, request, pk):
+        _need(request, "network.view", "see load balancing")
+        from . import loadbalance
+
+        return response.Response(loadbalance.overview(get_object_or_404(Router, pk=pk)))
+
+    def post(self, request, pk, action):
+        from . import loadbalance
+
+        if action not in self.ACTIONS:
+            raise ValidationError("Unknown action.")
+        router = get_object_or_404(Router, pk=pk)
+        if action == "check":
+            _need(request, "network.view", "check the links")
+            return response.Response(loadbalance.overview(router))
+        _need(request, "network.manage", "change load balancing")
+        try:
+            if action == "on":
+                d = request.data
+                return response.Response(loadbalance.turn_on(router, request.user, str(d.get("mode") or ""),
+                                                             d.get("links") or [], str(d.get("main_port") or "")))
+            if action == "keep":
+                return response.Response(loadbalance.keep(router, request.user))
+            return response.Response(loadbalance.turn_off(router, request.user))
+        except ValueError as exc:
+            raise ValidationError(str(exc)) from exc
+        except IntegrationError as exc:
+            raise ValidationError(f"The router didn't accept it: {exc}") from exc

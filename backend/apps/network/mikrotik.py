@@ -57,6 +57,10 @@ class BaseRouterClient:
     def read_path(self, path): ...
     def replace_policy_rules(self, tag, rules): ...
     def ensure_nat_forward(self, comment, dst_port, to_address, to_port, protocol="udp"): ...
+    def lb_ports(self): ...
+    def lb_apply(self, plan): ...
+    def lb_remove(self): ...
+    def lb_status(self): ...
 
 
 class RouterOSClient(BaseRouterClient):
@@ -328,6 +332,27 @@ class RouterOSClient(BaseRouterClient):
     def read_path(self, path):
         return clean_rows(self._path(*check_readable(path).split("/")))
 
+    # ---- load balancing (see loadbalance.py)
+    def lb_ports(self):
+        from . import loadbalance
+
+        return loadbalance.routeros_ports(self._path)
+
+    def lb_apply(self, plan):
+        from . import loadbalance
+
+        return {"added": loadbalance.routeros_apply(self._path, plan)}
+
+    def lb_remove(self):
+        from . import loadbalance
+
+        return {"removed": loadbalance.routeros_remove(self._path)}
+
+    def lb_status(self):
+        from . import loadbalance
+
+        return loadbalance.routeros_status(self._path, ping=lambda a: self.ping(a, count=3))
+
 
 
 def _routeros_policy_rules(client, tag, rules):
@@ -557,6 +582,46 @@ class DemoRouterClient(BaseRouterClient):
         self._save(st)
         return {"rules": len(rules), "simulated": True}
 
+    DEMO_WANS = [("ether1-starlink", "192.168.1.20/24", "192.168.1.1", "dhcp"),
+                 ("ether5-safaricom", "10.71.20.2/30", "10.71.20.1", "static"),
+                 ("lte1", "", "lte1", "")]
+
+    def lb_ports(self):
+        t = int(time.time())
+        rows = [{"name": n, "type": "lte" if n.startswith("lte") else "ether", "running": True, "disabled": False,
+                 "address": a, "gateway": g, "source": src, "bridge": "", "comment": "", "simulated": True,
+                 "rx_bytes": t * (9000 - 2500 * i), "tx_bytes": t * (3000 - 800 * i)} for i, (n, a, g, src) in enumerate(self.DEMO_WANS)]
+        rows.insert(1, {"name": "ether2-dist", "type": "ether", "running": True, "disabled": False, "address": "",
+                        "gateway": "", "source": "", "bridge": "bridge-customers", "comment": "customers", "simulated": True,
+                        "rx_bytes": t * 4000, "tx_bytes": t * 12000})
+        return rows
+
+    def lb_apply(self, plan):
+        st = self._state()
+        st["lb_plan"] = plan
+        self._save(st)
+        return {"added": len(plan), "simulated": True}
+
+    def lb_remove(self):
+        st = self._state()
+        n = len(st.pop("lb_plan", None) or [])
+        self._save(st)
+        return {"removed": n, "simulated": True}
+
+    def lb_status(self):
+        plan = self._state().get("lb_plan") or []
+        tables = {}
+        for row in plan:
+            d = row["data"]
+            if row["path"] == "ip/route" and d.get("dst-address") == "0.0.0.0/0":
+                tables.setdefault(d["routing-table"], []).append({"via": d["gateway"], "distance": int(d["distance"]), "active": False})
+        for routes in tables.values():  # every pretend link is up: the first choice is in use
+            min(routes, key=lambda r: r["distance"])["active"] = True
+        probes = {r["via"] for routes in tables.values() for r in routes}
+        return {"installed": bool(tables), "tables": tables, "simulated": True,
+                "pings": {p: {"sent": 3, "received": 3, "loss_percent": 0, "avg_ms": round(self._wave(34 + 9 * i, 5, salt=11 + i), 1)}
+                          for i, p in enumerate(sorted(probes))}}
+
 
 READABLE = {  # read-only views staff can open from NetPilot (secrets are never shown)
     "ip/pool", "ip/address", "ip/dhcp-server/lease", "ip/arp", "ip/route", "ip/neighbor", "ip/firewall/nat",
@@ -611,7 +676,8 @@ class AgentRouterClient(BaseRouterClient):
                 "upsert_hotspot_user": ("upsert_hotspot_user",),
                 "remove_hotspot_user": ("upsert_hotspot_user", "remove_hotspot_user"),
                 "ensure_ppp_profile": ("ensure_ppp_profile",), "ensure_hotspot_profile": ("ensure_hotspot_profile",),
-                "replace_policy_rules": ("replace_policy_rules",)}
+                "replace_policy_rules": ("replace_policy_rules",), "lb_apply": ("lb_apply", "lb_remove"),
+                "lb_remove": ("lb_apply", "lb_remove")}
 
     def _queue(self, action, *args, key="", **kwargs):
         from .models import RouterCommand
@@ -760,6 +826,26 @@ class AgentRouterClient(BaseRouterClient):
 
     def replace_policy_rules(self, tag, rules):
         return self._queue("replace_policy_rules", tag, rules, key=f"policy:{tag}")
+
+    # ---- load balancing: the agent reads the ports and link checks every minute and applies changes it collects
+    def _lb_snap(self, part):
+        lb = self._snap("lb", None)
+        if lb is None:
+            raise IntegrationError("Update the site agent to version 2.4 or newer to use load balancing on this router.",
+                                   kind="mikrotik", retryable=False)
+        return lb.get(part)
+
+    def lb_ports(self):
+        return self._lb_snap("ports") or []
+
+    def lb_apply(self, plan):
+        return self._queue("lb_apply", plan, key="lb")
+
+    def lb_remove(self):
+        return self._queue("lb_remove", key="lb")
+
+    def lb_status(self):
+        return self._lb_snap("status") or {"installed": False, "tables": {}, "pings": {}}
 
 
 def client_for(router) -> BaseRouterClient:

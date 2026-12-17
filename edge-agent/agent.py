@@ -27,6 +27,7 @@ Configuration (environment variables):
 import json
 import logging
 import os
+import re
 import ssl
 import sys
 import time
@@ -71,11 +72,11 @@ def collect_starlink():
     return [{"terminal_id": int(terminal), "metrics": {k: v for k, v in metrics.items() if v is not None}}]
 
 
-VERSION = "2.3"
+VERSION = "2.4"
 ALLOWED = {"upsert_ppp_secret", "set_ppp_secret_disabled", "remove_ppp_secret", "kick_active_session", "ensure_ppp_profile",
            "ensure_hotspot_profile", "upsert_hotspot_user", "remove_hotspot_user", "kick_hotspot_device",
            "replace_policy_rules", "poe_cycle", "add_ip_binding", "remove_ip_binding", "set_hotspot_enabled", "reboot",
-           "read_path"}
+           "read_path", "lb_apply", "lb_remove"}
 READABLE = {"ip/pool", "ip/address", "ip/dhcp-server/lease", "ip/arp", "ip/route", "ip/neighbor", "ip/firewall/nat",
             "ppp/active", "ppp/secret", "ppp/profile", "ip/hotspot", "ip/hotspot/active", "ip/hotspot/user",
             "ip/hotspot/ip-binding", "ip/hotspot/host", "queue/simple", "queue/tree", "interface", "interface/bridge",
@@ -148,7 +149,28 @@ class Router:
             "hotspot_free": self._hotspot_free(),
             "wifi_clients": self._wifi_clients(),
             "pings": self._pings(WATCH.get(str(self.cfg["id"]), [])),
+            "lb": self._lb(),
         }
+
+    def _lb(self):
+        try:
+            return {"ports": routeros_ports(self.p),
+                    "status": routeros_status(self.p, ping=self._lb_ping)}
+        except Exception as exc:  # noqa: BLE001 — never lose the whole report over this
+            log.warning("load-balance reading failed: %s", exc)
+            return {"ports": [], "status": {"installed": False, "tables": {}, "pings": {}}, "error": str(exc)[:200]}
+
+    def _lb_ping(self, address):
+        r = self._pings([address]).get(address)
+        if r is None:
+            raise ValueError("no reply")
+        return r
+
+    def lb_apply(self, plan):
+        return f"{routeros_apply(self.p, plan)} load-balance entries"
+
+    def lb_remove(self):
+        return f"{routeros_remove(self.p)} load-balance entries removed"
 
     def _wifi_clients(self):
         rows = []
@@ -357,6 +379,91 @@ class Router:
                 data["time"] = r["time"]
             path.add(**data)
         return f"{len(rules)} rule(s)"
+
+
+
+# ---- load balancing: the same RouterOS steps as NetPilot's apps/network/loadbalance.py (keep them in step)
+LB_TAG = "NetPilot LB"
+LB_PATHS = ["ip/route", "ip/firewall/mangle", "ip/firewall/nat", "ip/firewall/address-list", "interface/list/member",
+            "interface/list", "routing/table"]
+LB_WAN_TYPES = {"ether", "vlan", "pppoe-out", "lte", "sfp", "l2tp-out", "sstp-out", "ovpn-out", "wg"}
+
+
+def _truthy(v):
+    return v is True or str(v).lower() in ("true", "yes")
+
+
+def routeros_ports(p):
+    """The router's ports that could carry an internet link, with their address and gateway."""
+    addrs = [a for a in p("ip", "address") if not _truthy(a.get("disabled"))]
+    try:
+        dhcp = list(p("ip", "dhcp-client"))
+    except Exception:  # noqa: BLE001
+        dhcp = []
+    bridged = {b.get("interface"): b.get("bridge") for b in p("interface", "bridge", "port")}
+    gw_by_port = {}
+    for r in p("ip", "route"):
+        if r.get("dst-address") == "0.0.0.0/0" and str(r.get("routing-table", "main")) == "main":
+            m = re.match(r"([\d.]+)%(.+)", str(r.get("immediate-gw") or ""))
+            if m:
+                gw_by_port.setdefault(m.group(2), m.group(1))
+    out = []
+    for i in p("interface"):
+        name, kind = i.get("name"), str(i.get("type") or "")
+        if kind not in LB_WAN_TYPES or not name:
+            continue
+        dc = next((d for d in dhcp if d.get("interface") == name and not _truthy(d.get("disabled"))), None)
+        gw = (dc or {}).get("gateway") or gw_by_port.get(name) or ""
+        if kind in ("pppoe-out", "lte", "l2tp-out", "sstp-out", "ovpn-out") and not gw:
+            gw = name  # point-to-point links: the port itself is the way out
+        out.append({"name": name, "type": kind, "running": _truthy(i.get("running")), "disabled": _truthy(i.get("disabled")),
+                    "address": ", ".join(a.get("address", "") for a in addrs if a.get("interface") == name),
+                    "gateway": gw, "source": "dhcp" if dc else ("static" if any(a.get("interface") == name for a in addrs) else ""),
+                    "bridge": bridged.get(name) or "", "comment": i.get("comment") or "",
+                    "rx_bytes": int(i.get("rx-byte") or 0), "tx_bytes": int(i.get("tx-byte") or 0)})
+    return out
+
+
+def routeros_remove(p):
+    n = 0
+    for path in LB_PATHS:
+        rows = p(*path.split("/"))
+        for row in list(rows):
+            if str(row.get("comment") or "") == LB_TAG and not _truthy(row.get("dynamic")):
+                rows.remove(row[".id"])
+                n += 1
+    return n
+
+
+def routeros_apply(p, plan):
+    """Replace NetPilot's load-balance entries with ``plan``. On any error, what was added is removed again."""
+    if any(row["path"] not in LB_PATHS for row in plan):
+        raise ValueError("NetPilot only changes routes, marks, NAT and lists for load balancing.")
+    routeros_remove(p)
+    try:
+        for row in plan:
+            p(*row["path"].split("/")).add(**row["data"])
+    except Exception:
+        routeros_remove(p)
+        raise
+    return len(plan)
+
+
+def routeros_status(p, ping=None):
+    """Which link each table is using right now, from the router's own route checks, plus a ping through each link."""
+    routes = [r for r in p("ip", "route") if str(r.get("comment") or "") == LB_TAG and r.get("dst-address") == "0.0.0.0/0"]
+    tables = {}
+    for r in routes:
+        tables.setdefault(r.get("routing-table"), []).append({"via": r.get("gateway"), "distance": int(r.get("distance") or 1),
+                                                              "active": _truthy(r.get("active"))})
+    pings = {}
+    if ping:
+        for probe in {r.get("gateway") for r in routes}:
+            try:
+                pings[probe] = ping(probe)
+            except Exception as exc:  # noqa: BLE001
+                pings[probe] = {"error": str(exc)[:120]}
+    return {"installed": bool(routes), "tables": tables, "pings": pings}
 
 
 _counters = {}
