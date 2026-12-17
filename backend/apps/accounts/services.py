@@ -13,9 +13,17 @@ MAX_FAILED = 5
 LOCK_MINUTES = 15
 
 
+FAILED_EVENTS = {"login_failed", "mfa_failed", "login_locked"}
+
+
 def record_login(user, event, request, email=""):
-    LoginEvent.objects.create(user=user, email_attempted=email[:254], event=event, ip_address=client_ip(request),
+    ip = client_ip(request)
+    LoginEvent.objects.create(user=user, email_attempted=email[:254], event=event, ip_address=ip,
                               user_agent=request.META.get("HTTP_USER_AGENT", "")[:255] if request else "")
+    if event in FAILED_EVENTS:
+        from apps.core import firewall
+
+        firewall._safely(firewall.strike, ip, firewall.FAILED_SIGN_IN_POINTS, "repeated failed sign-ins")
 
 
 def register_failure(user):

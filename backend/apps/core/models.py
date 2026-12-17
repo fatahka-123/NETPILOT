@@ -296,3 +296,24 @@ class InboxState(TimeStampedModel):
 
     def __str__(self):
         return self.key
+
+
+class FirewallBan(models.Model):
+    """An internet address NetPilot's own firewall is blocking for a while (scanning for weak spots, repeated failed
+    sign-ins, request floods) or that the owner blocked by hand. Signed-in users are never blocked by it."""
+
+    ip_address = models.GenericIPAddressField(db_index=True)
+    reason = models.CharField(max_length=200)
+    expires_at = models.DateTimeField(db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                   related_name="+")  # empty = automatic
+    lifted_at = models.DateTimeField(null=True, blank=True)
+    lifted_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                  related_name="+")
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.ip_address} until {self.expires_at:%Y-%m-%d %H:%M}"

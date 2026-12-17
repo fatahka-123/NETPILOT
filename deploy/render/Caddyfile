@@ -20,6 +20,16 @@
 		rewrite * /health/?web=1
 		reverse_proxy 127.0.0.1:8000
 	}
+	# Probes for weak spots NetPilot doesn't have (WordPress, .env, phpMyAdmin, …): sent to the API side so NetPilot's
+	# firewall can count them and block the address (apps/core/firewall.py).
+	@scanner {
+		path /wp-* /wordpress* /xmlrpc.php /phpmyadmin* /pma* /myadmin* /adminer* /.env* /.git* /.svn* /.aws* /.ssh*
+		path /.ht* /cgi-bin/* /vendor/* /actuator* /server-status* /boaform* /HNAP1* /owa/* /autodiscover* /solr*
+		path *.php *.php5 *.php7 *.asp *.aspx *.jsp *.cgi *.sql *.bak
+	}
+	handle @scanner {
+		reverse_proxy 127.0.0.1:8000
+	}
 	@backend path /api/* /ws/* /media/* /static/* /django-admin /django-admin/* /health/
 	handle @backend {
 		reverse_proxy 127.0.0.1:8000 {

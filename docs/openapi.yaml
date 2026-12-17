@@ -15683,6 +15683,132 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/v1/core/firewall/:
+    get:
+      operationId: v1_core_firewall_list
+      description: 'Admin → Security: addresses NetPilot''s firewall is blocking.
+        Owner can unblock, or block one by hand.'
+      parameters:
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedFirewallBanList'
+          description: ''
+    post:
+      operationId: v1_core_firewall_create
+      description: 'Admin → Security: addresses NetPilot''s firewall is blocking.
+        Owner can unblock, or block one by hand.'
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FirewallBanRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/FirewallBanRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/FirewallBanRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FirewallBan'
+          description: ''
+  /api/v1/core/firewall/{id}/:
+    get:
+      operationId: v1_core_firewall_retrieve
+      description: 'Admin → Security: addresses NetPilot''s firewall is blocking.
+        Owner can unblock, or block one by hand.'
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this firewall ban.
+        required: true
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FirewallBan'
+          description: ''
+  /api/v1/core/firewall/{id}/lift/:
+    post:
+      operationId: v1_core_firewall_lift_create
+      description: 'Admin → Security: addresses NetPilot''s firewall is blocking.
+        Owner can unblock, or block one by hand.'
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this firewall ban.
+        required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FirewallBanRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/FirewallBanRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/FirewallBanRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FirewallBan'
+          description: ''
   /api/v1/core/go-live/:
     get:
       operationId: v1_core_go_live_retrieve
@@ -63294,6 +63420,61 @@ components:
           nullable: true
       required:
       - name
+    FirewallBan:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        ip_address:
+          type: string
+        reason:
+          type: string
+          maxLength: 200
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        expires_at:
+          type: string
+          format: date-time
+          readOnly: true
+        lifted_at:
+          type: string
+          format: date-time
+          readOnly: true
+        automatic:
+          type: boolean
+          readOnly: true
+        active:
+          type: boolean
+          readOnly: true
+        by:
+          type: string
+          readOnly: true
+      required:
+      - active
+      - automatic
+      - by
+      - created_at
+      - expires_at
+      - id
+      - ip_address
+      - lifted_at
+      - reason
+    FirewallBanRequest:
+      type: object
+      properties:
+        ip_address:
+          type: string
+          minLength: 1
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 200
+      required:
+      - ip_address
+      - reason
     Folder:
       type: object
       properties:
@@ -70485,6 +70666,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/FiberRoute'
+    PaginatedFirewallBanList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/FirewallBan'
     PaginatedFolderList:
       type: object
       required:

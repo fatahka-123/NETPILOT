@@ -1,7 +1,7 @@
 from django.db import connection
 from django.http import JsonResponse
 from rest_framework import views as drf_views
-from rest_framework import decorators, parsers, permissions, response, viewsets
+from rest_framework import decorators, parsers, permissions, response, serializers, viewsets
 from rest_framework.exceptions import PermissionDenied
 
 from .api import HasCode, NetPilotViewSet
@@ -420,3 +420,76 @@ class InboxView(drf_views.APIView):
                 return response.Response({"detail": "That item no longer exists."}, status=404)
             raise
         return response.Response({"detail": msg})
+
+
+class FirewallBanSerializer(serializers.Serializer):
+    id = serializers.IntegerField(read_only=True)
+    ip_address = serializers.IPAddressField()
+    reason = serializers.CharField(max_length=200)
+    created_at = serializers.DateTimeField(read_only=True)
+    expires_at = serializers.DateTimeField(read_only=True)
+    lifted_at = serializers.DateTimeField(read_only=True)
+    automatic = serializers.SerializerMethodField()
+    active = serializers.SerializerMethodField()
+    by = serializers.SerializerMethodField()
+
+    def get_automatic(self, b) -> bool:
+        return b.created_by_id is None
+
+    def get_active(self, b) -> bool:
+        from django.utils import timezone
+
+        return b.lifted_at is None and b.expires_at > timezone.now()
+
+    def get_by(self, b) -> str:
+        u = b.lifted_by or b.created_by
+        return (u.get_full_name() or u.email) if u else ""
+
+
+class FirewallBanViewSet(viewsets.ReadOnlyModelViewSet):
+    """Admin → Security: addresses NetPilot's firewall is blocking. Owner can unblock, or block one by hand."""
+
+    serializer_class = FirewallBanSerializer
+    permission_classes = [HasCode.of("audit.view")]
+
+    def get_queryset(self):
+        from django.utils import timezone
+
+        from .models import FirewallBan
+
+        qs = FirewallBan.objects.select_related("created_by", "lifted_by")
+        if self.request.query_params.get("state") == "active":
+            qs = qs.filter(lifted_at=None, expires_at__gt=timezone.now())
+        return qs
+
+    def _owner_only(self, request):
+        from apps.ops.services import is_owner
+
+        if not is_owner(request.user):
+            from rest_framework.exceptions import PermissionDenied
+
+            raise PermissionDenied("Only the owner can block or unblock addresses.")
+
+    def create(self, request):
+        from datetime import timedelta
+
+        from . import firewall
+
+        self._owner_only(request)
+        s = FirewallBanSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        ip = s.validated_data["ip_address"]
+        if ip == firewall.client_ip(request):
+            return response.Response({"detail": "That's the address you're using right now."}, status=400)
+        days = max(1, min(int(request.data.get("days") or 30), 365))
+        entry = firewall.ban(ip, s.validated_data["reason"], by=request.user, duration=timedelta(days=days))
+        return response.Response(FirewallBanSerializer(entry).data, status=201)
+
+    @decorators.action(detail=True, methods=["post"])
+    def lift(self, request, pk=None):
+        from . import firewall
+
+        self._owner_only(request)
+        entry = self.get_object()
+        firewall.lift(entry, request.user)
+        return response.Response(FirewallBanSerializer(entry).data)

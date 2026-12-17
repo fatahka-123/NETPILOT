@@ -73,7 +73,17 @@ def ops_hourly():
     from apps.ops import services
 
     return {"backups": services.backup_all(), "recurring": services.process_recurring(), "old_readings_removed": prune_samples(),
-            "old_integration_logs_removed": prune_logs()}
+            "old_integration_logs_removed": prune_logs(), "old_firewall_bans_removed": _prune_bans()}
+
+
+def _prune_bans():
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    from .models import FirewallBan
+
+    return FirewallBan.objects.filter(expires_at__lt=timezone.now() - timedelta(days=90)).delete()[0]
 
 
 @shared_task

@@ -89,6 +89,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "apps.core.firewall.FirewallMiddleware",  # NetPilot's own firewall: scanners, auto-bans (see apps/core/firewall.py)
     "whitenoise.middleware.WhiteNoiseMiddleware",  # serves /static/ (Django admin, API docs) in production
     "corsheaders.middleware.CorsMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
@@ -175,6 +176,7 @@ DEMO_ACCOUNTS_ENABLED = env_bool("NETPILOT_DEMO_ACCOUNTS", ENVIRONMENT != "produ
 REQUIRE_STAFF_MFA = env_bool("NETPILOT_REQUIRE_STAFF_MFA", ENVIRONMENT == "production")
 ALERT_TOPIC = env("NETPILOT_ALERT_TOPIC", "")
 ALERT_URL = env("NETPILOT_ALERT_URL", "https://ntfy.sh")
+FIREWALL_ENABLED = env_bool("NETPILOT_FIREWALL", True)
 # SMS/email/WhatsApp go out in the background after the triggering change is saved (tests send inline).
 NETPILOT_ASYNC_DELIVERY = env_bool("NETPILOT_ASYNC_DELIVERY", True)
 MEDIA_URL = "/media/"

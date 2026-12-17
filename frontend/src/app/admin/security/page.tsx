@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, BadgeDollarSign, Database, KeyRound, Settings2, ShieldAlert, ShieldCheck } from "lucide-react";
+import { AlertTriangle, Ban, BadgeDollarSign, Database, KeyRound, Settings2, ShieldAlert, ShieldCheck } from "lucide-react";
 import { Alert, Badge, Button, Card, Empty, Input, Loading, PageHeader, Select, Stat, useToast } from "@/components/ui";
 import { post, results } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -45,6 +45,49 @@ function Row({ a, onDone }: { a: any; onDone: () => void }) {
   );
 }
 
+/** Addresses NetPilot's own firewall is blocking (probing for weak spots, repeated failed sign-ins, request floods). */
+function BlockedAddresses() {
+  const { user } = useAuth();
+  const toast = useToast();
+  const [show, setShow] = useState("active");
+  const [ip, setIp] = useState("");
+  const [reason, setReason] = useState("");
+  const list = useApi<any>(`/core/firewall/?state=${show}`, [show]);
+  const owner = ["isp_owner", "super_admin"].includes(user?.role || "");
+  const rows = results<any>(list.data);
+  const lift = async (id: number) => {
+    try { await post(`/core/firewall/${id}/lift/`, {}); toast("Unblocked"); list.reload(); } catch (e: any) { toast(e.message, "error"); }
+  };
+  const block = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try { await post("/core/firewall/", { ip_address: ip.trim(), reason: reason.trim() || "Blocked by the owner", days: 30 }); toast("Blocked for 30 days"); setIp(""); setReason(""); list.reload(); }
+    catch (x: any) { toast(x?.data?.detail || x?.data?.ip_address?.[0] || x.message, "error"); }
+  };
+  return (
+    <Card title={<span className="flex items-center gap-2"><Ban className="h-5 w-5 text-red-500" />Blocked addresses</span>}
+      subtitle="NetPilot's firewall blocks an address for a while when it probes for weak spots, keeps failing to sign in or floods requests: 1 hour, then longer if it comes back. Signed-in customers and staff, M-Pesa, routers and the hotspot page are never blocked."
+      action={<Select value={show} onChange={(e) => setShow(e.target.value)} options={[{ value: "active", label: "Blocked now" }, { value: "", label: "History" }]} />}>
+      <div data-testid="blocked-addresses">
+        {list.loading && !list.data ? <Loading /> : rows.length === 0
+          ? <Empty title={show === "active" ? "Nobody is blocked right now" : "No blocks yet"} icon={ShieldCheck}>Attackers that get blocked appear here, and you get a phone alert.</Empty>
+          : <ul className="divide-y divide-slate-100 dark:divide-white/10">{rows.map((b) => (
+            <li key={b.id} className="flex flex-wrap items-center gap-3 py-3 text-sm">
+              <code className="rounded bg-slate-100 px-2 py-0.5 font-mono dark:bg-white/10">{b.ip_address}</code>
+              <span className="min-w-0 flex-1 text-slate-600 dark:text-slate-300">{b.reason}<span className="block text-xs text-slate-500">
+                {b.automatic ? "Automatic" : `By ${b.by}`} · {dt(b.created_at)} · {b.active ? `until ${dt(b.expires_at)}` : b.lifted_at ? `unblocked ${dt(b.lifted_at)}` : "ended"}</span></span>
+              {b.active ? <Badge tone="red">Blocked</Badge> : <Badge tone="slate">Ended</Badge>}
+              {owner && b.active && <Button size="sm" variant="outline" onClick={() => lift(b.id)}>Unblock</Button>}
+            </li>))}</ul>}
+        {owner && <form onSubmit={block} className="mt-4 flex flex-wrap items-end gap-2 border-t border-slate-100 pt-4 dark:border-white/10">
+          <Input value={ip} onChange={(e) => setIp(e.target.value)} placeholder="Address to block, e.g. 45.9.9.9" required className="w-56" data-testid="block-ip" />
+          <Input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Why (optional)" className="min-w-[12rem] flex-1" />
+          <Button type="submit" variant="outline">Block for 30 days</Button>
+        </form>}
+      </div>
+    </Card>
+  );
+}
+
 export default function SecurityCentre() {
   const { can } = useAuth();
   const toast = useToast();
@@ -77,6 +120,7 @@ export default function SecurityCentre() {
           ? <Empty title={state === "open" ? "Nothing to review" : "No alerts"} icon={ShieldCheck}>New alerts appear here as soon as something risky happens.</Empty>
           : <ul className="space-y-3">{rows.map((a) => <Row key={a.id} a={a} onDone={reload} />)}</ul>}
       </Card>
+      <BlockedAddresses />
       <Card title="What raises an alert">
         <ul className="grid gap-2 text-sm text-slate-600 sm:grid-cols-2 dark:text-slate-300">
           <li>• Service activated without payment, cash/bank payments recorded by hand, account credit given</li>
