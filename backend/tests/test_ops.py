@@ -74,8 +74,12 @@ def test_device_pass_only_after_payment_and_removed_when_over(seeded, settings):
     pkg.save(update_fields=["device_pass"])
     loc.allow_device_pass = True
     loc.save(update_fields=["allow_device_pass"])
+    # TV plans show on both lists unless "hide the selected TV plans from the main pricing cards" is ticked
+    from apps.core.models import SystemSetting
+
+    SystemSetting.objects.update_or_create(key="plans.qos", defaults={"value": {"tv_hide_main": True}, "category": "general"})
     assert pkg.id not in [p["id"] for p in APIClient().get(f"/api/v1/hotspot/portal/{loc.slug}/").json()["packages"]]
-    assert pkg.id in [p["id"] for p in APIClient().get(f"/api/v1/hotspot/portal/{loc.slug}/").json()["device_passes"]]
+    assert [p["id"] for p in APIClient().get(f"/api/v1/hotspot/portal/{loc.slug}/").json()["device_passes"]] == [pkg.id]
     r = APIClient().post("/api/v1/hotspot/portal/device-pass/", {"location": loc.slug, "package": pkg.id, "phone": "0712000333",
                                                                   "device_mac": "11-22-33-aa-bb-cc", "name": "TV",
                                                                   "guest_token": guest_token("0712000333")}, format="json")
