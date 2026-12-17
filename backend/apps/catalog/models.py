@@ -44,7 +44,12 @@ class Product(TimeStampedModel):
     visible_days = models.CharField(max_length=7, blank=True, help_text="Days it's offered, 0=Mon … 6=Sun (blank = every day)")
     device_pass = models.BooleanField(default=False, help_text="TV / device pass: lets one device (smart TV, decoder) "
                                       "through the hotspot without the sign-in page until the time is up")
-    is_featured = models.BooleanField(default=False)
+    is_featured = models.BooleanField(default=False, help_text="Popular: a ribbon on the sign-in page / price list")
+    popular_label = models.CharField(max_length=30, blank=True, help_text='Ribbon text (blank = "Most popular")')
+    self_purchase = models.BooleanField(default=True, help_text="Customers can buy it themselves (sign-in page, portal). "
+                                        "Off = only staff, agents and vouchers can sell it")
+    tv_combo = models.BooleanField(default=False, help_text="TV + phone combo: the buyer can add a TV (by its MAC) to "
+                                   "the same payment; the phone and the TV end at the same time")
     sort_order = models.PositiveSmallIntegerField(default=100)
     available_zones = models.ManyToManyField("coverage.CoverageZone", blank=True, help_text="Empty = everywhere")
     available_from = models.DateTimeField(null=True, blank=True)
@@ -98,6 +103,23 @@ class InternetPackage(TimeStampedModel):
     priority = models.PositiveSmallIntegerField(default=8, help_text="Queue priority 1 (highest)–8")
     is_trial = models.BooleanField(default=False)
     grace_hours = models.PositiveSmallIntegerField(null=True, blank=True, help_text="Overrides global grace period")
+    # Bandwidth plans (named speeds reused by many packages) and burst
+    bandwidth_profile = models.ForeignKey("catalog.BandwidthProfile", on_delete=models.SET_NULL, null=True, blank=True,
+                                          related_name="packages", help_text="Speeds come from this bandwidth plan")
+    burst_threshold_download_mbps = models.DecimalField(max_digits=7, decimal_places=2, null=True, blank=True)
+    burst_threshold_upload_mbps = models.DecimalField(max_digits=7, decimal_places=2, null=True, blank=True)
+    burst_seconds = models.PositiveSmallIntegerField(null=True, blank=True)
+    # Advanced bandwidth: everyone on the plan shares one pool equally (PCQ) under their own ceiling
+    shared_pool = models.ForeignKey("catalog.SharedPool", on_delete=models.SET_NULL, null=True, blank=True, related_name="packages")
+    # PPPoE / static plans: router address pools
+    active_pool = models.CharField(max_length=64, blank=True, help_text="IP pool customers get while paid (PPPoE)")
+    expired_pool = models.CharField(max_length=64, blank=True, help_text="IP pool for expired customers (they only see "
+                                    "the payment page)")
+    static_ip_range = models.CharField(max_length=64, blank=True, help_text="IP pool static customers are given addresses from")
+    # Social media bundle: when the data runs out, these apps keep working until the package time ends
+    social_apps = models.JSONField(default=list, blank=True)
+    fup_profile = models.ForeignKey("ops.FupProfile", on_delete=models.SET_NULL, null=True, blank=True, related_name="plans",
+                                    help_text="Plans under FUP: this fair-usage rule applies to everyone on the plan")
 
     def cap_bytes(self):
         """Hard data limit in bytes, or None. MB cap (hotspot bundles) wins over the GB cap."""
@@ -108,13 +130,25 @@ class InternetPackage(TimeStampedModel):
         return None
 
     def rate_limit(self, fup=False):
-        """MikroTik rate-limit string: rx/tx from the router's view = upload/download for the client."""
+        """MikroTik rate-limit string: rx/tx from the router's view = upload/download for the client.
+
+        Full form: rate [burst-rate [burst-threshold [burst-time [priority]]]]; a 0/0 burst means no burst."""
         up = self.fup_upload_mbps if fup and self.fup_upload_mbps else self.upload_mbps
         down = self.fup_download_mbps if fup and self.fup_download_mbps else self.download_mbps
         base = f"{_m(up)}/{_m(down)}"
-        if self.burst_download_mbps and self.burst_upload_mbps and not fup:
-            base += f" {_m(self.burst_upload_mbps)}/{_m(self.burst_download_mbps)}"
-        return base
+        burst = bool(self.burst_download_mbps and self.burst_upload_mbps and not fup)
+        prio = self.priority if (self.priority and self.priority != 8 and priority_tiers_on()) else None
+        thr = burst and self.burst_threshold_download_mbps and self.burst_threshold_upload_mbps
+        if not burst and not prio:
+            return base
+        parts = [base, f"{_m(self.burst_upload_mbps)}/{_m(self.burst_download_mbps)}" if burst else "0/0"]
+        if thr or self.burst_seconds or prio:
+            parts.append(f"{_m(self.burst_threshold_upload_mbps)}/{_m(self.burst_threshold_download_mbps)}" if thr else "0/0")
+            secs = self.burst_seconds if burst and self.burst_seconds else 0
+            parts.append(f"{secs}/{secs}" if secs else "0/0")
+        if prio:
+            parts.append(str(prio))
+        return " ".join(parts)
 
     @property
     def app_only(self):
@@ -128,9 +162,69 @@ class InternetPackage(TimeStampedModel):
         return f"{self.product.name}: {self.download_mbps}/{self.upload_mbps} Mbps"
 
 
+def priority_tiers_on():
+    """Quality of service → Priority tiers (on unless the owner switched it off)."""
+    from apps.core.models import SystemSetting
+
+    try:
+        return (SystemSetting.get("plans.qos", {}) or {}).get("priority_tiers", True) is not False
+    except Exception:  # noqa: BLE001 — before migrations
+        return True
+
+
 def _m(v):
     v = Decimal(v)
     return f"{int(v)}M" if v == int(v) else f"{int(v * 1000)}k"
+
+
+class BandwidthProfile(TimeStampedModel):
+    """A named speed (e.g. "5 Mbps home") reused by many plans: change it here and every plan using it follows."""
+
+    name = models.CharField(max_length=60, unique=True)
+    download_mbps = models.DecimalField(max_digits=7, decimal_places=2)
+    upload_mbps = models.DecimalField(max_digits=7, decimal_places=2)
+    burst = models.BooleanField(default=False)
+    burst_download_mbps = models.DecimalField(max_digits=7, decimal_places=2, null=True, blank=True)
+    burst_upload_mbps = models.DecimalField(max_digits=7, decimal_places=2, null=True, blank=True)
+    threshold_download_mbps = models.DecimalField(max_digits=7, decimal_places=2, null=True, blank=True)
+    threshold_upload_mbps = models.DecimalField(max_digits=7, decimal_places=2, null=True, blank=True)
+    burst_seconds = models.PositiveSmallIntegerField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
+
+    def apply_to(self, pkg):
+        pkg.download_mbps, pkg.upload_mbps = self.download_mbps, self.upload_mbps
+        on = self.burst
+        pkg.burst_download_mbps = self.burst_download_mbps if on else None
+        pkg.burst_upload_mbps = self.burst_upload_mbps if on else None
+        pkg.burst_threshold_download_mbps = self.threshold_download_mbps if on else None
+        pkg.burst_threshold_upload_mbps = self.threshold_upload_mbps if on else None
+        pkg.burst_seconds = self.burst_seconds if on else None
+
+
+class SharedPool(TimeStampedModel):
+    """Advanced bandwidth: one shared pipe the whole plan splits equally (PCQ) while each user keeps their ceiling."""
+
+    name = models.CharField(max_length=60, unique=True)
+    download_kbps = models.PositiveIntegerField()
+    upload_kbps = models.PositiveIntegerField()
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
+
+    @property
+    def queue_name(self):
+        from django.utils.text import slugify
+
+        return f"np-pool-{slugify(self.name)}"[:60]
 
 
 class Bundle(TimeStampedModel):

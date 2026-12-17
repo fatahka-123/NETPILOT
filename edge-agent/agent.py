@@ -281,9 +281,11 @@ class Router:
             path.remove(row[".id"])
         return "signed out" if row else "not online"
 
-    def ensure_hotspot_profile(self, name, rate_limit, shared_users=1):
+    def ensure_hotspot_profile(self, name, rate_limit, shared_users=1, address_list=None):
         path = self.p("ip", "hotspot", "user", "profile")
         data = {"rate-limit": rate_limit, "shared-users": str(shared_users)}
+        if address_list:
+            data["address-list"] = address_list
         row = self.find(path, name=name)
         path.update(**{".id": row[".id"], **data}) if row else path.add(name=name, **data)
         return "profile ready"

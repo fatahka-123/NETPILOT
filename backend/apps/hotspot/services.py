@@ -28,6 +28,8 @@ def bytes_used(voucher):
 
 def bytes_left(voucher):
     """Data still available on a voucher (None = no data cap). Reconnecting never resets a bundle."""
+    if getattr(voucher, "social_only", False):
+        return None  # social bundle after its data: only the chosen apps, no data limit, until the time ends
     cap = voucher.product.internet.cap_bytes() if hasattr(voucher.product, "internet") else None
     if not cap:
         return None
@@ -73,17 +75,23 @@ def provision_voucher(voucher, location, seconds=None, devices=None):
         devices = 1  # free guest time is for one device only, whatever the package allows
     package_devices = pkg.max_devices or location.max_devices_per_voucher
     shared = devices or package_devices
+    social = bool(getattr(voucher, "social_only", False) and pkg.social_apps)
     if router.provisioning_method == "radius":
         radius.upsert_user(voucher.code, voucher.password, pkg.profile_name, pkg.rate_limit(), service="hotspot",
                            session_timeout=max(60, int(seconds if seconds is not None else minutes * 60)),
                            total_bytes=bytes_left(voucher), simultaneous_use=shared,
-                           nas_identifier=router.identity or "", access_until=access_deadline(voucher))
+                           nas_identifier=router.identity or "", access_until=access_deadline(voucher),
+                           address_list="np-social" if social else None)
         result = {"radius": True}
     else:
         profile = pkg.profile_name
         if shared != package_devices:
             profile = f"{pkg.profile_name}-{shared}dev"  # own profile so the package's device count isn't changed
-        mikrotik.call(router, "ensure_hotspot_profile", profile, pkg.rate_limit(), shared)
+        if social:
+            profile = f"{pkg.profile_name}-social"
+            mikrotik.call(router, "ensure_hotspot_profile", profile, pkg.rate_limit(), shared, "np-social")
+        else:
+            mikrotik.call(router, "ensure_hotspot_profile", profile, pkg.rate_limit(), shared)
         limit_minutes = max(1, (int(seconds) + 59) // 60) if seconds is not None else minutes
         result = mikrotik.call(router, "upsert_hotspot_user", voucher.code, voucher.password, profile,
                                _limit_uptime(limit_minutes), f"NetPilot voucher {voucher.code}", limit_bytes=bytes_left(voucher))
@@ -224,8 +232,22 @@ def fulfil_purchase(purchase: HotspotPurchase, payment):
                                valid_until=timezone.now() + timedelta(days=7))
     purchase.voucher, purchase.status = v, "paid"
     purchase.save(update_fields=["voucher", "status"])
+    tv = None
+    if purchase.tv_mac and purchase.product.tv_combo:
+        # TV + phone combo: the TV is connected now and the phone's time starts now too, so both end together.
+        from apps.ops.models import DeviceBinding
+        from apps.ops.services import start_binding
+
+        start_clock(v, timezone.now())
+        v.save()
+        tv = DeviceBinding.objects.create(location=purchase.location, mac_address=purchase.tv_mac, name="TV (combo)",
+                                          phone=purchase.phone, product=purchase.product, payment=payment)
+        start_binding(tv)
+        if tv.expires_at and v.expires_at and tv.expires_at != v.expires_at:
+            DeviceBinding.objects.filter(pk=tv.pk).update(expires_at=v.expires_at)
     try:
-        provision_voucher(v, purchase.location)
+        secs = int((v.expires_at - timezone.now()).total_seconds()) if v.expires_at else None
+        provision_voucher(v, purchase.location, seconds=secs)
     except Exception as exc:  # noqa: BLE001 — voucher still valid; provisioning retried at login
         audit("hotspot.provision_failed", target=v, metadata={"error": str(exc)})
     from apps.notifications.providers import send_sms
@@ -431,6 +453,27 @@ def expire_vouchers(skip=()):
     return n
 
 
+def to_social_only(voucher):
+    """A social bundle's data is used up: from now on the code opens only the chosen apps until its time ends."""
+    from apps.network import mikrotik
+
+    voucher.social_only = True
+    voucher.save(update_fields=["social_only", "updated_at"])
+    secs = int((voucher.expires_at - timezone.now()).total_seconds()) if voucher.expires_at else None
+    loc = voucher.location
+    provision_voucher(voucher, loc, seconds=secs)
+    router = getattr(loc, "router", None)
+    if router and router.provisioning_method != "radius":
+        # Devices online now sign in again (automatically) under the apps-only profile.
+        for s in voucher.sessions.filter(status="active").exclude(mac_address=""):
+            try:
+                mikrotik.call(router, "kick_hotspot_device", s.mac_address)
+            except Exception:  # noqa: BLE001
+                pass
+    audit("hotspot.social_only", target=voucher, metadata={"apps": voucher.product.internet.social_apps})
+    return voucher
+
+
 def end_session(session, reason, actor=None):
     """Disconnect one device now (staff action, data bundle used up, voucher revoked)."""
     v, router = session.voucher, session.location.router
@@ -615,7 +658,15 @@ def sync_usage():
                         provision_voucher(s.voucher, s.location, seconds=secs)
                 except Exception:  # noqa: BLE001
                     pass
-            if cap and bytes_used(s.voucher) >= cap:
+            if cap and bytes_used(s.voucher) >= cap and not s.voucher.social_only and pkg.social_apps \
+                    and s.voucher.expires_at and s.voucher.expires_at > now:
+                # Social media bundle: the data is finished but the time isn't — keep the chosen apps only.
+                try:
+                    to_social_only(s.voucher)
+                except Exception as exc:  # noqa: BLE001 — router unreachable: tried again on the next sync
+                    logger.warning("Hotspot %s: couldn't switch to social apps yet (%s)", s.voucher.code, exc)
+                continue
+            if cap and bytes_used(s.voucher) >= cap and not s.voucher.social_only:
                 try:
                     end_session(s, "data_cap")
                     ended += 1

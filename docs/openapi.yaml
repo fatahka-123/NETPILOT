@@ -10298,6 +10298,656 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/v1/catalog/plans/:
+    get:
+      operationId: v1_catalog_plans_retrieve
+      description: GET /catalog/plans/?kind=hotspot|pppoe|static, POST to create.
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    post:
+      operationId: v1_catalog_plans_create
+      description: GET /catalog/plans/?kind=hotspot|pppoe|static, POST to create.
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/catalog/plans/{id}/:
+    post:
+      operationId: v1_catalog_plans_create_2
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    patch:
+      operationId: v1_catalog_plans_partial_update
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/catalog/plans/{id}/{action}/:
+    post:
+      operationId: v1_catalog_plans_create_3
+      parameters:
+      - in: path
+        name: action
+        schema:
+          type: string
+        required: true
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    patch:
+      operationId: v1_catalog_plans_partial_update_2
+      parameters:
+      - in: path
+        name: action
+        schema:
+          type: string
+        required: true
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/catalog/plans/bandwidth/:
+    get:
+      operationId: v1_catalog_plans_bandwidth_retrieve
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    post:
+      operationId: v1_catalog_plans_bandwidth_create
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    delete:
+      operationId: v1_catalog_plans_bandwidth_destroy
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/catalog/plans/bandwidth/{id}/:
+    get:
+      operationId: v1_catalog_plans_bandwidth_retrieve_2
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    post:
+      operationId: v1_catalog_plans_bandwidth_create_2
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    delete:
+      operationId: v1_catalog_plans_bandwidth_destroy_2
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/catalog/plans/bulk/{action}/:
+    post:
+      operationId: v1_catalog_plans_bulk_create
+      description: POST /catalog/plans/bulk/<action>/ — delete, reorder, sync (all
+        or one router).
+      parameters:
+      - in: path
+        name: action
+        schema:
+          type: string
+        required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/catalog/plans/fup/:
+    get:
+      operationId: v1_catalog_plans_fup_retrieve
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    post:
+      operationId: v1_catalog_plans_fup_create
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/catalog/plans/pools/:
+    get:
+      operationId: v1_catalog_plans_pools_retrieve
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    post:
+      operationId: v1_catalog_plans_pools_create
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    delete:
+      operationId: v1_catalog_plans_pools_destroy
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/catalog/plans/pools/{id}/:
+    get:
+      operationId: v1_catalog_plans_pools_retrieve_2
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    post:
+      operationId: v1_catalog_plans_pools_create_2
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    delete:
+      operationId: v1_catalog_plans_pools_destroy_2
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/catalog/plans/settings/:
+    get:
+      operationId: v1_catalog_plans_settings_retrieve
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    post:
+      operationId: v1_catalog_plans_settings_create
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/catalog/plans/social/:
+    get:
+      operationId: v1_catalog_plans_social_retrieve
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    post:
+      operationId: v1_catalog_plans_social_create
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/catalog/plans/trials/:
+    get:
+      operationId: v1_catalog_plans_trials_retrieve
+      description: 'Free trial time per hotspot venue (once a day per phone and per
+        device). Owner only: it is free internet.'
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    post:
+      operationId: v1_catalog_plans_trials_create
+      description: 'Free trial time per hotspot venue (once a day per phone and per
+        device). Owner only: it is free internet.'
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
   /api/v1/catalog/products/:
     get:
       operationId: v1_catalog_products_list
@@ -65556,9 +66206,49 @@ components:
           minimum: 0
           nullable: true
           description: Overrides global grace period
+        burst_threshold_download_mbps:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,5}(?:\.\d{0,2})?$
+          nullable: true
+        burst_threshold_upload_mbps:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,5}(?:\.\d{0,2})?$
+          nullable: true
+        burst_seconds:
+          type: integer
+          maximum: 32767
+          minimum: 0
+          nullable: true
+        active_pool:
+          type: string
+          description: IP pool customers get while paid (PPPoE)
+          maxLength: 64
+        expired_pool:
+          type: string
+          description: IP pool for expired customers (they only see the payment page)
+          maxLength: 64
+        static_ip_range:
+          type: string
+          description: IP pool static customers are given addresses from
+          maxLength: 64
+        social_apps: {}
         product:
           type: integer
           readOnly: true
+        bandwidth_profile:
+          type: integer
+          nullable: true
+          description: Speeds come from this bandwidth plan
+        shared_pool:
+          type: integer
+          nullable: true
+        fup_profile:
+          type: integer
+          nullable: true
+          description: 'Plans under FUP: this fair-usage rule applies to everyone
+            on the plan'
       required:
       - created_at
       - download_mbps
@@ -65646,6 +66336,46 @@ components:
           minimum: 0
           nullable: true
           description: Overrides global grace period
+        burst_threshold_download_mbps:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,5}(?:\.\d{0,2})?$
+          nullable: true
+        burst_threshold_upload_mbps:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,5}(?:\.\d{0,2})?$
+          nullable: true
+        burst_seconds:
+          type: integer
+          maximum: 32767
+          minimum: 0
+          nullable: true
+        active_pool:
+          type: string
+          description: IP pool customers get while paid (PPPoE)
+          maxLength: 64
+        expired_pool:
+          type: string
+          description: IP pool for expired customers (they only see the payment page)
+          maxLength: 64
+        static_ip_range:
+          type: string
+          description: IP pool static customers are given addresses from
+          maxLength: 64
+        social_apps: {}
+        bandwidth_profile:
+          type: integer
+          nullable: true
+          description: Speeds come from this bandwidth plan
+        shared_pool:
+          type: integer
+          nullable: true
+        fup_profile:
+          type: integer
+          nullable: true
+          description: 'Plans under FUP: this fair-usage rule applies to everyone
+            on the plan'
       required:
       - download_mbps
       - upload_mbps
@@ -77049,6 +77779,19 @@ components:
           minimum: 0
         is_featured:
           type: boolean
+          description: 'Popular: a ribbon on the sign-in page / price list'
+        popular_label:
+          type: string
+          description: Ribbon text (blank = "Most popular")
+          maxLength: 30
+        tv_combo:
+          type: boolean
+          description: 'TV + phone combo: the buyer can add a TV (by its MAC) to the
+            same payment; the phone and the TV end at the same time'
+        device_pass:
+          type: boolean
+          description: 'TV / device pass: lets one device (smart TV, decoder) through
+            the hotspot without the sign-in page until the time is up'
     PatchedPublicVendorRequest:
       type: object
       properties:
@@ -79927,10 +80670,23 @@ components:
           minimum: 0
         is_featured:
           type: boolean
+          description: 'Popular: a ribbon on the sign-in page / price list'
         internet:
           allOf:
           - $ref: '#/components/schemas/InternetPackage'
           readOnly: true
+        popular_label:
+          type: string
+          description: Ribbon text (blank = "Most popular")
+          maxLength: 30
+        tv_combo:
+          type: boolean
+          description: 'TV + phone combo: the buyer can add a TV (by its MAC) to the
+            same payment; the phone and the TV end at the same time'
+        device_pass:
+          type: boolean
+          description: 'TV / device pass: lets one device (smart TV, decoder) through
+            the hotspot without the sign-in page until the time is up'
       required:
       - category
       - code
@@ -80030,6 +80786,19 @@ components:
           minimum: 0
         is_featured:
           type: boolean
+          description: 'Popular: a ribbon on the sign-in page / price list'
+        popular_label:
+          type: string
+          description: Ribbon text (blank = "Most popular")
+          maxLength: 30
+        tv_combo:
+          type: boolean
+          description: 'TV + phone combo: the buyer can add a TV (by its MAC) to the
+            same payment; the phone and the TV end at the same time'
+        device_pass:
+          type: boolean
+          description: 'TV / device pass: lets one device (smart TV, decoder) through
+            the hotspot without the sign-in page until the time is up'
       required:
       - category
       - code
@@ -86804,6 +87573,10 @@ components:
           readOnly: true
         is_demo:
           type: boolean
+        social_only:
+          type: boolean
+          description: 'Data used up on a social bundle: only the chosen apps work
+            until the time ends'
         code:
           type: string
           maxLength: 16
@@ -87091,6 +87864,10 @@ components:
       properties:
         is_demo:
           type: boolean
+        social_only:
+          type: boolean
+          description: 'Data used up on a social bundle: only the chosen apps work
+            until the time ends'
         code:
           type: string
           minLength: 1

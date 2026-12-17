@@ -35,6 +35,11 @@ def policy(sub):
         if p:
             return p
     pkg = getattr(sub.package, "internet", None)
+    if pkg and pkg.fup_profile_id:
+        # Plans under FUP: the plan carries a FUP profile, so everyone on it follows that rule.
+        p = pkg.fup_profile
+        return {"limit": int(Decimal(p.limit_value) * UNIT_BYTES[p.unit]), "period": p.period, "switch_plan": p.switch_plan,
+                "source": f"Plan FUP profile: {p.name}", "label": f"{p.limit_value:g} {p.unit} {dict(PERIOD_LABEL)[p.period]}"}
     if pkg and pkg.fup_threshold_gb:
         return {"limit": int(pkg.fup_threshold_gb) * 10 ** 9, "period": "billing", "switch_plan": None,
                 "source": "Plan FUP", "label": f"{pkg.fup_threshold_gb} GB per billing period"}

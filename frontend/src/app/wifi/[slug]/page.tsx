@@ -62,6 +62,7 @@ function Portal() {
   const [busy, setBusy] = useState(false);
   const [intent, setIntent] = useState<"free" | "buy" | "tv">("buy");
   const [demoCode, setDemoCode] = useState("");
+  const [tvMac, setTvMac] = useState("");
 
   useEffect(() => { get(`/hotspot/portal/${slug}/`).then(setLoc).catch((e) => setErr(e.message)); }, [slug]);
 
@@ -114,8 +115,9 @@ function Portal() {
             {loc.advert_text && <div className="rounded-xl p-3 text-sm font-medium text-white" style={{ background: color }}>{loc.advert_text}</div>}
             <h2 className="font-semibold">Choose a package</h2>
             {loc.packages.map((p: any) => (
-              <button key={p.id} onClick={() => { setPkg(p); setIntent("buy"); setStep(guest ? "pay" : "phone"); }} className="flex w-full items-center justify-between rounded-xl border border-slate-200 p-4 text-left hover:border-electric-500 dark:border-white/10">
-                <span><span className="block font-semibold">{p.name}</span><span className="flex items-center gap-1 text-xs text-slate-500"><Clock className="h-3 w-3" />{duration(p)}{p.internet ? ` · up to ${+p.internet.download_mbps} Mbps` : ""}</span></span>
+              <button key={p.id} onClick={() => { setPkg(p); setIntent("buy"); setStep(guest ? "pay" : "phone"); }} className={`relative flex w-full items-center justify-between overflow-hidden rounded-xl border p-4 text-left hover:border-electric-500 ${p.is_featured ? "border-2" : "border-slate-200 dark:border-white/10"}`} style={p.is_featured ? { borderColor: color } : undefined}>
+                {p.is_featured && <span className="absolute right-0 top-0 rounded-bl-lg px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-white" style={{ background: color }} data-testid="popular-ribbon">{p.popular_label || "Most popular"}</span>}
+                <span><span className="block font-semibold">{p.name}</span>{p.tv_combo && loc.allow_device_pass && <span className="mb-0.5 flex items-center gap-1 text-xs font-medium" style={{ color }}><Tv className="h-3 w-3" />Phone + TV in one payment</span>}<span className="flex items-center gap-1 text-xs text-slate-500"><Clock className="h-3 w-3" />{duration(p)}{p.internet ? ` · up to ${+p.internet.download_mbps} Mbps` : ""}</span></span>
                 <span className="text-lg font-bold" style={{ color }}>{kes(p.price)}</span>
               </button>))}
             {!loc.packages.length && <p className="text-sm text-slate-500">No packages configured for this location.</p>}
@@ -164,7 +166,9 @@ function Portal() {
           {step === "pay" && pkg && <div className="space-y-3">
             <h2 className="font-semibold">{pkg.name} — {kes(pkg.price)}</h2>
             <p className="text-sm text-slate-500">You'll get an M-Pesa prompt on {phone}. Enter your PIN to pay. Access starts only after Safaricom confirms the payment.</p>
-            <Button className="w-full" loading={busy} onClick={() => run(async () => { const r = await post("/hotspot/portal/purchase/", { location: slug, package: pkg.id, phone, mac, guest_token: guest }); if (r.payment_status === "failed") throw new Error(r.message || "Could not start payment."); setPurchase(r); setStep("waiting"); })}><Smartphone className="h-4 w-4" />Pay with M-Pesa</Button>
+            {pkg.tv_combo && loc.allow_device_pass && <Field label="Add your TV (optional)" hint="TV's MAC address: Settings → Network → About. The TV and this phone end at the same time. Skip it if you have no TV.">
+              <Input value={tvMac} onChange={(e) => setTvMac(e.target.value)} placeholder="AA:BB:CC:11:22:33" data-testid="combo-tv-mac" /></Field>}
+            <Button className="w-full" loading={busy} onClick={() => run(async () => { const r = await post("/hotspot/portal/purchase/", { location: slug, package: pkg.id, phone, mac, guest_token: guest, ...(pkg.tv_combo && tvMac.trim() ? { tv_mac: tvMac.trim() } : {}) }); if (r.payment_status === "failed") throw new Error(r.message || "Could not start payment."); setPurchase(r); setStep("waiting"); })}><Smartphone className="h-4 w-4" />Pay with M-Pesa</Button>
             <Button variant="ghost" className="w-full" onClick={() => setStep("choose")}>Choose another package</Button>
           </div>}
 

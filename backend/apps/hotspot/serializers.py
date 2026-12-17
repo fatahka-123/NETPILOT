@@ -52,7 +52,12 @@ class PortalLocationSerializer(serializers.ModelSerializer):
         from apps.ops.services import package_visible
 
         # Only what's on sale right now (night plans show at night), and not TV/device passes.
-        rows = [p for p in obj.packages.all() if p.is_active and not p.device_pass and package_visible(p)]
+        from apps.catalog.plans_api import settings_get
+
+        tv_too = settings_get()["tv_on_main"]  # TV plans → "also show TV passes on the main price list"
+        rows = [p for p in obj.packages.all() if p.is_active and p.self_purchase and (tv_too or not p.device_pass)
+                and package_visible(p)]
+        rows.sort(key=lambda p: (p.sort_order, p.price))
         return PublicProductSerializer(rows, many=True).data
 
     announcement = serializers.SerializerMethodField()
@@ -66,7 +71,7 @@ class PortalLocationSerializer(serializers.ModelSerializer):
     def get_device_passes(self, obj):
         if not obj.allow_device_pass:
             return []
-        rows = [p for p in obj.packages.all() if p.is_active and p.device_pass]
+        rows = [p for p in obj.packages.all() if p.is_active and p.device_pass and p.self_purchase]
         return PublicProductSerializer(rows, many=True).data
 
 

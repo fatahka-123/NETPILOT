@@ -1,9 +1,24 @@
+from django.urls import path
 from rest_framework.routers import DefaultRouter
 
+from . import plans_api as P
 from . import views
 
 router = DefaultRouter()
 router.register("products", views.ProductViewSet)
 router.register("bundles", views.BundleViewSet)
 router.register("promotions", views.PromotionViewSet)
-urlpatterns = router.urls
+urlpatterns = [
+    path("plans/", P.PlansView.as_view()),
+    path("plans/bulk/<str:action>/", P.PlansBulkView.as_view()),
+    path("plans/bandwidth/", P.BandwidthView.as_view()),
+    path("plans/bandwidth/<int:pk>/", P.BandwidthView.as_view()),
+    path("plans/pools/", P.PoolsView.as_view()),
+    path("plans/pools/<int:pk>/", P.PoolsView.as_view()),
+    path("plans/settings/", P.PlanSettingsView.as_view()),
+    path("plans/trials/", P.TrialsView.as_view()),
+    path("plans/fup/", P.FupPlansView.as_view()),
+    path("plans/social/", P.SocialView.as_view()),
+    path("plans/<int:pk>/", P.PlanDetailView.as_view()),
+    path("plans/<int:pk>/<str:action>/", P.PlanDetailView.as_view()),
+] + router.urls

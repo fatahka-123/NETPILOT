@@ -40,7 +40,7 @@ class BaseRouterClient:
     def remove_ppp_secret(self, username): ...
     def get_ppp_secret(self, username): ...
     def kick_active_session(self, username): ...
-    def ensure_hotspot_profile(self, name, rate_limit, shared_users=1): ...
+    def ensure_hotspot_profile(self, name, rate_limit, shared_users=1, address_list=None): ...
     def upsert_hotspot_user(self, username, password, profile, limit_uptime=None, comment="", limit_bytes=None): ...
     def remove_hotspot_user(self, username): ...
     def active_hotspot(self): ...
@@ -188,10 +188,12 @@ class RouterOSClient(BaseRouterClient):
             path.remove(existing[".id"])
         return {"kicked": bool(existing)}
 
-    def ensure_hotspot_profile(self, name, rate_limit, shared_users=1):
+    def ensure_hotspot_profile(self, name, rate_limit, shared_users=1, address_list=None):
         path = self._path("ip", "hotspot", "user", "profile")
         existing = self._find(path, name=name)
         data = {"rate-limit": rate_limit, "shared-users": str(shared_users)}
+        if address_list:
+            data["address-list"] = address_list
         if existing:
             path.update(**{".id": existing[".id"], **data})
         else:
@@ -449,9 +451,9 @@ class DemoRouterClient(BaseRouterClient):
     def kick_active_session(self, username):
         return {"kicked": True, "simulated": True}
 
-    def ensure_hotspot_profile(self, name, rate_limit, shared_users=1):
+    def ensure_hotspot_profile(self, name, rate_limit, shared_users=1, address_list=None):
         st = self._state()
-        st["hotspot_profiles"][name] = {"rate_limit": rate_limit, "shared_users": shared_users}
+        st["hotspot_profiles"][name] = {"rate_limit": rate_limit, "shared_users": shared_users, "address_list": address_list}
         self._save(st)
         return {"profile": name, "simulated": True}
 
@@ -811,7 +813,9 @@ class AgentRouterClient(BaseRouterClient):
     def kick_active_session(self, username):
         return self._queue("kick_active_session", username, key=f"kick:{username}")
 
-    def ensure_hotspot_profile(self, name, rate_limit, shared_users=1):
+    def ensure_hotspot_profile(self, name, rate_limit, shared_users=1, address_list=None):
+        if address_list:
+            return self._queue("ensure_hotspot_profile", name, rate_limit, shared_users, address_list, key=f"hsprofile:{name}")
         return self._queue("ensure_hotspot_profile", name, rate_limit, shared_users, key=f"hsprofile:{name}")
 
     def upsert_hotspot_user(self, username, password, profile, limit_uptime=None, comment="", limit_bytes=None):

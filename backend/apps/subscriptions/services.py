@@ -391,7 +391,8 @@ def check_all_fair_usage(limit=2000):
     n = 0
     custom = Q(customer__fup_policy__mode__in=("profile", "custom"))
     qs = (Subscription.objects.filter(status="active").filter(
-        Q(fup_applied=False, package__internet__fup_threshold_gb__gt=0) | custom | Q(fup_applied=True))
+        Q(fup_applied=False, package__internet__fup_threshold_gb__gt=0) | custom | Q(fup_applied=True)
+        | Q(package__internet__fup_profile__isnull=False))
         .select_related("package__internet", "customer__user").distinct()[:limit])
     for sub in qs:
         try:

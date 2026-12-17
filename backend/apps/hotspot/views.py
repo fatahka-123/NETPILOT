@@ -304,8 +304,23 @@ class PortalPurchaseView(views.APIView):
         from apps.ops.services import package_visible, refuse_if_blocked
 
         refuse_if_blocked(phone, request.data.get("mac"))
-        if product.device_pass or not package_visible(product):
+        from apps.catalog.plans_api import settings_get
+
+        if (product.device_pass and not settings_get()["tv_on_main"]) or not package_visible(product) or not product.self_purchase:
             raise ValidationError({"package": "This package isn't on sale right now."})
+        tv_mac = ""
+        if request.data.get("tv_mac"):
+            from apps.ops.models import DeviceBinding
+            from apps.ops.services import _norm_mac
+
+            if not product.tv_combo or not loc.allow_device_pass:
+                raise ValidationError({"tv_mac": "This package can't include a TV."})
+            tv_mac = _norm_mac(request.data.get("tv_mac"))
+            if not tv_mac:
+                raise ValidationError({"tv_mac": "Enter the TV's MAC address (TV: Settings → Network → About)."})
+            refuse_if_blocked(phone, tv_mac)
+            if DeviceBinding.objects.filter(mac_address=tv_mac, status="active", expires_at__gt=timezone.now()).exists():
+                raise ValidationError({"tv_mac": "This TV already has a pass running."})
         _verified_guest(request, phone)  # no M-Pesa prompt to a number its owner hasn't confirmed
         recent = HotspotPurchase.objects.filter(phone=phone, created_at__gte=timezone.now() - timedelta(minutes=10))
         if recent.filter(status="pending").count() >= 2 or recent.count() >= 5:
@@ -313,7 +328,8 @@ class PortalPurchaseView(views.APIView):
         user = request.user if request.user.is_authenticated else None
         purchase = HotspotPurchase.objects.create(location=loc, product=product, phone=phone,
                                                   mac_address=request.data.get("mac", "")[:17], ip_address=client_ip(request),
-                                                  user=user, amount=product.price, access_token=secrets.token_urlsafe(32))
+                                                  user=user, amount=product.price, access_token=secrets.token_urlsafe(32),
+                                                  tv_mac=tv_mac)
         from apps.payments.services import initiate_payment
 
         customer = getattr(user, "customer", None) if user else None

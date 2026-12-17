@@ -67,6 +67,8 @@ class VoucherBatch(TimeStampedModel):
 class Voucher(TimeStampedModel):
     STATUS_CHOICES = [("available", "Available"), ("sold", "Sold / issued"), ("active", "In use"), ("expired", "Expired"),
                       ("revoked", "Revoked")]
+    social_only = models.BooleanField(default=False, help_text="Data used up on a social bundle: only the chosen apps "
+                                      "work until the time ends")
     code = models.CharField(max_length=16, unique=True)
     password = models.CharField(max_length=16)
     product = models.ForeignKey("catalog.Product", on_delete=models.PROTECT)
@@ -103,6 +105,7 @@ class HotspotPurchase(TimeStampedModel):
     location = models.ForeignKey(HotspotLocation, on_delete=models.PROTECT, related_name="purchases")
     product = models.ForeignKey("catalog.Product", on_delete=models.PROTECT)
     phone = models.CharField(max_length=15)
+    tv_mac = models.CharField(max_length=17, blank=True, help_text="TV + phone combo: the TV connected with this purchase")
     mac_address = models.CharField(max_length=17, blank=True)
     ip_address = models.GenericIPAddressField(null=True, blank=True)
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True)

@@ -842,6 +842,28 @@ def app_bundle_script():
     return "\n".join(lines) + "\n"
 
 
+def social_script():
+    """Router rules for social media bundles: once a bundle's data is used up the code moves to its "-social"
+    profile, whose address list may only reach the chosen apps until the package time ends."""
+    from apps.catalog.models import InternetPackage
+
+    lines = ["# NetPilot social media bundles — paste on each venue router (Winbox → New Terminal)"]
+    pkgs = list(InternetPackage.objects.exclude(social_apps=[]).select_related("product"))
+    apps = sorted({a for p in pkgs for a in p.social_apps if a in APP_DOMAINS})
+    if not pkgs or not apps:
+        return lines[0] + "\n# No package is a social media bundle yet.\n"
+    for a in apps:
+        for d in APP_DOMAINS[a]:
+            lines.append(f":do {{ /ip firewall address-list add list=np-social-ok address={d} comment=NetPilot }} on-error={{}}")
+    lines += ["/ip firewall filter add chain=forward src-address-list=np-social dst-address-list=np-social-ok action=accept comment=\"NetPilot: social bundle apps\"",
+              "/ip firewall filter add chain=forward src-address-list=np-social protocol=udp dst-port=53 action=accept",
+              "/ip firewall filter add chain=forward src-address-list=np-social action=drop comment=\"NetPilot: data used up, only social apps\""]
+    for p in pkgs:
+        lines.append(f"# {p.product.name}: after {p.data_cap_mb} MB only {', '.join(p.social_apps)} until the time ends")
+        lines.append(f":do {{ /ip hotspot user profile add name=\"{p.profile_name}-social\" rate-limit=\"{p.rate_limit()}\" address-list=np-social shared-users={p.max_devices or 1} }} on-error={{}}")
+    return "\n".join(lines) + "\n"
+
+
 def qos_script(router):
     """Fair sharing: every user gets an equal slice when the line is busy (PCQ), voice/video calls first."""
     return "\n".join([

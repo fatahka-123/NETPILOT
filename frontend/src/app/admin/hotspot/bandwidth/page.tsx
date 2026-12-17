@@ -1,7 +1,4 @@
 "use client";
-import { Packages } from "@/components/hotspot";
-import { PageHeader } from "@/components/ui";
+import { BandwidthPlans } from "@/components/plans";
 
-export default function Page() {
-  return <div><PageHeader title="Bandwidth management" subtitle="Control speeds, data bundles and devices for each package." /><Packages bandwidth /></div>;
-}
+export default function Page() { return <BandwidthPlans />; }

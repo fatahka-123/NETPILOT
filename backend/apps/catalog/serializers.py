@@ -44,7 +44,8 @@ class PublicProductSerializer(serializers.ModelSerializer):
     class Meta:
         model = Product
         fields = ["id", "code", "name", "category", "audience", "description", "features", "billing_type",
-                  "billing_period", "duration_minutes", "price", "currency", "setup_fee", "trial_days", "is_featured", "internet"]
+                  "billing_period", "duration_minutes", "price", "currency", "setup_fee", "trial_days", "is_featured", "internet",
+                  "popular_label", "tv_combo", "device_pass"]
 
 
 class BundleSerializer(serializers.ModelSerializer):
