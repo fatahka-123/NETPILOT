@@ -67,7 +67,7 @@ def recommend_packages(*, household_members=1, devices=2, gaming=False, streamin
         reasons.append("Business usage: 50% headroom added")
     need = need.quantize(Decimal("0.1"))
     audiences = ["all", "business"] if business else ["all", "residential", "gaming" if gaming else "residential"]
-    candidates = Product.objects.filter(category="internet", is_active=True, is_public=True,
+    candidates = Product.objects.filter(category="internet", is_active=True, is_public=True, self_purchase=True,
                                         audience__in=audiences).select_related("internet")
     ranked = []
     for p in candidates:

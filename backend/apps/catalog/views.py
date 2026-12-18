@@ -26,7 +26,7 @@ class ProductViewSet(NetPilotViewSet):
         return PublicProductSerializer
 
     def public_queryset(self, qs):
-        qs = qs.filter(is_active=True, is_public=True)
+        qs = qs.filter(is_active=True, is_public=True, self_purchase=True)
         zone = self.request.query_params.get("zone")
         if zone:
             from django.db.models import Q

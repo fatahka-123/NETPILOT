@@ -168,7 +168,7 @@ export function Plans({ kind }: { kind: Kind }) {
                   {kind !== "static" && <><Td>{p.is_active ? "Enabled" : "Disabled"}</Td><Td>{p.self_purchase ? "Yes" : "No"}</Td></>}
                   {kind === "hotspot" && <><Td><Switch on={p.is_featured} disabled={!manage} label={`Popular ribbon on ${p.name}`} onChange={() => flip(p, "is_featured")} /></Td>
                     <Td><Switch on={p.tv_combo} disabled={!manage} label={`TV + phone combo on ${p.name}`} onChange={() => flip(p, "tv_combo")} /></Td></>}
-                  <Td>{p.router_name || (p.locations || []).map((l: any) => l.router).filter(Boolean).join(", ") || "All"}</Td>
+                  <Td>{p.router_name || (p.locations || []).map((l: any) => l.router || l.name).filter(Boolean).join(", ") || (kind === "hotspot" ? <span className="text-amber-600">Not on sale — choose a router</span> : "All")}</Td>
                   <Td><div className="flex gap-1">{manage && <><Button size="sm" onClick={() => setForm(p)}>Edit</Button>
                     <Button size="sm" variant="danger" aria-label={`Delete ${p.name}`} onClick={() => remove([p.id])}><Trash2 className="h-3.5 w-3.5" /></Button></>}</div></Td>
                   <Td className="text-slate-500">{p.id}</Td>

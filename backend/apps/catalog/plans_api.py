@@ -205,6 +205,12 @@ def _venues_for_router(p, i):
     p.hotspotlocation_set.set(locs)
 
 
+def _all_venues(p):
+    from apps.hotspot.models import HotspotLocation
+
+    p.hotspotlocation_set.set(HotspotLocation.objects.all())
+
+
 def push_plan(p, router=None):
     """Put the plan's speed profile on the routers that use it. Returns {routers_updated, routers_failed}."""
     from apps.network import mikrotik
@@ -288,6 +294,8 @@ class PlansView(_Base):
                 loc.packages.add(p)
         if kind == "hotspot" and d.get("router"):
             _venues_for_router(p, i)
+        elif kind == "hotspot" and not d.get("locations"):
+            _all_venues(p)  # no router chosen = "All": on sale at every hotspot venue
         audit("catalog.plan_created", category="catalog", target=p, metadata={"kind": kind, "price": str(p.price)})
         p = _qs(kind).get(pk=p.pk)
         return response.Response({**plan_row(p, 0), "pushed": push_plan(p)}, status=201)
@@ -314,6 +322,8 @@ class PlanDetailView(_Base):
             p.hotspotlocation_set.set(HotspotLocation.objects.filter(pk__in=request.data.get("locations") or []))
         if kind == "hotspot" and request.data.get("router"):
             _venues_for_router(p, i)
+        elif kind == "hotspot" and "router" in request.data and "locations" not in request.data:
+            _all_venues(p)  # router cleared = "All"
         audit("catalog.plan_updated", category="catalog", target=p, changes={k: v for k, v in request.data.items() if k != "locations"})
         pushed = push_plan(p) if changed or "locations" in request.data or "router" in request.data else None
         return response.Response({**plan_row(_qs(kind).get(pk=p.pk)), "pushed": pushed})

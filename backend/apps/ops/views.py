@@ -1354,7 +1354,11 @@ class CustomerDuplicatesView(views.APIView):
 class RouterFreeIpsView(views.APIView):
     def get(self, request, pk):
         need(request.user, "customers.create", "customers.manage", "network.view")
-        return response.Response({"results": c360.free_ips(_router(pk))})
+        from apps.catalog.models import Product
+
+        plan = Product.objects.filter(pk=request.query_params.get("plan") or 0).select_related("internet").first()
+        pool = getattr(getattr(plan, "internet", None), "static_ip_range", "") if plan else ""
+        return response.Response({"results": c360.free_ips(_router(pk), pool=pool)})
 
 
 class CustomerActionView(views.APIView):

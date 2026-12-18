@@ -643,14 +643,17 @@ def quote_package_change(sub, new_package):
     return q
 
 
-def package_change_options(sub):
+def package_change_options(sub, customer_view=False):
     """Quotes for every package the customer could move to, cheapest first — what to top up or what they'd save."""
     from rest_framework.exceptions import ValidationError
 
     from apps.catalog.models import Product
 
     out = []
-    for p in Product.objects.filter(is_active=True, category=sub.package.category).exclude(pk=sub.package_id).order_by("price"):
+    qs = Product.objects.filter(is_active=True, category=sub.package.category).exclude(pk=sub.package_id)
+    if customer_view:
+        qs = qs.filter(self_purchase=True)  # "Client Can Purchase: No" plans are set up by staff only
+    for p in qs.order_by("price"):
         try:
             out.append(quote_package_change(sub, p))
         except ValidationError:

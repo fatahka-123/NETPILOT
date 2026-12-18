@@ -59,6 +59,8 @@ class SubscriptionViewSet(NetPilotViewSet):
         product = Product.objects.filter(pk=s.validated_data["package"], is_active=True).first()
         if not product or not product.is_available(customer.coverage_zone):
             raise ValidationError({"package": "This package is not available."})
+        if not request.user.is_staff_member and not product.self_purchase:
+            raise ValidationError({"package": "This package is set up by our team. Contact us to get it."})
         # A package choice is an order until it's paid: reuse an open unpaid order for the same package
         # instead of piling up new ones, and never show it as the customer's service before payment.
         sub = customer.subscriptions.filter(package=product, status="awaiting_payment").order_by("-created_at").first()
@@ -111,6 +113,8 @@ class SubscriptionViewSet(NetPilotViewSet):
         new = Product.objects.filter(pk=request.data.get("package") or request.query_params.get("to"), is_active=True).first()
         if not new:
             raise ValidationError({"package": "Choose a package."})
+        if not request.user.is_staff_member and not new.self_purchase:
+            raise ValidationError({"package": "This package is set up by our team. Contact us to move to it."})
         return new
 
     @decorators.action(detail=True, methods=["get"])
@@ -121,7 +125,7 @@ class SubscriptionViewSet(NetPilotViewSet):
     @decorators.action(detail=True, methods=["get"])
     def change_options(self, request, pk=None):
         """Every package this subscription can move to, each with the amount to top up now or the saving per period."""
-        return response.Response(services.package_change_options(self.get_object()))
+        return response.Response(services.package_change_options(self.get_object(), customer_view=not request.user.is_staff_member))
 
     @decorators.action(detail=True, methods=["post"])
     def upgrade(self, request, pk=None):

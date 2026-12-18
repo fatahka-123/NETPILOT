@@ -72,7 +72,7 @@ def _delete_sql(username):
 
 def upsert_user(username, password, group, rate_limit, *, enabled=True, service="pppoe", static_ip=None,
                 session_timeout=None, total_bytes=None, simultaneous_use=None, nas_identifier="", access_until=None,
-                address_list=None):
+                address_list=None, pool=None):
     """Writes a login to FreeRADIUS.
 
     simultaneous_use: how many devices may be signed in at once (checked by FreeRADIUS against open sessions).
@@ -100,6 +100,8 @@ def upsert_user(username, password, group, rate_limit, *, enabled=True, service=
         attrs["Mikrotik-Total-Limit-Gigawords"] = int(total_bytes) // (2 ** 32)
     if static_ip:
         attrs["Framed-IP-Address"] = static_ip
+    elif pool:
+        attrs["Framed-Pool"] = pool  # the plan's Active IP Pool on the router
     if address_list:
         attrs["Mikrotik-Address-List"] = address_list
     if session_timeout:

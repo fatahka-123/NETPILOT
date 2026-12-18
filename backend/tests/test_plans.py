@@ -399,3 +399,116 @@ def test_tagged_rules_go_above_the_routers_own_rules():
     assert actions == ["accept", "accept", "drop", "accept"] and store["ip/firewall/filter"][-1]["comment"] == "allow all"
     tagged.routeros_remove_tagged(p, "np-app-x")
     assert len(store["ip/firewall/filter"]) == 1 and not store["ip/firewall/address-list"]
+
+
+# ------------------------------------------------------------------------------------------------ plan fixes (Dec 18)
+def test_hotspot_plan_without_a_router_is_on_sale_at_every_venue(owner, calls):
+    r = owner.post(P, {"kind": "hotspot", "name": "Everywhere 1h", "price": 20, "minutes": 60, "download_mbps": 5,
+                       "upload_mbps": 2}, format="json")
+    assert r.status_code == 201, r.content
+    venues = set(HotspotLocation.objects.values_list("id", flat=True))
+    assert {x["id"] for x in r.json()["locations"]} == venues and venues
+
+
+def test_client_cannot_buy_or_switch_to_a_staff_only_plan(seeded):
+    from apps.customers.models import Customer
+    from apps.subscriptions.services import home_subscription
+
+    sub = home_subscription(Customer.objects.get(user__email="john@demo.netpilot.co.ke"))
+    other = Product.objects.filter(category="internet", is_active=True, internet__isnull=False).exclude(pk=sub.package_id).first()
+    Product.objects.filter(pk=other.pk).update(self_purchase=False)
+    john = login("john@demo.netpilot.co.ke")
+    opts = john.get(f"/api/v1/subscriptions/subscriptions/{sub.pk}/change_options/").json()
+    assert other.id not in [q["new_package"]["id"] for q in opts]
+    r = john.post(f"/api/v1/subscriptions/subscriptions/{sub.pk}/upgrade/", {"package": other.id}, format="json")
+    assert r.status_code == 400 and "our team" in str(r.json())
+    r = john.post("/api/v1/subscriptions/subscriptions/subscribe/", {"package": other.id, "phone": "0712000999"}, format="json")
+    assert r.status_code == 400 and "our team" in str(r.json())
+    assert other.id not in [p["id"] for p in APIClient().get("/api/v1/catalog/products/").json().get("results", [])]
+    # staff can still put a customer on it
+    staff = login("owner@demo.netpilot.co.ke")
+    assert other.id in [q["new_package"]["id"] for q in staff.get(f"/api/v1/subscriptions/subscriptions/{sub.pk}/change_options/").json()]
+
+
+def test_pppoe_customer_gets_the_plans_active_pool(seeded, monkeypatch):
+    from apps.network import provisioning, radius
+    from apps.network.models import Router
+    from apps.subscriptions.models import Subscription
+
+    sub = Subscription.objects.filter(package__category="internet", pppoe__isnull=False, status="active").select_related("package__internet").first()
+    i = sub.package.internet
+    i.active_pool = "pool-home"
+    i.save(update_fields=["active_pool"])
+    sub.pppoe.remote_address = None
+    sub.pppoe.save(update_fields=["remote_address"])
+    seen = {}
+
+    def fake_call(router, method, *a, **k):
+        seen.setdefault(method, a)
+        if method == "get_ppp_secret":
+            return {"disabled": False, "profile": provisioning._profile_name(i, False)}
+        return {}
+
+    monkeypatch.setattr(mikrotik, "call", fake_call)
+    router = sub.pppoe.router or Router.objects.filter(is_managed=True).first()
+    router.provisioning_method = "api"
+    router.save(update_fields=["provisioning_method"])
+    sub.router = router
+    sub.save(update_fields=["router"])
+    sub.fup_applied = False
+    provisioning.provision(sub)
+    assert seen["ensure_ppp_profile"][3] == "pool-home"
+    # RADIUS routers get it as Framed-Pool
+    got = {}
+    monkeypatch.setattr(radius, "upsert_user", lambda *a, **k: got.update(k) or type("R", (), {"sync_status": "demo"})())
+    router.provisioning_method = "radius"
+    router.save(update_fields=["provisioning_method"])
+    provisioning.provision(sub)
+    assert got["pool"] == "pool-home"
+
+
+def test_framed_pool_written_only_without_a_static_ip(seeded):
+    from apps.network import radius
+
+    radius.upsert_user("pooltest", "pw12345678", "g", "5M/5M", pool="pool-home")
+    radius.upsert_user("statictest", "pw12345678", "g", "5M/5M", pool="pool-home", static_ip="10.9.0.5")
+    a = dict(radius.RadiusAccount.objects.get(username="pooltest").attributes)
+    b = dict(radius.RadiusAccount.objects.get(username="statictest").attributes)
+    assert a.get("Framed-Pool") == "pool-home" and "Framed-Pool" not in b and b.get("Framed-IP-Address") == "10.9.0.5"
+
+
+def test_customer_without_a_router_uses_the_plans_router(seeded):
+    from apps.network import provisioning
+    from apps.network.models import Router
+    from apps.subscriptions.models import Subscription
+
+    sub = Subscription.objects.filter(package__category="internet").select_related("package__internet").first()
+    target = Router.objects.filter(is_managed=True).exclude(role="core").first() or Router.objects.filter(is_managed=True).first()
+    sub.router = None
+    i = sub.package.internet
+    i.router = target
+    i.save(update_fields=["router"])
+    loc = sub.customer.primary_location
+    if loc and loc.access_point_id:
+        loc.access_point = None
+        loc.save(update_fields=["access_point"])
+    assert provisioning._pick_router(sub) == target
+
+
+def test_static_customer_gets_the_next_free_address_from_the_plans_pool(seeded, monkeypatch):
+    from apps.network.models import PPPoEAccount, Router, Subnet
+    from apps.ops import customer360 as c360
+
+    router = Router.objects.filter(is_managed=True).first()
+    Subnet.objects.create(router=router, cidr="10.77.0.0/29", gateway="10.77.0.1", pool_name="static-77", pool_range="10.77.0.2-10.77.0.6")
+    owner = login("owner@demo.netpilot.co.ke")
+    plan = owner.post(P, {"kind": "static", "name": "Static 77", "price": 3000, "download_mbps": 10, "upload_mbps": 10,
+                          "static_ip_range": "static-77"}, format="json").json()
+    assert c360.free_ips(router, pool="static-77")[:2] == ["10.77.0.2", "10.77.0.3"]
+    r = owner.get(f"/api/v1/ops/router-free-ips/{router.id}/", {"plan": plan["id"]})
+    assert r.json()["results"][0] == "10.77.0.2"
+    from apps.accounts.models import User
+
+    c360.add_user({"full_name": "Static Tester", "phone": "0712777001", "service_type": "static", "username": "static77",
+                   "router": router.id, "plan": plan["id"]}, User.objects.get(email="owner@demo.netpilot.co.ke"))
+    assert PPPoEAccount.objects.get(username="static77").remote_address == "10.77.0.2"

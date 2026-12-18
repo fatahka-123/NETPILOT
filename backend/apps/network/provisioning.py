@@ -26,6 +26,9 @@ def _pick_router(subscription):
     loc = subscription.customer.primary_location
     if loc and loc.access_point and loc.access_point.router:
         return loc.access_point.router
+    plan_router = getattr(getattr(subscription.package, "internet", None), "router", None)
+    if plan_router is not None and plan_router.is_managed:
+        return plan_router  # the plan was set up on this router (Packages/Plans → Router Name)
     return Router.objects.filter(role="core", is_managed=True).first() or Router.objects.filter(is_managed=True).first()
 
 
@@ -103,9 +106,17 @@ def access_until(subscription):
     return subscription.expires_at + timedelta(hours=grace_hours(subscription) or 0)
 
 
+def _pool(subscription, pkg):
+    """The router address pool this customer's connection draws from: the plan's Active IP Pool (a static customer
+    with a fixed address doesn't need one)."""
+    plan = getattr(subscription.package, "internet", None)
+    return (getattr(plan, "active_pool", "") or getattr(pkg, "active_pool", "") or "") or None
+
+
 def _radius_write(subscription, acct, pkg, fup, enabled):
     return radius.upsert_user(acct.username, acct.password, pkg.profile_name, pkg.rate_limit(fup=fup), enabled=enabled,
-                              static_ip=acct.remote_address, access_until=access_until(subscription))
+                              static_ip=acct.remote_address, access_until=access_until(subscription),
+                              pool=None if acct.remote_address else _pool(subscription, pkg))
 
 
 def _admin_off(subscription):
@@ -134,7 +145,8 @@ def provision(subscription):
                                                "simulated": integration_mode("freeradius") == "demo"},
                 undo=None if existed else (lambda: radius.delete_user(acct.username)))
         else:
-            job.step("router.ensure_profile", lambda: mikrotik.call(router, "ensure_ppp_profile", _profile_name(pkg, fup), pkg.rate_limit(fup=fup)))
+            job.step("router.ensure_profile", lambda: mikrotik.call(router, "ensure_ppp_profile", _profile_name(pkg, fup), pkg.rate_limit(fup=fup),
+                                                                     None, _pool(subscription, pkg)))
             job.step("router.upsert_secret", lambda: mikrotik.call(router, "upsert_ppp_secret", acct.username, acct.password,
                                                                     _profile_name(pkg, fup), acct.remote_address, not allow,
                                                                     f"NetPilot {subscription.customer.account_number}"),

@@ -105,8 +105,8 @@ function AddUserInner() {
   }, [f.phone, f.email, f.username]);
   useEffect(() => {
     if (f.service_type !== "static" || !f.router) return setIps([]);
-    api(`/ops/router-free-ips/${f.router}/`).then((d: any) => setIps(d.results)).catch(() => setIps([]));
-  }, [f.service_type, f.router]);
+    api(`/ops/router-free-ips/${f.router}/${f.plan ? `?plan=${f.plan}` : ""}`).then((d: any) => setIps(d.results)).catch(() => setIps([]));
+  }, [f.service_type, f.router, f.plan]);
   const plans = useMemo(() => (opts?.plans || []).filter((p: any) => (f.service_type === "hotspot" ? p.type === "hotspot" : p.type === f.service_type)
     && (f.service_type !== "hotspot" || !f.router || !p.routers.length || p.routers.includes(+f.router))), [opts, f.service_type, f.router]);
   const plan = plans.find((p: any) => String(p.id) === String(f.plan));
@@ -164,7 +164,7 @@ function AddUserInner() {
         <div className="grid gap-3 sm:grid-cols-3">
           <Field label="Service type"><Select value={f.service_type} onChange={(e) => setF({ ...f, service_type: e.target.value, plan: "" })} options={TYPES} /></Field>
           <Field label="Router"><Select value={f.router} onChange={(e) => setF({ ...f, router: e.target.value })} placeholder="Select router" options={opts.routers.map((r: any) => ({ value: String(r.id), label: `${r.name}${r.status !== "online" ? ` (${r.status})` : ""}` }))} /></Field>
-          {f.service_type === "static" && <Field label="IP address *" hint={ips.length ? `${ips.length} free addresses on this router` : f.router ? "Type one — no free list from this router" : "Choose the router first"}>
+          {f.service_type === "static" && <Field label="IP address *" hint={ips.length ? `${ips.length} free addresses${f.plan ? " in this plan's pool — leave empty to take the next one" : " on this router"}` : f.router ? "Type one — no free list from this router" : "Choose the router first"}>
             <Input list="free-ips" value={f.ip_address || ""} onChange={set("ip_address")} placeholder="10.20.0.15" /><datalist id="free-ips">{ips.map((ip) => <option key={ip} value={ip} />)}</datalist></Field>}
           <Field label="SMS group" hint="For group messages"><Select value={f.sms_groups[0] || ""} onChange={(e) => setF({ ...f, sms_groups: e.target.value ? [e.target.value] : [] })} placeholder="None (optional)" options={opts.sms_groups.map((g: any) => ({ value: String(g.id), label: g.name }))} /></Field>
         </div>

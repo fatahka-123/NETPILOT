@@ -98,15 +98,27 @@ def duplicates(phone="", email="", username=""):
 
 
 # ------------------------------------------------------------------------------------------------ static IPs
-def free_ips(router, limit=60):
-    """Free addresses for static-IP customers on this router: from its customer subnets/pools, minus addresses
-    already given to customers and the gateway."""
+def free_ips(router, limit=60, pool=""):
+    """Free addresses for static-IP customers on this router: from the static plan's pool (Packages/Plans → Static IP
+    Plans → Pool) when given, else its customer subnets/pools, minus addresses already given out and the gateway."""
     from apps.network import mikrotik
     from apps.network.models import PPPoEAccount
 
     used = set(PPPoEAccount.objects.exclude(remote_address=None).values_list("remote_address", flat=True))
     ranges = []
-    for s in router.subnets.all():
+    if pool:
+        for s in router.subnets.filter(pool_name=pool):
+            ranges.append(s.pool_range or s.cidr)
+            if s.gateway:
+                used.add(str(s.gateway))
+        if not ranges:
+            try:
+                for p in mikrotik.call(router, "read_path", "ip/pool") or []:
+                    if str(p.get("name", "")) == pool:
+                        ranges.extend(str(p.get("ranges", "")).split(","))
+            except Exception:  # noqa: BLE001
+                pass
+    for s in ([] if ranges else router.subnets.all()):
         if s.pool_range:
             ranges.append(s.pool_range)
         elif s.cidr:
@@ -316,6 +328,11 @@ def add_user(data, by):
     plan = Product.objects.filter(pk=data.get("plan"), is_active=True).select_related("internet").first() if data.get("plan") else None
     if stype == "static":
         ip = (data.get("ip_address") or "").strip()
+        pool = getattr(getattr(plan, "internet", None), "static_ip_range", "") if plan else ""
+        if not ip and router and pool:
+            free = free_ips(router, limit=1, pool=pool)  # take the next free address from the plan's pool
+            ip = free[0] if free else ""
+            data = {**data, "ip_address": ip}
         if not ip:
             raise ValidationError({"ip_address": "Static IP customers need an IP address."})
         _check_static_ip(ip)
