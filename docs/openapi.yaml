@@ -39165,12 +39165,172 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/v1/ops/bulk-changes/:
+    get:
+      operationId: v1_ops_bulk_changes_list
+      description: 'History of bulk actions (read-only): who changed what, when and
+        why.'
+      parameters:
+      - in: query
+        name: kind
+        schema:
+          type: string
+          enum:
+          - delete_all
+          - expiry
+          - plan
+          - router
+          - transfer
+        description: |-
+          * `expiry` - Change expiry dates
+          * `plan` - Change plan
+          * `router` - Move to another router
+          * `transfer` - Transfer router
+          * `delete_all` - Delete ALL users
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedBulkChangeList'
+          description: ''
+  /api/v1/ops/bulk-changes/{id}/:
+    get:
+      operationId: v1_ops_bulk_changes_retrieve
+      description: 'History of bulk actions (read-only): who changed what, when and
+        why.'
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this bulk change.
+        required: true
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BulkChange'
+          description: ''
   /api/v1/ops/bulk/{kind}/:
     post:
       operationId: v1_ops_bulk_create
       parameters:
       - in: path
         name: kind
+        schema:
+          type: string
+        required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/ops/bulk/delete-all/:
+    get:
+      operationId: v1_ops_bulk_delete_all_retrieve
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    post:
+      operationId: v1_ops_bulk_delete_all_create
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/ops/bulk/transfer-router/{step}/:
+    post:
+      operationId: v1_ops_bulk_transfer_router_create
+      description: 'Transfer Router: step 1 + 2 (``preview``: counts and plan mapping),
+        step 3 (execute).'
+      parameters:
+      - in: path
+        name: step
         schema:
           type: string
         required: true
@@ -60073,6 +60233,69 @@ components:
       - amount
       - category
       - month
+    BulkChange:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        by_name:
+          type: string
+          readOnly: true
+          default: ''
+        public_id:
+          type: string
+          format: uuid
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+        is_demo:
+          type: boolean
+          readOnly: true
+        kind:
+          $ref: '#/components/schemas/BulkChangeKindEnum'
+        filters: {}
+        params: {}
+        reason:
+          type: string
+          maxLength: 255
+        affected:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+        details: {}
+        by:
+          type: integer
+          nullable: true
+      required:
+      - by_name
+      - created_at
+      - id
+      - is_demo
+      - kind
+      - public_id
+      - reason
+      - updated_at
+    BulkChangeKindEnum:
+      enum:
+      - expiry
+      - plan
+      - router
+      - transfer
+      - delete_all
+      type: string
+      description: |-
+        * `expiry` - Change expiry dates
+        * `plan` - Change plan
+        * `router` - Move to another router
+        * `transfer` - Transfer router
+        * `delete_all` - Delete ALL users
     Bundle:
       type: object
       properties:
@@ -71766,6 +71989,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Budget'
+    PaginatedBulkChangeList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/BulkChange'
     PaginatedBundleList:
       type: object
       required:

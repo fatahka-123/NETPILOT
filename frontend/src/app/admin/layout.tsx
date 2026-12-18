@@ -1,6 +1,6 @@
 "use client";
 import {
-  Antenna, RefreshCw,
+  Antenna, RefreshCw, ArrowRightLeft, Trash2,
   Activity, AlertOctagon, AlertTriangle, Award, Box, Satellite, BarChart3, Ban, Bot, Plus, BookOpen, Boxes, Briefcase, Building2, Calculator, CalendarClock, Cable, ClipboardList,
   Cpu, CreditCard, Database, FileText, Gauge, Gift, Handshake, HardDrive, HeartPulse, Inbox, LayoutDashboard, LifeBuoy, ListChecks,
   Map, MapPin, MessageCircle, MessageSquare, MonitorDot, Navigation, NotebookPen, Package, PackageOpen, Phone, Radio, RadioTower,
@@ -167,8 +167,12 @@ const NAV = [
     { href: `${O}/acs`, label: "TR-069 customer routers", icon: Cpu, code: "network.view" },
   ] },
   { title: "Bulk actions", icon: Zap, items: [
-    { href: `${O}/bulk`, label: "Bulk changes", icon: Zap, code: "subscriptions.manage|network.manage" },
-    { href: `${O}/cleanup`, label: "Clean up old accounts", icon: UserX, code: "audit.view" },
+    { href: `${O}/bulk-actions/mass-delete`, label: "Mass Delete Users", icon: UserX, code: "customers.manage" },
+    { href: `${O}/bulk-actions/expiry`, label: "Bulk Edit Expiry Period", icon: CalendarClock, code: "subscriptions.manage" },
+    { href: `${O}/bulk-actions/plans`, label: "Bulk Edit Plans", icon: Zap, code: "subscriptions.manage" },
+    { href: `${O}/bulk-actions/routers`, label: "Bulk Edit Routers", icon: RouterIcon, code: "network.manage" },
+    { href: `${O}/bulk-actions/transfer-router`, label: "Transfer Router", icon: ArrowRightLeft, code: "network.manage" },
+    { href: `${O}/bulk-actions/delete-all`, label: "Delete ALL Users", icon: Trash2, code: "customers.manage" },
   ] },
   { title: "Inventory & expenses", icon: PackageOpen, items: [
     { href: `${O}/inventory`, label: "Stock & assets", icon: PackageOpen, code: "finance.view" },

@@ -1,4 +1,3 @@
 "use client";
-import { Bulk } from "@/components/ops/Selling";
-
-export default function Page() { return <Bulk />; }
+import { BulkEditPlans } from "@/components/ops/BulkActions";
+export default function Page() { return <BulkEditPlans />; }

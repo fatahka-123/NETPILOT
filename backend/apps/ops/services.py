@@ -476,7 +476,9 @@ def _bulk_subs(filters):
     if filters.get("service_type"):
         qs = qs.filter(package__internet__service_type=filters["service_type"])
     if filters.get("router"):
-        qs = qs.filter(pppoe__router=filters["router"])
+        from django.db.models import Q
+
+        qs = qs.filter(Q(pppoe__router=filters["router"]) | Q(router=filters["router"])).distinct()
     if filters.get("plan"):
         qs = qs.filter(package=filters["plan"])
     if filters.get("status"):
@@ -501,6 +503,11 @@ def bulk_apply(kind, filters, params, reason, by):
 
     if len((reason or "").strip()) < 5:
         raise ValidationError("Say why (it's recorded).")
+    found = _bulk_subs(filters)
+    if kind == "expiry":
+        found = found.filter(status__in=("active", "grace"))
+    if not found.exists():
+        raise ValidationError("No customers with a plan match the selected criteria.")
     details = []
     if kind == "expiry":
         # Setting a later expiry gives internet time without payment: the owner only.
@@ -543,7 +550,12 @@ def bulk_apply(kind, filters, params, reason, by):
             raise ValidationError({"router": "Choose the new router."})
         for s in _bulk_subs(filters)[:2000]:
             acct = getattr(s, "pppoe", None)
-            if acct is None:
+            if s.router_id != router.pk:
+                Subscription.objects.filter(pk=s.pk).update(router=router)
+                s.router = router  # provisioning below reads the router from this object
+            if acct is None:  # hotspot / static plans: the plan's router is all there is to change
+                log(s, "router_moved", actor=by, reason=f"Bulk change: {reason}"[:200], to=router.name)
+                details.append(s.pk)
                 continue
             old = acct.router
             acct.router = router

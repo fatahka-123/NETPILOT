@@ -17,10 +17,13 @@ for prefix, vs in [("blocked", views.BlockedBuyerViewSet), ("agents", views.Vouc
                    ("recycle-bin", views.DeletedRecordViewSet), ("pages", views.SitePageViewSet),
                    ("sms-forwarders", views.SmsForwarderViewSet), ("fup-profiles", views.FupProfileViewSet)]:
     router.register(prefix, vs)
+router.register("bulk-changes", views.BulkChangeViewSet)
 
 urlpatterns = [
     path("loyalty/", views.LoyaltyView.as_view()),
     path("plan-options/", views.PlanOptionsView.as_view()),
+    path("bulk/transfer-router/<str:step>/", views.TransferRouterView.as_view()),
+    path("bulk/delete-all/", views.DeleteAllUsersView.as_view()),
     path("bulk/<str:kind>/", views.BulkView.as_view()),
     path("technicians/locations/", views.TechnicianLocationView.as_view()),
     path("sms-in/", views.SmsInView.as_view()),

@@ -40,7 +40,7 @@ export function DeleteRouterDialog({ router, onClose, onDeleted }: { router: { i
     setBusy(false);
   };
   const fixLink: Record<string, { href: string; label: string }> = {
-    customers: { href: "/admin/ops/bulk", label: "Open Bulk actions" },
+    customers: { href: "/admin/ops/bulk-actions/transfer-router", label: "Open Transfer Router" },
     hotspot_venues: { href: "/admin/hotspot/locations", label: "Open hotspot locations" },
     olts: { href: "/admin/devices/olts", label: "Open OLTs" },
   };

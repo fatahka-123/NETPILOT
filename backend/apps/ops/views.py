@@ -204,6 +204,48 @@ class BulkView(views.APIView):
         return response.Response({"affected": bc.affected, "id": bc.id})
 
 
+class BulkChangeViewSet(NetPilotViewSet):
+    """History of bulk actions (read-only): who changed what, when and why."""
+
+    from .models import BulkChange as _BC
+
+    queryset = _BC.objects.select_related("by")
+    serializer_class = S(_BC, by_name=serializers.CharField(source="by", default="", read_only=True))
+    module = "subscriptions"
+    filterset_fields = ["kind"]
+    http_method_names = ["get", "head", "options"]
+
+
+class TransferRouterView(views.APIView):
+    """Transfer Router: step 1 + 2 (``preview``: counts and plan mapping), step 3 (execute)."""
+
+    def post(self, request, step):
+        need(request.user, "network.manage")
+        from . import bulk_tools
+
+        d = request.data
+        if step == "map":
+            return response.Response(bulk_tools.transfer_preview(d.get("source_router_id"), d.get("dest_router_id"), d.get("service_type", "")))
+        if step == "execute":
+            return response.Response(bulk_tools.transfer_execute(
+                d.get("source_router_id"), d.get("dest_router_id"), d.get("service_type", ""), d.get("mapping") or {},
+                d.get("transfer_no_plan") in (True, "true", 1, "1", "on"), d.get("reason", ""), request.user))
+        raise ValidationError("Unknown step.")
+
+
+class DeleteAllUsersView(views.APIView):
+    def get(self, request):
+        need(request.user, "customers.manage")
+        from . import bulk_tools
+
+        return response.Response(bulk_tools.delete_all_counts())
+
+    def post(self, request):
+        from . import bulk_tools
+
+        return response.Response(bulk_tools.delete_all(request.data.get("confirm_phrase"), request.data.get("reason", ""), request.user))
+
+
 # ------------------------------------------------------------------------------------------------ messaging
 class SmsGroupViewSet(NetPilotViewSet):
     queryset = SmsGroup.objects.all()
