@@ -215,16 +215,36 @@ export function RoutersBoard() {
   </div>);
 }
 
+/** Copies text and says so. Falls back to a hidden text box where the browser blocks the clipboard. */
+function CopyButton({ text, label, testid }: { text: string; label: string; testid?: string }) {
+  const toast = useToast();
+  const [done, setDone] = useState(false);
+  const copy = async () => {
+    let ok = false;
+    try { await navigator.clipboard.writeText(text); ok = true; } catch {
+      try {
+        const t = document.createElement("textarea");
+        t.value = text; t.setAttribute("readonly", ""); t.style.position = "fixed"; t.style.opacity = "0";
+        document.body.appendChild(t); t.select(); ok = document.execCommand("copy"); t.remove();
+      } catch { ok = false; }
+    }
+    if (ok) { setDone(true); setTimeout(() => setDone(false), 2000); toast("Copied — paste it in the router's New Terminal", "success"); }
+    else toast("Couldn't copy. Select the text and copy it by hand.", "error");
+  };
+  return <Button size="sm" variant="outline" onClick={copy} data-testid={testid}>{done ? "Copied ✓" : label}</Button>;
+}
+
 function InstallSteps({ data, replace }: { data: any; replace?: boolean }) {
   if (!data) return null;
   return (<div className="space-y-3 text-sm">
     {replace && <Alert tone="warning">Switch OFF the old router first and leave it off. The new one uses the same details; if both are on they knock each other offline.</Alert>}
     <p><b>1.</b> On the new MikroTik (with internet: <code>ping 8.8.8.8</code> works), open New Terminal and paste:</p>
     <SecretScript text={data.command} className="whitespace-pre-wrap break-all rounded bg-slate-900 p-3 text-xs text-slate-100" />
-    <Button size="sm" variant="outline" onClick={() => navigator.clipboard.writeText(data.command)}>Copy command</Button>
+    <CopyButton text={data.command} label="Copy command" />
     <p className="text-xs text-slate-500">This link works for {data.expires_in_minutes} minutes. Generate again if it expires.</p>
     <p><b>"device mode not allowed"?</b> Newer models (hAP lite, RB951) start in Home mode. Run this, power the router off and on, then run the install command again:</p>
-    <pre className="rounded bg-slate-900 p-3 text-xs text-slate-100">{data.device_mode}</pre>
+    <pre className="whitespace-pre-wrap break-all rounded bg-slate-900 p-3 text-xs text-slate-100" data-testid="device-mode-command">{data.device_mode}</pre>
+    {data.device_mode && <CopyButton text={data.device_mode} label="Copy device-mode command" testid="copy-device-mode" />}
     <p><b>Errors during the script?</b> Delete old certificates (System → Certificates), reset the router if needed, generate again and re-run.</p>
     <p><b>2.</b> When it finishes, the router shows Online in <Link className="link" href="/admin/ops/routers">Routers</Link> within a few minutes.</p>
   </div>);
