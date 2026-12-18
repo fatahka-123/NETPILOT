@@ -23,6 +23,9 @@ router.register("config-changes", views.ConfigChangeViewSet)
 router.register("provisioning-jobs", views.ProvisioningJobViewSet)
 router.register("agent-tokens", views.AgentTokenViewSet)
 router.register("customer-routers", views.CustomerRouterViewSet, basename="customer-router")
+router.register("config-templates", views.ConfigTemplateViewSet)
+router.register("snmp-devices", views.SnmpDeviceViewSet)
+router.register("site-jobs", views.SiteCommandViewSet)
 
 urlpatterns = [
     path("overview/", views.OverviewView.as_view()),

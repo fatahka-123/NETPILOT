@@ -1,5 +1,6 @@
 "use client";
 import {
+  Antenna, RefreshCw,
   Activity, AlertOctagon, AlertTriangle, Award, Box, Satellite, BarChart3, Ban, Bot, Plus, BookOpen, Boxes, Briefcase, Building2, Calculator, CalendarClock, Cable, ClipboardList,
   Cpu, CreditCard, Database, FileText, Gauge, Gift, Handshake, HardDrive, HeartPulse, Inbox, LayoutDashboard, LifeBuoy, ListChecks,
   Map, MapPin, MessageCircle, MessageSquare, MonitorDot, Navigation, NotebookPen, Package, PackageOpen, Phone, Radio, RadioTower,
@@ -125,6 +126,7 @@ const NAV = [
   { title: "Devices", icon: HardDrive, items: [
     { href: "/admin/devices", label: "All devices", icon: LayoutDashboard, code: "network.view" },
     { href: "/admin/devices/add", label: "Add a device", icon: Plus, code: "network.view" },
+    { href: "/admin/devices/guide", label: "Install & setup guides", icon: BookOpen, code: "network.view" },
     { href: "/admin/devices/starlink", label: "Starlink dishes", icon: Satellite, code: "network.view" },
     { href: `${O}/routers`, label: "MikroTik routers", icon: RouterIcon, code: "network.view" },
     { href: "/admin/devices/access-points", label: "Access points", icon: Wifi, code: "network.view" },
@@ -132,6 +134,8 @@ const NAV = [
     { href: "/admin/devices/ruijie", label: "Ruijie / Reyee Cloud", icon: Radio, code: "network.view" },
     { href: "/admin/devices/olts", label: "OLTs", icon: Server, code: "network.view" },
     { href: "/admin/devices/radius", label: "RADIUS server", icon: ShieldCheck, code: "network.view" },
+    { href: "/admin/devices/links", label: "Wireless links, switches & UPS", icon: Antenna, code: "network.view" },
+    { href: "/admin/devices/router-upkeep", label: "Router updates & templates", icon: RefreshCw, code: "network.view" },
     { href: "/admin/customer-routers", label: "Customer routers", icon: Smartphone, code: "network.view" },
     { href: `${O}/olt`, label: "OLT & fibre boxes (ONU)", icon: Box, code: "network.view" },
     { href: `${O}/acs`, label: "TR-069 customer routers", icon: Cpu, code: "network.view" },

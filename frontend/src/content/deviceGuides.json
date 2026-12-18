@@ -1,0 +1,562 @@
+{
+  "intro": "Step-by-step install and setup for every device NetPilot manages. Follow the order below for a new site: internet first (Starlink), then the core router, then the things that hang off it. Each guide ends with a check so you know it worked.",
+  "order": [
+    "starlink",
+    "mikrotik",
+    "radius",
+    "agent",
+    "ap",
+    "omada",
+    "ruijie",
+    "olt",
+    "onu",
+    "customer-router",
+    "tr069",
+    "links",
+    "switch",
+    "ups",
+    "care"
+  ],
+  "guides": [
+    {
+      "id": "starlink",
+      "title": "Starlink kit (internet source)",
+      "icon": "Satellite",
+      "what": "The dish brings internet to the site. NetPilot watches its speed, delay, packet loss and obstructions, and can restart or stow it.",
+      "need": [
+        "Starlink Standard (V4) kit: dish, Gen 3 router, cable, power",
+        "Starlink app on a phone",
+        "A mount with a clear view of the sky (pole, roof or wall mount)",
+        "A good extension/surge protector, ideally on the UPS"
+      ],
+      "steps": [
+        {
+          "t": "Find the spot",
+          "d": "Open the Starlink app → Check for obstructions, and scan the sky where you want the dish. Aim for 0% obstruction: trees, water tanks, walls and masts all block it. Higher is better; in Busia mount it on a pole above the roof line."
+        },
+        {
+          "t": "Mount and connect",
+          "d": "Fix the dish on the mount (it aims itself — don't point it). Run the cable down with drip loops, plug it into the Starlink router and power it on. Wait until the app shows Online."
+        },
+        {
+          "t": "Activate",
+          "d": "In the app, activate the kit on your Starlink account and note the kit number and serial (app → Settings → Advanced). Choose the service plan you pay for (Standard / Business)."
+        },
+        {
+          "t": "Turn on bypass mode",
+          "d": "App → Settings → Router → Bypass Starlink WiFi router → On. The Starlink router stops doing Wi-Fi and hands the internet straight to your MikroTik. (You can always undo it with a factory reset of the Starlink router.)"
+        },
+        {
+          "t": "Cable to the MikroTik",
+          "d": "Plug the Starlink router's Ethernet port (Gen 3: back of the router; older kits need the Ethernet adapter) into ether1 of your MikroTik."
+        },
+        {
+          "t": "Let NetPilot see the dish",
+          "d": "So the site agent can read the dish, add this on the MikroTik (Winbox → New Terminal):",
+          "code": "/ip address add address=192.168.100.2/24 interface=ether1 comment=\"NetPilot: reach the dish\"\n/ip firewall nat add chain=srcnat dst-address=192.168.100.1 out-interface=ether1 action=masquerade comment=\"NetPilot: dish stats\""
+        },
+        {
+          "t": "Register it in NetPilot",
+          "d": "Devices → Starlink dishes → Terminals → Add: name, site, kit number, serial, plan, dish IP 192.168.100.1, primary uplink yes. Set the alert limits (latency, packet loss, obstruction %)."
+        }
+      ],
+      "check": "Within a few minutes of the site agent running, Devices → Starlink dishes shows latency, speeds and obstruction. Restart / Stow / Unstow buttons work from there (owner or network manager).",
+      "tips": [
+        "Stow the dish before moving it or in a heavy storm with hail; unstow afterwards.",
+        "Obstruction above 2% causes short drops: move the dish, don't just restart it.",
+        "Keep the dish and MikroTik on the UPS so a short power cut doesn't drop every customer."
+      ]
+    },
+    {
+      "id": "mikrotik",
+      "title": "MikroTik core router (CCR2004)",
+      "icon": "Router",
+      "what": "The heart of the site: it shares the Starlink internet, runs PPPoE for home customers and the hotspot for Wi-Fi customers, and asks the NetPilot RADIUS server who may connect.",
+      "need": [
+        "MikroTik CCR2004-1G-12S+2XS (or any RouterOS 7 router)",
+        "Winbox on a laptop",
+        "SFP modules / copper SFPs for the ports you use",
+        "Your RADIUS server ready (see RADIUS server)"
+      ],
+      "steps": [
+        {
+          "t": "Start clean and update",
+          "d": "Connect your laptop, open Winbox, connect by MAC. Remove the default configuration (System → Reset Configuration → No Default Configuration). Then System → Packages → Check for updates → stable → Download & Install. Afterwards System → RouterBOARD → Upgrade and reboot once more."
+        },
+        {
+          "t": "Secure it",
+          "d": "System → Users: set a strong password for admin (or make your own admin user and disable 'admin'). Keep this password safe — NetPilot never needs it."
+        },
+        {
+          "t": "Add the router in NetPilot",
+          "d": "MikroTik routers → Add: name, site, role Core. Management: 'Through the on-site agent' (behind Starlink there is no public address)."
+        },
+        {
+          "t": "Paste the setup script",
+          "d": "Open Devices → Add a device → MikroTik router → Start router setup. NetPilot gives you one script made for this router (Starlink WAN, tunnel to RADIUS, PPPoE server, hotspot, a limited NetPilot user). Replace the <ANGLE BRACKET> values and paste it into Winbox → New Terminal."
+        },
+        {
+          "t": "Connect the tunnel",
+          "d": "Run /interface wireguard print, copy the router's public key into NetPilot → Devices → RADIUS server → Routers. Then /ping 10.88.0.1 must answer."
+        },
+        {
+          "t": "Give the NetPilot user upkeep rights (optional)",
+          "d": "For one-click RouterOS updates, firmware upgrades and settings templates from Router upkeep, give the NetPilot user the test and reboot rights (still no Winbox, SSH or password access). If a router still refuses an update, add the policy right for that update and remove it afterwards.",
+          "code": "/user group set netpilot policy=read,write,api,test,reboot,!ftp,!ssh,!telnet,!winbox,!web,!password,!policy,!sensitive"
+        },
+        {
+          "t": "Downstream routers",
+          "d": "Other MikroTiks (towers, buildings) get the same script with role Distribution/Access, and their own WireGuard key. Plan IP ranges so they don't overlap."
+        }
+      ],
+      "check": "MikroTik routers shows the router Online with CPU, memory and users. Connect a test PPPoE login: it appears under Sessions, and RADIUS log shows Accept.",
+      "tips": [
+        "Router upkeep: check for updates monthly and install at a quiet hour.",
+        "Router backups: NetPilot saves settings daily (last 7 kept) and can put back what's missing.",
+        "Use Settings templates for DNS, time and SNMP so every router is the same."
+      ]
+    },
+    {
+      "id": "radius",
+      "title": "RADIUS server (DigitalOcean)",
+      "icon": "ShieldCheck",
+      "what": "Decides who may get online, at what speed and for how long. It runs on your DigitalOcean server; routers reach it through the private WireGuard tunnel.",
+      "need": [
+        "A DigitalOcean droplet (Ubuntu 22.04/24.04, 1 GB is enough to start)",
+        "Its public IP"
+      ],
+      "steps": [
+        {
+          "t": "Open the RADIUS page",
+          "d": "Devices → RADIUS server shows a one-line installer made for your NetPilot. Copy it."
+        },
+        {
+          "t": "Install",
+          "d": "SSH into the droplet as root and paste the installer. It installs FreeRADIUS and WireGuard, closes everything except the tunnel, and installs a watchdog that restarts it if it ever stops."
+        },
+        {
+          "t": "Enter the server address",
+          "d": "Put the droplet's public IP and the shared secret in the RADIUS page and save. The router setup script then fills them in for you."
+        },
+        {
+          "t": "Add each router's key",
+          "d": "For every MikroTik, paste its WireGuard public key under Routers so the server lets it in."
+        }
+      ],
+      "check": "RADIUS server page shows Running and each router's tunnel as Connected. A test login appears in RADIUS log.",
+      "tips": [
+        "Never open RADIUS ports (1812/1813) to the internet: the tunnel is the only way in.",
+        "If a customer can't connect, RADIUS log tells you why (unpaid, expired, wrong password)."
+      ]
+    },
+    {
+      "id": "agent",
+      "title": "Site agent (NetPilot's hands at the site)",
+      "icon": "Cpu",
+      "what": "A small program at each site that calls out to NetPilot every minute: it reports the routers and dish, applies changes (block/unblock, speeds, Wi-Fi codes), runs OLT jobs (authorise/restart fibre boxes), restarts the dish and reads wireless links, switches and UPS.",
+      "need": [
+        "A Raspberry Pi 4 / mini-PC with Docker on the site network — or a MikroTik with RouterOS 7 and the container package (RB5009, CCR2004, hAP ax³)",
+        "An agent token from NetPilot"
+      ],
+      "steps": [
+        {
+          "t": "Make a token",
+          "d": "Devices → Starlink dishes → Edge agent token → Create token (one per site). Copy it now — it is shown once."
+        },
+        {
+          "t": "Build the agent",
+          "d": "On a computer with Docker, from the NetPilot code folder edge-agent/:",
+          "code": "docker build -t netpilot-agent ."
+        },
+        {
+          "t": "Run it on a Raspberry Pi",
+          "d": "Set your NetPilot address, the token, the dish id and the routers at this site (id from NetPilot, LAN address, the netpilot user):",
+          "code": "docker run -d --restart unless-stopped --network host --name netpilot-agent \\\n  -e NETPILOT_API=https://<your NetPilot address>/api/v1 \\\n  -e NETPILOT_AGENT_TOKEN=<token> \\\n  -e STARLINK_TERMINAL_ID=<dish id> \\\n  -e MIKROTIK_ROUTERS='[{\"id\":5,\"host\":\"192.168.88.1\",\"user\":\"netpilot\",\"password\":\"<pw>\",\"port\":8729,\"ssl\":true}]' \\\n  netpilot-agent"
+        },
+        {
+          "t": "Or inside the MikroTik",
+          "d": "See edge-agent/README.md → 'Run it inside the MikroTik': enable container mode, add a veth, upload the image and start it with the same settings."
+        },
+        {
+          "t": "Update it",
+          "d": "When NetPilot says a job needs a newer agent (2.6+ for OLT jobs, dish restart and SNMP), rebuild the image from the latest code and restart the container."
+        }
+      ],
+      "check": "Devices → Network health shows the site's agent heartbeat within 2 minutes, with its version. If it stops, you get an alert within about 5 minutes.",
+      "tips": [
+        "Put the Pi on the UPS too.",
+        "The agent only runs actions on its allow-list, only on routers in its settings, and only for its own site."
+      ]
+    },
+    {
+      "id": "ap",
+      "title": "Wi-Fi access points (hotspot)",
+      "icon": "Wifi",
+      "what": "Access points give Wi-Fi to hotspot customers. NetPilot counts users on each, watches it and can restart it.",
+      "need": [
+        "Access points (MikroTik, Ubiquiti UniFi, TP-Link Omada or Ruijie/Reyee)",
+        "PoE switch or PoE port on the MikroTik",
+        "Outdoor cable and weatherproof connectors"
+      ],
+      "steps": [
+        {
+          "t": "Mount and cable",
+          "d": "Mount high with a clear line to where people sit. Run outdoor Cat6 to a PoE port (MikroTik ether port with PoE out, or a PoE switch). PoE lets NetPilot restart it remotely."
+        },
+        {
+          "t": "Bridge it to the hotspot",
+          "d": "On the MikroTik, put the AP's port in the hotspot bridge (the setup script made one). The AP's SSID should be open (no password): customers pay on the NetPilot Wi-Fi page."
+        },
+        {
+          "t": "Add it in NetPilot",
+          "d": "Devices → Access points → Add: brand, venue/location, router, its IP, the PoE port, and the most users it should carry."
+        },
+        {
+          "t": "Omada / Ruijie",
+          "d": "If the AP is managed by an Omada controller or Ruijie Cloud, connect that first (guides below) and import the APs instead of adding them by hand."
+        }
+      ],
+      "check": "Access points shows it Online with users and ping. Connect a phone: the NetPilot Wi-Fi page opens and a KSh 10 package works.",
+      "tips": [
+        "An AP that's often 'Full' needs a second AP nearby.",
+        "Restart from NetPilot first; send a technician only if it stays down."
+      ]
+    },
+    {
+      "id": "omada",
+      "title": "TP-Link Omada controller",
+      "icon": "RadioTower",
+      "what": "Run your paid Wi-Fi on Omada access points without touching each one: NetPilot reads the controller, watches the APs, restarts them and sets the portal for you.",
+      "need": [
+        "Omada Software Controller, OC200/OC300 or Omada Cloud",
+        "Admin access to it"
+      ],
+      "steps": [
+        {
+          "t": "Create an API app",
+          "d": "In Omada: Settings → Platform Integration → Open API → Add New App → Client mode (client credentials). Note the Client ID, Client Secret and the Omada ID (omadacId)."
+        },
+        {
+          "t": "Connect it in NetPilot",
+          "d": "Devices → TP-Link Omada → Add controller: URL, Omada ID, client ID and secret, site name. Press Test connection."
+        },
+        {
+          "t": "Import the APs",
+          "d": "Devices tab → Import. Each AP is linked to a venue so customers see that venue's Wi-Fi page."
+        },
+        {
+          "t": "Set up the portal automatically",
+          "d": "Automatic setup tab → give the admin login, SSID and venue → Preview (changes nothing) → Run. It adds NetPilot's RADIUS server and the external portal on the SSID."
+        }
+      ],
+      "check": "A phone on the SSID gets the NetPilot Wi-Fi page and pays. The AP shows online with users in NetPilot.",
+      "tips": [
+        "Use Preview first: it shows every step it will send."
+      ]
+    },
+    {
+      "id": "ruijie",
+      "title": "Ruijie / Reyee (Ruijie Cloud)",
+      "icon": "Radio",
+      "what": "Ruijie/Reyee access points and gateways managed in Ruijie Cloud. NetPilot watches and restarts them, and your M-Pesa/voucher Wi-Fi portal runs on them.",
+      "need": [
+        "Ruijie Cloud account (cloud.ruijienetworks.com — Europe/Africa region for Kenya)",
+        "The devices' serial numbers (on the label)",
+        "Ruijie Cloud app on a phone (easiest for adding devices)"
+      ],
+      "steps": [
+        {
+          "t": "Create a project and add devices",
+          "d": "Ruijie Cloud → Add Project (network) → add each AP/gateway by its serial number (or scan it with the Ruijie Cloud app). Power them on with internet: they come online in the project."
+        },
+        {
+          "t": "Create the Wi-Fi",
+          "d": "Device Config (Configuration) → Wireless → SSID → Add: your Wi-Fi name, Encryption: open (no password). Customers pay on the portal."
+        },
+        {
+          "t": "Point the portal to NetPilot",
+          "d": "Auth & Accounts (Authentication) → Captive Portal → Add: Policy mode External, choose the SSID, Portal URL = your venue's NetPilot portal link (copy it from NetPilot → Ruijie → Hotspot & portal). Add NetPilot's RADIUS server and shared secret if asked, and allow the portal address before sign-in (allow list / walled garden)."
+        },
+        {
+          "t": "Create an API key",
+          "d": "Ruijie Cloud → Open API (or personal access token) → create an app: note App ID and secret."
+        },
+        {
+          "t": "Connect it in NetPilot",
+          "d": "Devices → Ruijie / Reyee Cloud → Add account: pick region (Europe/Africa), App ID + secret or token, Test connection, then Devices tab → Import."
+        }
+      ],
+      "check": "Imported devices show Online in NetPilot; a phone on the SSID gets the NetPilot page and pays.",
+      "tips": [
+        "Ruijie's configuration API differs by account and region, so the portal is set once in Ruijie Cloud (steps above). Watching, importing and restarting are automatic.",
+        "Keep firmware current from Ruijie Cloud → Upgrade."
+      ]
+    },
+    {
+      "id": "olt",
+      "title": "OLT (fibre)",
+      "icon": "Server",
+      "what": "The OLT drives your fibre network: one PON port feeds up to 64–128 customers through splitters. NetPilot watches it and authorises, restarts and reads each customer's fibre box on it.",
+      "need": [
+        "GPON OLT (Huawei MA5608T/MA5683T/MA5800, ZTE C300/C320/C600, V-SOL, Tenda, HiOSO)",
+        "SFP uplink to the MikroTik",
+        "Class C+ PON SFP modules",
+        "Rack, earthing and the UPS"
+      ],
+      "steps": [
+        {
+          "t": "Rack, earth and power",
+          "d": "Mount in a ventilated rack, connect earth, power it from the UPS."
+        },
+        {
+          "t": "Uplink to the MikroTik",
+          "d": "Connect the OLT's uplink port to a MikroTik SFP port. On the MikroTik make the internet VLAN (e.g. 100) on that port and run PPPoE on it:",
+          "code": "/interface vlan add name=vlan100-fibre vlan-id=100 interface=sfp-sfpplus2\n/interface pppoe-server server add service-name=NetPilot interface=vlan100-fibre default-profile=netpilot-pppoe authentication=pap,chap,mschap2 one-session-per-host=yes disabled=no\n/ip address add address=192.168.50.1/24 interface=sfp-sfpplus2 comment=\"OLT management\""
+        },
+        {
+          "t": "Give the OLT a fixed IP",
+          "d": "Set its management IP in the same network (e.g. 192.168.50.10/24, gateway 192.168.50.1). Make the uplink carry VLAN 100 tagged."
+        },
+        {
+          "t": "Make a user for NetPilot and switch on Telnet (or SSH) and SNMP",
+          "d": "Create an OLT user for NetPilot with rights to configure ONUs. Enable Telnet (port 23) or SSH (22). Enable SNMP v2c read-only — NetPilot gives you a random community when you add the OLT."
+        },
+        {
+          "t": "Prepare the profiles (once)",
+          "d": "Huawei: create a DBA profile, an ont-lineprofile (with gemport 1 → VLAN 100) and an ont-srvprofile; note their IDs. ZTE: create a tcont profile (e.g. 'SMARTOLT-1G'). V-SOL/Tenda/HiOSO: create the ONU profile in the OLT's web page. Your installer or the OLT manual has the exact screens."
+        },
+        {
+          "t": "Add the OLT in NetPilot",
+          "d": "Devices → OLTs → Add OLT: name, brand, router (BNG), OLT LAN IP. Under 'Configuring fibre boxes': Configure through = OLT command line, Telnet/SSH, the NetPilot user and password, internet VLAN, frame (Huawei 0, ZTE 1), line/T-CONT profile, service profile."
+        },
+        {
+          "t": "Check the commands",
+          "d": "OLTs → Commands. Huawei and ZTE lines are built in. For V-SOL, Tenda, HiOSO and other brands, compare the starting lines with your OLT's manual (or what the installer types by hand) and save them once — until then NetPilot won't authorise on that OLT."
+        },
+        {
+          "t": "Turn on watching",
+          "d": "Set the SNMP community on the OLT, press 'Set port forward' (direct routers) and 'Check now'."
+        }
+      ],
+      "check": "OLTs shows Answering with uptime and ONUs online. 'Find new boxes' lists a test ONU you plugged in.",
+      "tips": [
+        "Label every PON port and splitter: Fibre map in NetPilot keeps the record.",
+        "Keep a spare PON SFP: it's the most common failure."
+      ]
+    },
+    {
+      "id": "onu",
+      "title": "Fibre box (ONU / ONT) at the customer",
+      "icon": "Box",
+      "what": "The small box at the customer's home that turns fibre into Ethernet. NetPilot authorises it on the OLT, links it to the customer and reads its signal.",
+      "need": [
+        "ONU (bridge-mode ONU is simplest; customer's Wi-Fi router does PPPoE)",
+        "Drop cable, connectors (SC/APC), cleaning pen, optical power meter"
+      ],
+      "steps": [
+        {
+          "t": "Run the drop and check the light",
+          "d": "Splice/connect the drop from the splitter. Clean both connectors. With the power meter at the customer end you want about -15 to -24 dBm (worse than -27 dBm causes drops: re-clean, re-splice or check bends)."
+        },
+        {
+          "t": "Plug in the ONU",
+          "d": "Connect fibre and power. The PON light goes steady when the OLT sees it (it blinks while waiting for authorisation)."
+        },
+        {
+          "t": "Find it in NetPilot",
+          "d": "Devices → OLT & fibre boxes → 'Find new boxes on <OLT>'. The box appears as 'Waiting to be authorised' with its PON port. (Or 'Add box by serial' from its label.)"
+        },
+        {
+          "t": "Authorise it on the OLT",
+          "d": "Press Authorise on OLT: confirm the port, give the next free ONU number on that port, internet VLAN, mode Bridge, and pick the customer. Preview shows the exact lines; Authorise now sends them."
+        },
+        {
+          "t": "Connect the customer's router",
+          "d": "Plug the customer's Wi-Fi router WAN into the ONU's LAN port. It dials PPPoE with the customer's login (or sets itself up if it's a NetPilot customer router)."
+        },
+        {
+          "t": "Read the signal",
+          "d": "Press Read signal: it should say good (better than -24 dBm). Save it as the installation reading."
+        }
+      ],
+      "check": "The box shows Online, Signal good, Last job done, and the customer appears online in Sessions.",
+      "tips": [
+        "Restart from NetPilot before sending a technician.",
+        "LOS (fibre cut) on several boxes at once = a cut feeder cable or splitter, not the boxes."
+      ]
+    },
+    {
+      "id": "customer-router",
+      "title": "Customer home router (zero-touch)",
+      "icon": "Smartphone",
+      "what": "Wi-Fi routers you give customers. They set themselves up once the customer's plan is paid.",
+      "need": [
+        "Supported router (MikroTik hAP series)",
+        "Its serial and MAC (on the label)"
+      ],
+      "steps": [
+        {
+          "t": "Register into stock",
+          "d": "Customer routers → Register: serial + MAC. It shows 'in stock'."
+        },
+        {
+          "t": "Assign",
+          "d": "Assign it to the customer or to the installation job."
+        },
+        {
+          "t": "Install",
+          "d": "Technician app → Install router: scan it, plug WAN into the ONU / outdoor radio. When the plan is paid it gets its settings, the customer's Wi-Fi name and PPPoE login."
+        }
+      ],
+      "check": "Customer routers shows it Online with Internet Up.",
+      "tips": [
+        "Switch off from NetPilot instead of collecting the router when a customer pauses."
+      ]
+    },
+    {
+      "id": "tr069",
+      "title": "TR-069 routers (other brands)",
+      "icon": "Cpu",
+      "what": "Routers and ONTs from other brands managed through GenieACS: change Wi-Fi name/password, PPPoE login, restart.",
+      "need": [
+        "A GenieACS server connected in NetPilot (Settings → GenieACS)"
+      ],
+      "steps": [
+        {
+          "t": "Point the router to the ACS",
+          "d": "In the router's web page: Management → TR-069: ACS URL = your GenieACS address (http://<server>:7547), periodic inform on, every 300 s."
+        },
+        {
+          "t": "Wait for the first check-in",
+          "d": "It appears in TR-069 customer routers after its first inform. Link it to the customer."
+        }
+      ],
+      "check": "Change / restart → the change shows as done after the next check-in.",
+      "tips": [
+        "Changes wait for the router's next check-in (up to the inform interval)."
+      ]
+    },
+    {
+      "id": "links",
+      "title": "Wireless links (point-to-point / sector radios)",
+      "icon": "RadioTower",
+      "what": "Radios that carry internet from the Starlink site to towers and buildings (Ubiquiti airMAX/airFiber, MikroTik LHG/SXT, Cambium, Mimosa). NetPilot warns when a link gets weak or drops.",
+      "need": [
+        "A pair of radios (or a sector + client radios)",
+        "Clear line of sight (no trees in the Fresnel zone)",
+        "PoE injectors, earthing, outdoor cable"
+      ],
+      "steps": [
+        {
+          "t": "Plan the link",
+          "d": "Check line of sight and distance. Pick a clean channel (use the radio's site survey). Same SSID/channel width on both ends; one end Access Point, the other Station."
+        },
+        {
+          "t": "Mount and aim",
+          "d": "Mount both ends, aim roughly, then fine-tune using the radio's signal meter (airOS → Tools → Align Antenna; MikroTik → Wireless → Registration). Aim for -45 to -60 dBm and a balanced signal both ways."
+        },
+        {
+          "t": "Bridge it",
+          "d": "Put both radios in bridge mode so the far site's router/AP gets the network from your core MikroTik."
+        },
+        {
+          "t": "Switch on SNMP",
+          "d": "airOS: Services → SNMP Agent → on, community (read-only). MikroTik: /snmp set enabled=yes and a read-only community. Others: SNMP v2c read-only in their web page."
+        },
+        {
+          "t": "Add it in NetPilot",
+          "d": "Devices → Wireless links, switches & UPS → Add device: Wireless link, brand, site, IP, community, the other end's name, and the weakest signal you accept (default -70 dBm). Add both ends."
+        }
+      ],
+      "check": "The link shows OK with signal, CCQ/quality and speed. You get an alert when signal gets weaker than your limit or the far end disconnects.",
+      "tips": [
+        "A link that slowly gets weaker usually means a moved dish (wind) or growing trees.",
+        "For Cambium/Mimosa add their signal OID under Extra readings."
+      ]
+    },
+    {
+      "id": "switch",
+      "title": "Switches",
+      "icon": "Network",
+      "what": "Managed switches in your cabinets. NetPilot shows how many ports are up and warns when the switch stops answering.",
+      "need": [
+        "Managed switch with SNMP (MikroTik CRS/CSS, TP-Link, Ubiquiti, Ruijie…)"
+      ],
+      "steps": [
+        {
+          "t": "Give it a fixed IP",
+          "d": "In the management network of the site."
+        },
+        {
+          "t": "Switch on SNMP v2c read-only",
+          "d": "In its web page (System → SNMP), set a read-only community."
+        },
+        {
+          "t": "Add it in NetPilot",
+          "d": "Wireless links, switches & UPS → Add device: Switch, site, IP, community."
+        }
+      ],
+      "check": "It shows OK with ports up/down.",
+      "tips": []
+    },
+    {
+      "id": "ups",
+      "title": "UPS and batteries",
+      "icon": "Battery",
+      "what": "Keeps the dish, MikroTik, OLT and radios on during power cuts. NetPilot warns the moment a site runs on battery and when the battery gets low.",
+      "need": [
+        "Online/line-interactive UPS sized for your load (dish ~75–100 W, CCR2004 ~20 W, OLT 30–60 W, radios 5–10 W each)",
+        "A network (SNMP) card for the UPS (APC AP9630/9631 or the UPS's own card)"
+      ],
+      "steps": [
+        {
+          "t": "Size it",
+          "d": "Add up your equipment's watts and pick a UPS/battery bank that gives at least 2–4 hours. Solar + battery is worth it for remote sites."
+        },
+        {
+          "t": "Connect and give the card an IP",
+          "d": "Plug the network card into the site switch/MikroTik, give it a fixed IP and switch on SNMP v1/v2c read-only."
+        },
+        {
+          "t": "Add it in NetPilot",
+          "d": "Wireless links, switches & UPS → Add device: UPS, profile (standard UPS-MIB or APC), site, IP, community, low-battery warning %."
+        }
+      ],
+      "check": "It shows OK with battery %, runtime and mains voltage. Unplug mains briefly: an alert 'running on battery' arrives.",
+      "tips": [
+        "Test the batteries every few months: an old battery shows 100% but lasts minutes."
+      ]
+    },
+    {
+      "id": "care",
+      "title": "Daily care & fixing problems",
+      "icon": "Wrench",
+      "what": "What to look at each day, and what to do first when something breaks.",
+      "need": [],
+      "steps": [
+        {
+          "t": "Every morning",
+          "d": "Devices → All devices: anything red or amber first. Device alerts for overnight problems."
+        },
+        {
+          "t": "Customer can't connect",
+          "d": "Sessions → is the login online? RADIUS log → Accept/Reject and why. Fibre: the box's signal and status. Wi-Fi: the AP's users and status."
+        },
+        {
+          "t": "Whole site down",
+          "d": "Starlink: status and obstruction; site agent heartbeat; UPS on battery? Restart the dish from NetPilot before going on site."
+        },
+        {
+          "t": "Slow internet",
+          "d": "Starlink latency/loss, router CPU, the wireless link signal, and whether an AP is full."
+        },
+        {
+          "t": "Monthly",
+          "d": "Router upkeep → check for updates; install at a quiet hour. Look at weak links and fibre boxes with fair/weak signal."
+        }
+      ],
+      "check": "",
+      "tips": []
+    }
+  ]
+}

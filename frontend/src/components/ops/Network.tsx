@@ -12,6 +12,7 @@ import { useAuth } from "@/lib/auth";
 import { dt } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 import { AcsSetup } from "./Favorites";
+import { OnuPage } from "./Fibre";
 
 const CoverageMap = dynamic(() => import("@/components/CoverageMap"), { ssr: false });
 const FiberMapView = dynamic(() => import("./FiberMapView"), { ssr: false });
@@ -95,10 +96,31 @@ function RouterToolsInner() {
 }
 
 export function Backups() {
-  return <ResourcePage title="Router backups" subtitle="Each router's settings are saved once a day (the latest 7 are kept). Download one as a script to rebuild a router." endpoint="/ops/router-backups/"
-    filters={[{ name: "router", label: "Router", optionsFrom: { endpoint: "/network/router-choices/", label: "name" } }]}
-    columns={[dateCol("created_at", "Saved"), { key: "router_name", label: "Router" }, { key: "sections", label: "Sections" }, { key: "ok", label: "OK", render: (b: any) => b.ok ? <Badge tone="green">yes</Badge> : <Badge tone="red">failed</Badge> }, { key: "error", label: "Problems" }]}
-    actions={[{ label: "Download script", onClick: (b: any) => download(`/ops/router-backups/${b.id}/script/`, `${b.router_name}-backup.rsc`) }]} />;
+  const toast = useToast();
+  const { can } = useAuth();
+  const [restore, setRestore] = useState<any>(null);
+  const [busy, setBusy] = useState(false);
+  const preview = async (b: any) => { try { const r = await post(`/ops/router-backups/${b.id}/restore/`, {}); setRestore({ b, lines: r.lines }); } catch (e) { toast(err(e), "error"); } };
+  const send = async () => {
+    setBusy(true);
+    try { const r = await post(`/ops/router-backups/${restore.b.id}/restore/`, { confirm: true }); toast(r.detail || "Sent", "success"); setRestore(null); }
+    catch (e) { toast(err(e), "error"); }
+    setBusy(false);
+  };
+  return (<>
+    <ResourcePage title="Router backups" subtitle="Each router's settings are saved once a day (the latest 7 are kept). Download one as a script, or put back what a router lost (nothing existing is removed)." endpoint="/ops/router-backups/"
+      filters={[{ name: "router", label: "Router", optionsFrom: { endpoint: "/network/router-choices/", label: "name" } }]}
+      columns={[dateCol("created_at", "Saved"), { key: "router_name", label: "Router" }, { key: "sections", label: "Sections" }, { key: "ok", label: "OK", render: (b: any) => b.ok ? <Badge tone="green">yes</Badge> : <Badge tone="red">failed</Badge> }, { key: "error", label: "Problems" }]}
+      actions={[{ label: "Download script", onClick: (b: any) => download(`/ops/router-backups/${b.id}/script/`, `${b.router_name}-backup.rsc`) },
+        { label: "Restore to router", onClick: preview, show: () => can("network.manage") }]} />
+    <Modal open={!!restore} onClose={() => setRestore(null)} title={restore ? `Restore ${restore.b.router_name}` : ""} wide>
+      {restore && <div className="space-y-3">
+        <Alert tone="info">Only what's missing is added back — entries the router still has stay as they are. Logins with passwords and the RADIUS secret are never in a backup (customers' logins come from RADIUS anyway).</Alert>
+        <pre className="max-h-72 overflow-auto rounded-lg bg-slate-900 p-3 text-xs text-slate-100">{restore.lines.join("\n")}</pre>
+        <Button loading={busy} onClick={send}>Send to {restore.b.router_name}</Button>
+      </div>}
+    </Modal>
+  </>);
 }
 
 export function RadiusLog() {
@@ -122,26 +144,7 @@ export function Fiber() {
   ]} />;
 }
 
-export function Olt() {
-  const toast = useToast();
-  const [k, setK] = useState(0);
-  const [auth, setAuth] = useState<any>(null);
-  const [f, setF] = useState<any>({ vlan: 100, profile: "internet" });
-  return (<div className="space-y-4">
-    <PageHeader title="OLT & fibre boxes (ONU)" subtitle="Fibre customers' boxes from SmartOLT: online, cut fibre (LOS), weak signal, and new boxes waiting to be authorised. Without SmartOLT connected you see sample data."
-      actions={<Button onClick={async () => { try { const r = await post("/ops/onus/sync/"); toast(`${r.count} boxes (${r.mode})`, "success"); setK(k + 1); } catch (e) { toast(err(e), "error"); } }}>Refresh from SmartOLT</Button>} />
-    <ResourcePage key={k} title="Fibre boxes" endpoint="/ops/onus/" filters={[{ name: "status", label: "Status", options: ["online", "offline", "los", "waiting"] }]}
-      columns={[{ key: "serial", label: "Serial" }, { key: "olt_name", label: "OLT" }, { key: "port", label: "Port" }, { key: "model", label: "Model" }, statusCol(),
-        { key: "rx_power", label: "Signal (dBm)", render: (o: any) => o.rx_power == null ? "—" : <span className={o.rx_power < -27 ? "text-red-600" : o.rx_power < -24 ? "text-amber-600" : "text-emerald-600"}>{o.rx_power}</span> },
-        { key: "customer_name", label: "Customer" }]}
-      actions={[{ label: "Authorise", onClick: (o: any) => setAuth(o), show: (o: any) => o.status === "waiting" }]} />
-    <Modal open={!!auth} onClose={() => setAuth(null)} title={`Authorise ${auth?.serial}`}>
-      <div className="space-y-3"><Field label="Internet VLAN"><Input type="number" value={f.vlan} onChange={(e) => setF({ ...f, vlan: e.target.value })} /></Field>
-        <Field label="Service profile"><Input value={f.profile} onChange={(e) => setF({ ...f, profile: e.target.value })} /></Field>
-        <Button onClick={async () => { try { await post(`/ops/onus/${auth.id}/authorize/`, f); toast("Authorised", "success"); setAuth(null); setK(k + 1); } catch (e) { toast(err(e), "error"); } }}>Authorise</Button></div>
-    </Modal>
-  </div>);
-}
+export function Olt() { return <OnuPage />; }
 
 export function Acs() {
   return <TabbedPage title="TR-069 customer routers" tabs={[{ value: "devices", label: "Devices", render: () => <AcsDevices /> },

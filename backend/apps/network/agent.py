@@ -8,7 +8,7 @@ from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
-from .models import Router, RouterCommand
+from .models import Router, RouterCommand, SiteCommand
 
 MAX_ATTEMPTS = 5
 RESEND_AFTER_SECONDS = 120
@@ -168,5 +168,92 @@ def handle_report(tok, data):
         for ip in watch_addresses(rid):
             if ip not in watch.setdefault(str(rid), []):
                 watch[str(rid)].append(ip)
+    site = _site_jobs(tok, data, now)
+    from .snmp_devices import ingest, watch_list
+
+    snmp_seen = ingest(tok.node_id, data.get("snmp"))
     return {"commands": out, "applied": applied, "failed": failed, "watch": watch,
-            "routers": [{"id": r.pk, "name": r.name, "host": r.host} for r in routers]}
+            "routers": [{"id": r.pk, "name": r.name, "host": r.host} for r in routers],
+            "site_commands": site, "snmp_watch": watch_list(tok.node_id), "snmp_accepted": snmp_seen}
+
+
+SITE_SECRETS = ("password", "enable_password")
+
+
+def _scrub_site(cmd):
+    if any(cmd.args.get(k) not in (None, "", "***") for k in SITE_SECRETS):
+        cmd.args = {**cmd.args, **{k: "***" for k in SITE_SECRETS if k in cmd.args}}
+        return True
+    return False
+
+
+def _site_finished(cmd, ok, detail):
+    if cmd.action == "olt_cli":
+        from apps.ops.onu_jobs import on_agent_result
+
+        on_agent_result(cmd, ok, detail)
+    elif cmd.action.startswith("starlink_"):
+        from .devices_extra import starlink_job_done
+
+        starlink_job_done(cmd, ok, detail)
+
+
+def _site_jobs(tok, data, now):
+    """Jobs for the site itself (OLT command lines, the Starlink dish): results in, next jobs out."""
+    mine = SiteCommand.objects.filter(node_id=tok.node_id)
+    for res in (data.get("site_results") or [])[:200]:
+        cmd = mine.filter(pk=res.get("id")).first()
+        if not cmd or cmd.status not in ("sent", "queued"):
+            continue
+        ok = bool(res.get("ok"))
+        detail = str(res.get("detail") or res.get("error") or "")[:20000]
+        cmd.status = "done" if ok else ("queued" if cmd.attempts < MAX_ATTEMPTS and res.get("retry") else "failed")
+        cmd.done_at = now if cmd.status in ("done", "failed") else None
+        cmd.result = {"ok": ok, "detail": detail[-4000:]}
+        if cmd.status in ("done", "failed"):
+            _scrub_site(cmd)
+        cmd.save()
+        if cmd.status in ("done", "failed"):
+            try:
+                _site_finished(cmd, ok, detail)
+            except Exception:  # noqa: BLE001 — a bad result never stops the agent conversation
+                import logging
+
+                logging.getLogger("netpilot.agent").exception("site job %s result", cmd.pk)
+    out = []
+    if _old_agent(tok):
+        for cmd in mine.filter(status__in=("queued", "sent")):
+            cmd.status, cmd.done_at = "failed", now
+            cmd.result = {"ok": False, "detail": "The site agent is older than version 2.6: update it (docker pull netpilot/edge-agent) and try again."}
+            _scrub_site(cmd)
+            cmd.save()
+            _site_finished(cmd, False, cmd.result["detail"])
+        return out
+    resend_before = now - timezone.timedelta(seconds=RESEND_AFTER_SECONDS)
+    with transaction.atomic():
+        due = (SiteCommand.objects.select_for_update(skip_locked=True).filter(node_id=tok.node_id)
+               .filter(Q(status="queued") | Q(status="sent", sent_at__lt=resend_before)))
+        for cmd in due.order_by("id")[:50]:
+            if cmd.attempts >= MAX_ATTEMPTS:
+                cmd.status, cmd.done_at = "failed", now
+                cmd.result = {"ok": False, "detail": "No answer from the site agent after several tries."}
+                _scrub_site(cmd)
+                cmd.save()
+                _site_finished(cmd, False, cmd.result["detail"])
+                continue
+            cmd.status, cmd.sent_at, cmd.attempts = "sent", now, cmd.attempts + 1
+            cmd.save(update_fields=["status", "sent_at", "attempts", "updated_at"])
+            out.append({"id": cmd.pk, "action": cmd.action, "args": cmd.args})
+        for cmd in SiteCommand.objects.filter(node_id=tok.node_id, status="superseded"):
+            if _scrub_site(cmd):
+                cmd.save(update_fields=["args"])
+    return out
+
+
+def _old_agent(tok):
+    v = str((tok.last_heartbeat or {}).get("version") or "")
+    try:
+        parts = tuple(int(x) for x in v.split(".")[:2])
+    except ValueError:
+        return False
+    return bool(v) and parts < (2, 6)

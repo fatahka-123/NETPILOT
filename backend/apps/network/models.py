@@ -48,6 +48,7 @@ class StarlinkTerminal(TimeStampedModel):
                                            help_text="Metrics this terminal/interface does not expose")
     latency_alert_ms = models.PositiveIntegerField(default=120)
     loss_alert_percent = models.FloatField(default=5.0)
+    obstruction_alert_percent = models.FloatField(default=2.0, help_text="Warn when the sky view is blocked more than this")
 
     def __str__(self):
         return self.name
@@ -474,7 +475,8 @@ class RouterCommand(TimeStampedModel):
     ACTIONS = ("upsert_ppp_secret", "set_ppp_secret_disabled", "remove_ppp_secret", "kick_active_session",
                "ensure_ppp_profile", "ensure_hotspot_profile", "upsert_hotspot_user", "remove_hotspot_user",
                "kick_hotspot_device", "replace_policy_rules", "poe_cycle", "add_ip_binding", "remove_ip_binding",
-               "set_hotspot_enabled", "reboot", "read_path", "remove_walled_garden")
+               "set_hotspot_enabled", "reboot", "read_path", "remove_walled_garden", "run_script", "check_update",
+               "install_update", "routerboard_upgrade")
     router = models.ForeignKey(Router, on_delete=models.CASCADE, related_name="commands")
     action = models.CharField(max_length=40)
     args = models.JSONField(default=list, blank=True)
@@ -603,3 +605,94 @@ class LoadBalance(TimeStampedModel):
 
     def __str__(self):
         return f"Load balance on {self.router} ({self.get_state_display()})"
+
+
+class SiteCommand(TimeStampedModel):
+    """A job for a site's edge agent that isn't a router change: run lines on an OLT, restart or stow the Starlink
+    dish. The agent (on the site's LAN) collects it, does it and reports the result, like RouterCommand."""
+
+    STATUS_CHOICES = RouterCommand.STATUS_CHOICES
+    ACTIONS = ("olt_cli", "starlink_reboot", "starlink_stow", "starlink_unstow")
+    node = models.ForeignKey(DistributionNode, on_delete=models.CASCADE, null=True, blank=True, related_name="site_commands")
+    action = models.CharField(max_length=30)
+    args = models.JSONField(default=dict, blank=True)
+    key = models.CharField(max_length=120, blank=True, db_index=True, help_text="What it is about, e.g. onu:12:authorize")
+    label = models.CharField(max_length=160, blank=True)
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default="queued", db_index=True)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    sent_at = models.DateTimeField(null=True, blank=True)
+    done_at = models.DateTimeField(null=True, blank=True)
+    result = models.JSONField(default=dict, blank=True)
+    by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+
+    class Meta:
+        ordering = ["-id"]
+
+    def __str__(self):
+        return f"{self.action} {self.key} ({self.status})"
+
+
+class SnmpDevice(TimeStampedModel):
+    """Equipment watched over SNMP that NetPilot doesn't otherwise manage: wireless links (point-to-point / sector
+    radios), switches and UPS / battery systems. Read-only: polling never changes the device."""
+
+    KIND_CHOICES = [("wireless_link", "Wireless link (PTP / sector)"), ("switch", "Switch"), ("ups", "UPS / battery"),
+                    ("other", "Other device")]
+    PROFILE_CHOICES = [("ubiquiti_airmax", "Ubiquiti airMAX (airFiber / NanoBeam / LiteBeam / PowerBeam / Rocket)"),
+                       ("mikrotik_wireless", "MikroTik wireless (wAP / LHG / SXT / NetMetal)"),
+                       ("generic_wireless", "Other wireless (Cambium, Mimosa, Tenda…)"),
+                       ("switch", "Managed switch (any brand)"), ("ups_standard", "UPS (standard UPS-MIB)"),
+                       ("ups_apc", "APC UPS (network card)"), ("generic", "Any SNMP device")]
+    REACH_CHOICES = [("agent", "Through the site agent (behind Starlink)"), ("direct", "Directly from NetPilot")]
+    name = models.CharField(max_length=100)
+    kind = models.CharField(max_length=15, choices=KIND_CHOICES, default="wireless_link")
+    profile = models.CharField(max_length=20, choices=PROFILE_CHOICES, default="generic")
+    node = models.ForeignKey(DistributionNode, on_delete=models.SET_NULL, null=True, blank=True, related_name="snmp_devices",
+                             help_text="Site — its agent polls the device")
+    router = models.ForeignKey(Router, on_delete=models.SET_NULL, null=True, blank=True, related_name="snmp_devices",
+                               help_text="Router it hangs off (optional)")
+    reach = models.CharField(max_length=6, choices=REACH_CHOICES, default="agent")
+    host = models.CharField(max_length=120, help_text="Device address (LAN IP for the site agent)")
+    snmp_port = models.PositiveIntegerField(default=161)
+    _community = models.TextField(blank=True, db_column="community")
+    extra_oids = models.JSONField(default=dict, blank=True, help_text='Extra readings: {"Label": "1.3.6..."}')
+    link_peer = models.CharField(max_length=100, blank=True, help_text="Wireless link: the far end (e.g. 'Tower B')")
+    signal_alert_dbm = models.FloatField(default=-70, help_text="Wireless: warn when the signal is weaker than this")
+    battery_alert_percent = models.FloatField(default=40, help_text="UPS: warn when charge falls below this")
+    monitoring_enabled = models.BooleanField(default=True)
+    status = models.CharField(max_length=12, choices=STATUS_CHOICES, default="unknown")
+    readings = models.JSONField(default=dict, blank=True)
+    problem = models.CharField(max_length=200, blank=True)
+    last_error = models.CharField(max_length=255, blank=True)
+    last_seen_at = models.DateTimeField(null=True, blank=True)
+    last_checked_at = models.DateTimeField(null=True, blank=True)
+    is_demo = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["kind", "name"]
+
+    def __str__(self):
+        return self.name
+
+    @property
+    def community(self):
+        return decrypt_value(self._community)
+
+    @community.setter
+    def community(self, value):
+        self._community = encrypt_value(value)
+
+
+class ConfigTemplate(TimeStampedModel):
+    """Standard RouterOS settings written once and sent to many routers (DNS, NTP, firewall, SNMP, queues…)."""
+
+    name = models.CharField(max_length=100, unique=True)
+    description = models.CharField(max_length=255, blank=True)
+    body = models.TextField(help_text="RouterOS commands, one per line (as typed in Winbox → New Terminal)")
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name

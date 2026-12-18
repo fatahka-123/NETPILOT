@@ -7,7 +7,13 @@ The edge agent runs **at the site** and calls out to NetPilot every minute. It:
 - sends the Starlink dish's real status (signal, latency, packet loss, obstruction, speeds);
 - sends each router's health, who is online (home and Wi-Fi) and per-customer data usage;
 - applies NetPilot's instructions to the router (block or unblock a customer, change speed, add or remove Wi-Fi
-  codes, sign a device out) and reports each result back.
+  codes, sign a device out, RouterOS updates, settings templates) and reports each result back;
+- **2.6:** runs fibre-box jobs on the OLT over Telnet/SSH (authorise, remove, restart, read signal, find new boxes),
+  restarts / stows / unstows the Starlink dish, and reads wireless links, switches and UPS over SNMP (read-only).
+
+Update to 2.6 to use those: rebuild the image (`docker build -t netpilot-agent .`) and restart the container. The
+Docker image now also copies `snmp.py` and `clirun.py` next to `agent.py`. For OLTs reached over SSH, `paramiko` is
+installed by `requirements.txt` (Telnet needs nothing extra).
 
 It only runs the instructions on its allow-list, only on the routers listed in its settings, and only for the site its
 token belongs to.

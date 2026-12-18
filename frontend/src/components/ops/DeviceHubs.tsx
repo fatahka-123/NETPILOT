@@ -7,7 +7,7 @@ import { useState } from "react";
 import { Check, Copy, Plus, RefreshCw } from "lucide-react";
 import { Alert, Badge, Button, Card, ErrorState, Field, Input, Loading, Modal, PageHeader, Secret, Select, Stat, Table, Tabs, useToast } from "@/components/ui";
 import { confirmAction } from "@/components/Dialogs";
-import { get, patch, post, results } from "@/lib/api";
+import { api, get, patch, post, results } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { dt } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
@@ -41,7 +41,10 @@ export function OltsPage() {
   const routers = useApi<any>("/network/routers/?page_size=200");
   const nodes = useApi<any>("/network/nodes/?page_size=200");
   const [open, setOpen] = useState(false);
-  const empty = { name: "", brand: "vsol", router: "", target_host: "", internal_port: "161", external_port: "", snmp_version: "v2c", community: "", public_address: "", lan_ip: "", node: "" };
+  const empty = { name: "", brand: "vsol", router: "", target_host: "", internal_port: "161", external_port: "", snmp_version: "v2c", community: "", public_address: "", lan_ip: "", node: "",
+    manage_via: "cli", cli_protocol: "telnet", cli_port: "23", cli_username: "", cli_password: "", enable_password: "", gpon_frame: "0", default_vlan: "100", line_profile: "", service_profile: "", gemport: "1", smartolt_olt_id: "" };
+  const [editing, setEditing] = useState<any>(null);
+  const [cmds, setCmds] = useState<any>(null);
   const [form, setForm] = useState<any>(empty);
   const [busy, setBusy] = useState(false);
   const [made, setMade] = useState<any>(null);
@@ -50,9 +53,15 @@ export function OltsPage() {
   const pickRouter = (id: string) => { const r = results<any>(routers.data).find((x) => String(x.id) === id); setForm({ ...form, router: id, target_host: form.target_host || "" , _routerHost: r?.host || "" }); };
   const save = async (e: React.FormEvent) => {
     e.preventDefault(); setBusy(true);
-    const body: any = { ...form, internal_port: Number(form.internal_port) || 161, external_port: form.external_port ? Number(form.external_port) : null, node: form.node || null };
+    const body: any = { ...form, internal_port: Number(form.internal_port) || 161, external_port: form.external_port ? Number(form.external_port) : null, node: form.node || null,
+      cli_port: Number(form.cli_port) || 23, gpon_frame: Number(form.gpon_frame) || 0, default_vlan: Number(form.default_vlan) || 100, gemport: Number(form.gemport) || 1 };
     delete body._routerHost;
-    try { const r = await post("/ops/olts/", body); setOpen(false); setForm(empty); setMade(r); list.reload(); }
+    for (const k of ["community", "cli_password", "enable_password"]) if (!body[k]) delete body[k];
+    try {
+      if (editing) { await patch(`/ops/olts/${editing.id}/`, body); toast("Saved", "success"); setOpen(false); setEditing(null); }
+      else { const r = await post("/ops/olts/", body); setOpen(false); setForm(empty); setMade(r); }
+      list.reload();
+    }
     catch (err: any) { toast(err.message, "error"); }
     setBusy(false);
   };
@@ -68,8 +77,8 @@ export function OltsPage() {
   const all = results<any>(list.data);
   return (
     <div className="space-y-6">
-      <PageHeader title="OLTs" subtitle="Optical Line Terminals watched over SNMP (read-only) through the MikroTik router in front of them. Checked every 5 minutes."
-        actions={<div className="flex gap-2"><Button variant="outline" href="/admin/ops/olt">Fibre boxes (ONU)</Button>{manage && <Button onClick={() => { setForm(empty); setOpen(true); }} data-testid="add-olt"><Plus className="h-4 w-4" />Add OLT</Button>}</div>} />
+      <PageHeader title="OLTs" subtitle="Optical Line Terminals: watched over SNMP every 5 minutes, and used to authorise, restart and read your customers' fibre boxes."
+        actions={<div className="flex gap-2"><Button variant="outline" href="/admin/devices/guide#olt">Install guide</Button><Button variant="outline" href="/admin/ops/olt">Fibre boxes (ONU)</Button>{manage && <Button onClick={() => { setForm(empty); setOpen(true); }} data-testid="add-olt"><Plus className="h-4 w-4" />Add OLT</Button>}</div>} />
       <div className="grid gap-4 sm:grid-cols-4">
         <Stat label="OLTs" value={all.length} tone="slate" /><Stat label="Answering" value={all.filter((o) => o.status === "online").length} tone="green" />
         <Stat label="Not answering" value={all.filter((o) => o.status === "offline").length} tone="red" />
@@ -87,6 +96,8 @@ export function OltsPage() {
           <Table rows={rows} noDetails empty="No OLTs yet. Add one to start watching it." columns={[
             { key: "name", label: "Name", render: (o: any) => <span><b>{o.name}</b>{o.sys_name && <span className="block text-xs text-slate-500">{o.sys_name}</span>}</span> },
             { key: "brand_label", label: "Brand" }, { key: "router_name", label: "BNG (router)" }, { key: "lan_ip", label: "LAN IP" },
+            { key: "manage_label", label: "Configures boxes", render: (o: any) => o.manage_via === "none" ? <Badge>watch only</Badge> : o.manage_via === "smartolt" ? <Badge tone="blue">SmartOLT</Badge>
+              : <span className="text-xs">{o.cli_protocol} :{o.cli_port}{!o.has_cli_password && <Badge tone="amber">no login</Badge>}</span> },
             { key: "onus", label: "ONUs", render: (o: any) => o.onus_total == null ? "—" : <Link className="link" href={`/admin/ops/olt?olt_name=${encodeURIComponent(o.name)}`}>{o.onus_online ?? "?"} / {o.onus_total} online</Link> },
             { key: "port", label: "SNMP port (internal → external)", render: (o: any) => <span className="font-mono text-xs">{o.internal_port} → {o.external_port ?? "—"}{o.forward_set_at && <Badge tone="green">forwarded</Badge>}</span> },
             { key: "status", label: "Status", render: (o: any) => <span title={o.last_error}><Badge tone={o.status === "online" ? "green" : o.status === "offline" ? "red" : "slate"}>{o.status === "online" ? "Answering" : o.status === "offline" ? "Not answering" : "Not checked"}</Badge></span> },
@@ -97,12 +108,15 @@ export function OltsPage() {
               {manage && <Button size="sm" variant="outline" onClick={() => act(o, "forward")}>Set port forward</Button>}
               {manage && <Button size="sm" variant="outline" onClick={async () => { if (await confirmAction(`Make a new SNMP community for ${o.name}? The OLT stops answering until you set the new one on it.`)) act(o, "new-community"); }}>New community</Button>}
               <Button size="sm" variant="outline" onClick={async () => { const r = await get(`/ops/olts/${o.id}/setup/`); setInfo({ title: `Set up ${o.name}`, command: r.forward_command, olt: r.olt_command }); }}>Setup help</Button>
+              {manage && <Button size="sm" variant="outline" onClick={() => { setEditing(o); setForm({ ...empty, ...Object.fromEntries(Object.entries(o).filter(([k]) => k in empty).map(([k, v]) => [k, v == null ? "" : String(v)])), community: "", cli_password: "", enable_password: "" }); setOpen(true); }}>Edit</Button>}
+              <Button size="sm" variant="outline" onClick={async () => { try { setCmds({ olt: o, ...(await get(`/ops/olts/${o.id}/commands/`)) }); } catch (e: any) { toast(e.message, "error"); } }}>Commands{!o.commands_checked && <Badge tone="amber">check</Badge>}</Button>
+              <Button size="sm" variant="outline" href={`/admin/ops/olt?olt=${o.id}`}>Fibre boxes</Button>
             </div> },
           ]} />)}
         {rows.some((o: any) => o.last_error) && <p className="mt-3 text-xs text-slate-500">Hover a "Not answering" badge to see why.</p>}
       </Card>
 
-      <Modal open={open} onClose={() => setOpen(false)} title="Add OLT" wide>
+      <Modal open={open} onClose={() => { setOpen(false); setEditing(null); }} title={editing ? `Edit ${editing.name}` : "Add OLT"} wide>
         <form className="grid gap-3 md:grid-cols-2" onSubmit={save} data-testid="olt-form">
           <p className="text-sm text-slate-500 md:col-span-2">Register an OLT so NetPilot can poll it over SNMP through its router (BNG). If you leave the community blank, a random one is made and shown once — set it on the OLT so polling can start.</p>
           <Field label="Name *" hint="A friendly label for this OLT"><Input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
@@ -116,7 +130,25 @@ export function OltsPage() {
           <Field label="Public IP (optional)" hint="If set, NetPilot polls this directly (add :port if forwarded, e.g. 41.72.203.6:8084)"><Input value={form.public_address} onChange={(e) => setForm({ ...form, public_address: e.target.value })} /></Field>
           <Field label="OLT LAN IP *" hint="The OLT's address on the router's LAN"><Input required value={form.lan_ip} onChange={(e) => setForm({ ...form, lan_ip: e.target.value })} placeholder="192.168.1.100" /></Field>
           <Field label="Branch" hint="Optional"><Select value={form.node} onChange={(e) => setForm({ ...form, node: e.target.value })} placeholder="No branch" options={results<any>(nodes.data).map((n) => ({ value: String(n.id), label: n.name }))} /></Field>
-          <div className="flex items-end md:col-span-2"><Button type="submit" loading={busy}>Create OLT</Button></div>
+          <div className="md:col-span-2 mt-2 border-t pt-3 dark:border-white/10"><p className="font-semibold">Configuring fibre boxes</p>
+            <p className="text-xs text-slate-500">How NetPilot authorises, restarts and reads the boxes on this OLT. Behind Starlink the site agent signs in to the OLT on its LAN IP.</p></div>
+          <Field label="Configure through"><Select value={form.manage_via} onChange={(e) => setForm({ ...form, manage_via: e.target.value })} options={[{ value: "cli", label: "OLT command line (Telnet/SSH)" }, { value: "smartolt", label: "SmartOLT" }, { value: "none", label: "Watch only" }]} /></Field>
+          {form.manage_via === "cli" && <>
+            <Field label="Protocol"><Select value={form.cli_protocol} onChange={(e) => setForm({ ...form, cli_protocol: e.target.value, cli_port: e.target.value === "ssh" ? "22" : "23" })} options={[{ value: "telnet", label: "Telnet (port 23)" }, { value: "ssh", label: "SSH (port 22)" }]} /></Field>
+            <Field label="Port"><Input type="number" value={form.cli_port} onChange={(e) => setForm({ ...form, cli_port: e.target.value })} /></Field>
+            <Field label="OLT user name" hint="Make a separate OLT user for NetPilot"><Input value={form.cli_username} onChange={(e) => setForm({ ...form, cli_username: e.target.value })} autoComplete="off" /></Field>
+            <Field label="OLT password" hint={editing?.has_cli_password ? "Saved — leave blank to keep it" : "Stored encrypted"}><Input type="password" autoComplete="new-password" value={form.cli_password} onChange={(e) => setForm({ ...form, cli_password: e.target.value })} /></Field>
+            <Field label="Enable password (if the OLT asks)" hint="Blank if none"><Input type="password" autoComplete="new-password" value={form.enable_password} onChange={(e) => setForm({ ...form, enable_password: e.target.value })} /></Field>
+          </>}
+          {form.manage_via === "smartolt" && <Field label="SmartOLT OLT ID" hint="From SmartOLT → OLTs"><Input value={form.smartolt_olt_id} onChange={(e) => setForm({ ...form, smartolt_olt_id: e.target.value })} /></Field>}
+          {form.manage_via !== "none" && <>
+            <Field label="Internet VLAN (default)" hint="VLAN your MikroTik serves PPPoE on"><Input type="number" value={form.default_vlan} onChange={(e) => setForm({ ...form, default_vlan: e.target.value })} /></Field>
+            <Field label="Frame / rack" hint="Huawei frame (0) · ZTE rack (1)"><Input type="number" value={form.gpon_frame} onChange={(e) => setForm({ ...form, gpon_frame: e.target.value })} /></Field>
+            <Field label="Line profile / T-CONT profile" hint="Huawei ont-lineprofile-id · ZTE tcont profile name · V-SOL profile"><Input value={form.line_profile} onChange={(e) => setForm({ ...form, line_profile: e.target.value })} /></Field>
+            <Field label="Service profile" hint="Huawei ont-srvprofile-id"><Input value={form.service_profile} onChange={(e) => setForm({ ...form, service_profile: e.target.value })} /></Field>
+            <Field label="GEM port" hint="Usually 1"><Input type="number" value={form.gemport} onChange={(e) => setForm({ ...form, gemport: e.target.value })} /></Field>
+          </>}
+          <div className="flex items-end md:col-span-2"><Button type="submit" loading={busy}>{editing ? "Save" : "Create OLT"}</Button></div>
         </form>
       </Modal>
 
@@ -130,6 +162,9 @@ export function OltsPage() {
           <Button onClick={() => setMade(null)}>Done</Button>
         </div>}
       </Modal>
+      <Modal open={!!cmds} onClose={() => setCmds(null)} title={cmds ? `Commands NetPilot sends to ${cmds.olt.name}` : ""} wide>
+        {cmds && <OltCommands data={cmds} manage={manage} onSaved={() => { setCmds(null); list.reload(); }} />}
+      </Modal>
       <Modal open={!!info} onClose={() => setInfo(null)} title={info?.title || ""} wide>
         {info && <div className="space-y-4">
           {info.detail && <p className="text-sm">{info.detail}</p>}
@@ -139,6 +174,27 @@ export function OltsPage() {
       </Modal>
     </div>
   );
+}
+
+function OltCommands({ data, manage, onSaved }: { data: any; manage: boolean; onSaved: () => void }) {
+  const toast = useToast();
+  const [t, setT] = useState<Record<string, string>>(() => Object.fromEntries(Object.entries(data.templates).map(([k, v]: any) => [k, (v as string[]).join("\n")])));
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    setBusy(true);
+    try { await api(`/ops/olts/${data.olt.id}/commands/`, { method: "PUT", json: t }); toast("Saved — NetPilot now uses these lines", "success"); onSaved(); }
+    catch (e: any) { toast(e.message, "error"); }
+    setBusy(false);
+  };
+  return (<div className="space-y-3">
+    {data.built_in ? <Alert tone="info">{data.olt.brand_label} lines are built in and tested against the common models. Change them only if your firmware differs.</Alert>
+      : <Alert tone={data.checked ? "success" : "warning"}>{data.checked ? "Your checked lines are saved." : `${data.olt.brand_label} OLTs differ between models and firmware. Check these starting lines against your OLT's manual (or the lines your installer types by hand), then save. Until then NetPilot won't authorise or remove boxes on it.`}</Alert>}
+    <p className="text-xs text-slate-500">Values filled in for each box: {data.values.map((v: string) => `{${v}}`).join(" ")}. A line starting with <code>?bridge </code> is only sent in bridge mode.</p>
+    {Object.keys(t).map((job) => <Field key={job} label={data.labels[job] || job}>
+      <textarea className="input font-mono text-xs" rows={Math.min(12, Math.max(3, t[job].split("\n").length + 1))} value={t[job]} readOnly={!manage}
+        onChange={(e) => setT({ ...t, [job]: e.target.value })} /></Field>)}
+    {manage && <Button loading={busy} onClick={save}>Save these lines</Button>}
+  </div>);
 }
 
 /* =================================================================== Omada & Ruijie hubs */

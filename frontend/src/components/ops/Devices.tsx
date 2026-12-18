@@ -4,12 +4,13 @@
 import clsx from "clsx";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { ArrowRight, Box, CheckCircle2, Cpu, Network, Radio, RadioTower, RefreshCw, Router as RouterIcon, Satellite, Search, Server, Smartphone, Wifi } from "lucide-react";
+import { Antenna, ArrowRight, Battery, BookOpen, Box, CheckCircle2, Cpu, Network, Radio, RadioTower, RefreshCw, Router as RouterIcon, Satellite, Search, Server, Smartphone, Wifi } from "lucide-react";
 import { Badge, Button, Card, ErrorState, Loading, PageHeader } from "@/components/ui";
 import { useAuth } from "@/lib/auth";
 import { useApi } from "@/lib/hooks";
 
-const ICONS: Record<string, any> = { starlink: Satellite, router: RouterIcon, access_point: Wifi, customer_router: Smartphone, onu: Box, tr069: Cpu, olt: Server, controller: RadioTower };
+const ICONS: Record<string, any> = { starlink: Satellite, router: RouterIcon, access_point: Wifi, customer_router: Smartphone, onu: Box, tr069: Cpu, olt: Server, controller: RadioTower,
+  wireless_link: Antenna, switch: Network, ups: Battery };
 const HEALTH: Record<string, { label: string; dot: string; tone: any }> = {
   online: { label: "Online", dot: "bg-emerald-500", tone: "green" }, warning: { label: "Needs attention", dot: "bg-amber-500", tone: "amber" },
   offline: { label: "Offline", dot: "bg-red-500", tone: "red" }, unknown: { label: "Not reporting yet", dot: "bg-slate-400", tone: "slate" },
@@ -29,8 +30,8 @@ export function DevicesOverview() {
   const tot = sum.reduce((a, s) => ({ total: a.total + s.total, online: a.online + s.online, warning: a.warning + s.warning, offline: a.offline + s.offline }), { total: 0, online: 0, warning: 0, offline: 0 });
   return (
     <div className="space-y-6">
-      <PageHeader title="All devices" subtitle="Every Starlink dish, MikroTik router, access point, customer router and fibre box — how each one is doing right now."
-        actions={<div className="flex gap-2"><Button variant="outline" onClick={reload} loading={loading && !!data}><RefreshCw className="h-4 w-4" />Refresh</Button>
+      <PageHeader title="All devices" subtitle="Every Starlink dish, MikroTik router, access point, OLT, fibre box, wireless link, switch and UPS — how each one is doing right now."
+        actions={<div className="flex gap-2"><Button variant="outline" href="/admin/devices/guide"><BookOpen className="h-4 w-4" />Install guides</Button><Button variant="outline" onClick={reload} loading={loading && !!data}><RefreshCw className="h-4 w-4" />Refresh</Button>
           <Button href="/admin/devices/add"><Network className="h-4 w-4" />Add a device</Button></div>} />
       {!data ? <Loading /> : <>
         <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-5" data-testid="device-health">
@@ -83,23 +84,31 @@ export function DevicesOverview() {
 
 /* ------------------------------------------------------------------ Add a device guide */
 const ADD = [
-  { type: "starlink", title: "Starlink dish", icon: Satellite, href: "/admin/devices/starlink", button: "Add Starlink dish",
-    steps: ["Set the dish up with the Starlink app and confirm it has internet.", "Note its kit number and serial (in the Starlink app).", "Add it here, then link it to the MikroTik router it feeds."] },
-  { type: "router", title: "MikroTik router", icon: RouterIcon, href: "/admin/ops/self-install", button: "Start router setup",
-    steps: ["Plug the router into power and your Starlink (ether1).", "Follow the setup guide: it gives you one script to paste into the router.", "The router appears here as soon as it reports in."] },
-  { type: "access_point", title: "Wi-Fi access point", icon: Wifi, href: "/admin/devices/access-points", button: "Add access point",
+  { type: "starlink", title: "Starlink dish", icon: Satellite, href: "/admin/devices/starlink", button: "Add Starlink dish", guide: "starlink",
+    steps: ["Mount it with a clear sky view (Starlink app → Check for obstructions), activate it and turn on bypass mode.", "Cable the Starlink router to MikroTik ether1; note the kit number and serial.", "Add it here with its site, then restart / stow it from NetPilot when needed."] },
+  { type: "router", title: "MikroTik router", icon: RouterIcon, href: "/admin/ops/self-install", button: "Start router setup", guide: "mikrotik",
+    steps: ["Reset with no default config and update RouterOS + firmware.", "Follow the setup guide: it gives you one script to paste into the router (WAN, RADIUS tunnel, PPPoE, hotspot).", "The router appears here as soon as it reports in. Keep it updated from Router updates & templates."] },
+  { type: "agent", title: "Site agent", icon: Cpu, href: "/admin/devices/guide#agent", button: "Open the agent guide", guide: "agent",
+    steps: ["Make a token (Starlink dishes → Edge agent token).", "Run the agent on a Raspberry Pi or inside the MikroTik with your routers and dish id.", "It reports every minute and does the jobs NetPilot can't do from the internet (behind Starlink)."] },
+  { type: "access_point", title: "Wi-Fi access point", icon: Wifi, href: "/admin/devices/access-points", button: "Add access point", guide: "ap",
     steps: ["Connect it to a MikroTik port (PoE lets NetPilot restart it).", "Pick its brand (MikroTik, UniFi, Omada, Ruijie) and venue.", "NetPilot starts counting its users and watching it."] },
-  { type: "olt", title: "OLT (fibre)", icon: Server, href: "/admin/devices/olts", button: "Add OLT",
-    steps: ["Connect the OLT to your MikroTik router's LAN and give it a fixed IP.", "Add it here (brand, router, LAN IP): NetPilot makes a random SNMP community.", "Set that community on the OLT, press 'Set port forward', then 'Check now'."] },
-  { type: "controller", title: "TP-Link Omada", icon: RadioTower, href: "/admin/devices/omada", button: "Connect Omada", count: "omada",
-    steps: ["In Omada: Settings → Platform Integration → Open API → add an app (client credentials).", "Add the controller here with its URL, controller ID, client ID and secret, then Test connection.", "Import its access points, then set the Wi-Fi portal on the SSID (Hotspot & portal tab)."] },
-  { type: "controller", title: "Ruijie / Reyee Cloud", icon: Radio, href: "/admin/devices/ruijie", button: "Connect Ruijie Cloud", count: "ruijie",
-    steps: ["In Ruijie Cloud: create an Open API app (App ID + secret) or a personal access token.", "Add the account here (pick your region), then Test connection.", "Import its access points, then set the external portal on the SSID (Hotspot & portal tab)."] },
-  { type: "customer_router", title: "Customer home router", icon: Smartphone, href: "/admin/customer-routers", button: "Register customer router",
+  { type: "olt", title: "OLT (fibre)", icon: Server, href: "/admin/devices/olts", button: "Add OLT", guide: "olt",
+    steps: ["Uplink it to the MikroTik (internet VLAN + a fixed management IP) and make an OLT user for NetPilot with Telnet/SSH and SNMP on.", "Add it here: brand, router, LAN IP, login, VLAN and profiles. Check its Commands once.", "Press Check now, then Find new boxes."] },
+  { type: "onu", title: "Fibre box (ONU)", icon: Box, href: "/admin/ops/olt", button: "Add fibre box", guide: "onu",
+    steps: ["Run the drop, clean the connectors and check the light (-15 to -24 dBm).", "Plug the ONU in, then 'Find new boxes' on its OLT.", "Authorise it ON THE OLT (port, ONU number, VLAN, customer) and read its signal."] },
+  { type: "controller", title: "TP-Link Omada", icon: RadioTower, href: "/admin/devices/omada", button: "Connect Omada", count: "omada", guide: "omada",
+    steps: ["In Omada: Settings → Platform Integration → Open API → add an app (client credentials).", "Add the controller here with its URL, controller ID, client ID and secret, then Test connection.", "Import its access points, then run Automatic setup for the Wi-Fi portal."] },
+  { type: "controller", title: "Ruijie / Reyee Cloud", icon: Radio, href: "/admin/devices/ruijie", button: "Connect Ruijie Cloud", count: "ruijie", guide: "ruijie",
+    steps: ["In Ruijie Cloud: add the devices by serial, create an open SSID and an External captive portal pointing to your NetPilot portal link.", "Create an Open API app (App ID + secret), add the account here (Europe/Africa region), then Test connection.", "Import its access points: NetPilot watches and restarts them."] },
+  { type: "wireless_link", title: "Wireless link (PTP / sector)", icon: Antenna, href: "/admin/devices/links", button: "Add wireless link", guide: "links",
+    steps: ["Mount both ends with line of sight and align with the radio's signal meter (-45 to -60 dBm).", "Bridge them and switch on SNMP (read-only).", "Add both ends here: NetPilot warns when the signal weakens or the link drops."] },
+  { type: "switch", title: "Switch", icon: Network, href: "/admin/devices/links", button: "Add switch", guide: "switch",
+    steps: ["Give it a fixed IP in the site's management network.", "Switch on SNMP v2c read-only.", "Add it here: NetPilot shows ports up/down and warns if it stops answering."] },
+  { type: "ups", title: "UPS / battery", icon: Battery, href: "/admin/devices/links", button: "Add UPS", guide: "ups",
+    steps: ["Size it for 2–4 hours of dish + router + OLT + radios.", "Fit the network card, give it an IP and switch on SNMP.", "Add it here: you get an alert the moment a site runs on battery."] },
+  { type: "customer_router", title: "Customer home router", icon: Smartphone, href: "/admin/customer-routers", button: "Register customer router", guide: "customer-router",
     steps: ["Register its serial and MAC (it goes 'in stock').", "Assign it to a customer or an installation job.", "It sets itself up at the customer's home once the plan is paid."] },
-  { type: "onu", title: "Fibre box (ONU)", icon: Box, href: "/admin/ops/olt", button: "Add fibre box",
-    steps: ["Connect the ONU to the fibre and power.", "Add it by serial (or sync from SmartOLT).", "Authorise it and link it to the customer."] },
-  { type: "tr069", title: "TR-069 router", icon: Cpu, href: "/admin/ops/acs", button: "Set up TR-069",
+  { type: "tr069", title: "TR-069 router", icon: Cpu, href: "/admin/ops/acs", button: "Set up TR-069", guide: "tr069",
     steps: ["Point the router's TR-069 (ACS) address at your GenieACS.", "It shows up after its first check-in.", "Change Wi-Fi names and passwords remotely."] },
 ];
 
@@ -119,7 +128,7 @@ export function AddDevice() {
           <button key={a.title} role="radio" aria-checked={pick === a.title} onClick={() => setPick(a.title)} data-add={(a as any).count || a.type}
             className={clsx("card np-pad flex items-center gap-3 text-left transition hover:-translate-y-0.5", pick === a.title && "ring-2 ring-electric-500")}>
             <span className="rounded-xl bg-electric-50 p-3 text-electric-600 dark:bg-electric-500/10"><a.icon className="h-6 w-6" /></span>
-            <span className="flex-1"><span className="block font-semibold">{a.title}</span><span className="text-xs text-slate-500">{(a as any).count ? `${ctl((a as any).count)} connected` : `${count(a.type)} already added`}</span></span>
+            <span className="flex-1"><span className="block font-semibold">{a.title}</span><span className="text-xs text-slate-500">{(a as any).count ? `${ctl((a as any).count)} connected` : a.type === "agent" ? "Needed behind Starlink" : `${count(a.type)} already added`}</span></span>
             {pick === a.title && <CheckCircle2 className="h-5 w-5 text-electric-500" />}
           </button>))}
       </div>
@@ -127,7 +136,9 @@ export function AddDevice() {
         <Card title={`Setting up a ${sel.title.toLowerCase()}`}>
           <ol className="space-y-3" data-testid="add-steps">{sel.steps.map((s, i) => (
             <li key={i} className="flex gap-3 text-sm"><span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-electric-500 text-xs font-bold text-white">{i + 1}</span><span className="pt-0.5">{s}</span></li>))}</ol>
-          <div className="mt-5 flex gap-2"><Button href={sel.href}>{sel.button}<ArrowRight className="h-4 w-4" /></Button><Button variant="outline" href="/admin/devices">Back to all devices</Button></div>
+          <div className="mt-5 flex flex-wrap gap-2"><Button href={sel.href}>{sel.button}<ArrowRight className="h-4 w-4" /></Button>
+            <Button variant="outline" href={`/admin/devices/guide#${sel.guide}`}><BookOpen className="h-4 w-4" />Full step-by-step guide</Button>
+            <Button variant="outline" href="/admin/devices">Back to all devices</Button></div>
         </Card>)}
     </div>
   );

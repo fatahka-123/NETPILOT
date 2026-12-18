@@ -107,3 +107,12 @@ def poll_olts():
     from apps.ops.olt import poll_all
 
     return poll_all()
+
+
+@shared_task
+def poll_snmp_devices():
+    """Every 5 minutes: wireless links, switches and UPS NetPilot reaches itself (site agents send theirs every minute),
+    and alerts for sites on battery or weak links."""
+    from apps.network.snmp_devices import poll_direct
+
+    return poll_direct()

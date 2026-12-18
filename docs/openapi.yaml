@@ -31897,6 +31897,217 @@ paths:
               schema:
                 $ref: '#/components/schemas/ConfigChange'
           description: ''
+  /api/v1/network/config-templates/:
+    get:
+      operationId: v1_network_config_templates_list
+      description: Standard settings written once and sent to many routers. Preview
+        first; sending needs network.manage.
+      parameters:
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedConfigTemplateList'
+          description: ''
+    post:
+      operationId: v1_network_config_templates_create
+      description: Standard settings written once and sent to many routers. Preview
+        first; sending needs network.manage.
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConfigTemplateRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ConfigTemplateRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ConfigTemplateRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfigTemplate'
+          description: ''
+  /api/v1/network/config-templates/{id}/:
+    get:
+      operationId: v1_network_config_templates_retrieve
+      description: Standard settings written once and sent to many routers. Preview
+        first; sending needs network.manage.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this config template.
+        required: true
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfigTemplate'
+          description: ''
+    put:
+      operationId: v1_network_config_templates_update
+      description: Standard settings written once and sent to many routers. Preview
+        first; sending needs network.manage.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this config template.
+        required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConfigTemplateRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ConfigTemplateRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ConfigTemplateRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfigTemplate'
+          description: ''
+    patch:
+      operationId: v1_network_config_templates_partial_update
+      description: Standard settings written once and sent to many routers. Preview
+        first; sending needs network.manage.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this config template.
+        required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedConfigTemplateRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedConfigTemplateRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedConfigTemplateRequest'
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfigTemplate'
+          description: ''
+    delete:
+      operationId: v1_network_config_templates_destroy
+      description: Standard settings written once and sent to many routers. Preview
+        first; sending needs network.manage.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this config template.
+        required: true
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/network/config-templates/{id}/apply/:
+    post:
+      operationId: v1_network_config_templates_apply_create
+      description: '{routers: [ids], confirm: true} — without confirm it only shows
+        what would be sent.'
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this config template.
+        required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConfigTemplateRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ConfigTemplateRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ConfigTemplateRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfigTemplate'
+          description: ''
   /api/v1/network/connection-events/:
     get:
       operationId: v1_network_connection_events_list
@@ -34482,6 +34693,63 @@ paths:
               schema:
                 $ref: '#/components/schemas/Router'
           description: ''
+  /api/v1/network/routers/{id}/upkeep/:
+    get:
+      operationId: v1_network_routers_upkeep_retrieve
+      description: 'RouterOS updates and firmware. GET: last check and recent jobs.
+        POST {action: check|install|firmware}.'
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this router.
+        required: true
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Router'
+          description: ''
+    post:
+      operationId: v1_network_routers_upkeep_create
+      description: 'RouterOS updates and firmware. GET: last check and recent jobs.
+        POST {action: check|install|firmware}.'
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this router.
+        required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RouterRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/RouterRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/RouterRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Router'
+          description: ''
   /api/v1/network/self-heal/:
     get:
       operationId: v1_network_self_heal_retrieve
@@ -34528,6 +34796,363 @@ paths:
               schema:
                 type: object
                 additionalProperties: {}
+          description: ''
+  /api/v1/network/site-jobs/:
+    get:
+      operationId: v1_network_site_jobs_list
+      description: What the site agents were asked to do (OLT command lines, dish
+        restarts) and what came back.
+      parameters:
+      - in: query
+        name: action
+        schema:
+          type: string
+      - in: query
+        name: key
+        schema:
+          type: string
+      - in: query
+        name: node
+        schema:
+          type: integer
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      - in: query
+        name: status
+        schema:
+          type: string
+          enum:
+          - done
+          - failed
+          - queued
+          - sent
+          - superseded
+        description: |-
+          * `queued` - Waiting for the agent
+          * `sent` - Sent to the agent
+          * `done` - Applied
+          * `failed` - Failed
+          * `superseded` - Replaced by a newer instruction
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedSiteCommandList'
+          description: ''
+  /api/v1/network/site-jobs/{id}/:
+    get:
+      operationId: v1_network_site_jobs_retrieve
+      description: What the site agents were asked to do (OLT command lines, dish
+        restarts) and what came back.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this site command.
+        required: true
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SiteCommand'
+          description: ''
+  /api/v1/network/snmp-devices/:
+    get:
+      operationId: v1_network_snmp_devices_list
+      description: Wireless links, switches and UPS / battery systems watched over
+        SNMP.
+      parameters:
+      - in: query
+        name: kind
+        schema:
+          type: string
+          enum:
+          - other
+          - switch
+          - ups
+          - wireless_link
+        description: |-
+          * `wireless_link` - Wireless link (PTP / sector)
+          * `switch` - Switch
+          * `ups` - UPS / battery
+          * `other` - Other device
+      - in: query
+        name: node
+        schema:
+          type: integer
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - in: query
+        name: profile
+        schema:
+          type: string
+          enum:
+          - generic
+          - generic_wireless
+          - mikrotik_wireless
+          - switch
+          - ubiquiti_airmax
+          - ups_apc
+          - ups_standard
+        description: |-
+          * `ubiquiti_airmax` - Ubiquiti airMAX (airFiber / NanoBeam / LiteBeam / PowerBeam / Rocket)
+          * `mikrotik_wireless` - MikroTik wireless (wAP / LHG / SXT / NetMetal)
+          * `generic_wireless` - Other wireless (Cambium, Mimosa, Tenda…)
+          * `switch` - Managed switch (any brand)
+          * `ups_standard` - UPS (standard UPS-MIB)
+          * `ups_apc` - APC UPS (network card)
+          * `generic` - Any SNMP device
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      - in: query
+        name: status
+        schema:
+          type: string
+          enum:
+          - degraded
+          - maintenance
+          - offline
+          - online
+          - unknown
+        description: |-
+          * `online` - Online
+          * `offline` - Offline
+          * `degraded` - Degraded
+          * `unknown` - Unknown
+          * `maintenance` - Maintenance
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedSnmpDeviceList'
+          description: ''
+    post:
+      operationId: v1_network_snmp_devices_create
+      description: Wireless links, switches and UPS / battery systems watched over
+        SNMP.
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SnmpDeviceRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/SnmpDeviceRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/SnmpDeviceRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SnmpDevice'
+          description: ''
+  /api/v1/network/snmp-devices/{id}/:
+    get:
+      operationId: v1_network_snmp_devices_retrieve
+      description: Wireless links, switches and UPS / battery systems watched over
+        SNMP.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this snmp device.
+        required: true
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SnmpDevice'
+          description: ''
+    put:
+      operationId: v1_network_snmp_devices_update
+      description: Wireless links, switches and UPS / battery systems watched over
+        SNMP.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this snmp device.
+        required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SnmpDeviceRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/SnmpDeviceRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/SnmpDeviceRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SnmpDevice'
+          description: ''
+    patch:
+      operationId: v1_network_snmp_devices_partial_update
+      description: Wireless links, switches and UPS / battery systems watched over
+        SNMP.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this snmp device.
+        required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedSnmpDeviceRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedSnmpDeviceRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedSnmpDeviceRequest'
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SnmpDevice'
+          description: ''
+    delete:
+      operationId: v1_network_snmp_devices_destroy
+      description: Wireless links, switches and UPS / battery systems watched over
+        SNMP.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this snmp device.
+        required: true
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/network/snmp-devices/{id}/check/:
+    post:
+      operationId: v1_network_snmp_devices_check_create
+      description: Wireless links, switches and UPS / battery systems watched over
+        SNMP.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this snmp device.
+        required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SnmpDeviceRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/SnmpDeviceRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/SnmpDeviceRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SnmpDevice'
           description: ''
   /api/v1/network/speed-check/:
     get:
@@ -34770,6 +35395,41 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/v1/network/starlink/{id}/control/:
+    post:
+      operationId: v1_network_starlink_control_create
+      description: Restart, stow or unstow the dish (through the site agent next to
+        it).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this starlink terminal.
+        required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StarlinkTerminalRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/StarlinkTerminalRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/StarlinkTerminalRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StarlinkTerminal'
+          description: ''
   /api/v1/network/starlink/{id}/history/:
     get:
       operationId: v1_network_starlink_history_retrieve
@@ -40788,6 +41448,98 @@ paths:
               schema:
                 $ref: '#/components/schemas/OLT'
           description: ''
+  /api/v1/ops/olts/{id}/commands/:
+    get:
+      operationId: v1_ops_olts_commands_retrieve
+      description: The command lines NetPilot sends to this OLT for each job (built-in
+        for Huawei/ZTE; yours for others).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this olt.
+        required: true
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OLT'
+          description: ''
+    put:
+      operationId: v1_ops_olts_commands_update
+      description: The command lines NetPilot sends to this OLT for each job (built-in
+        for Huawei/ZTE; yours for others).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this olt.
+        required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OLTRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/OLTRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/OLTRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OLT'
+          description: ''
+  /api/v1/ops/olts/{id}/find-new/:
+    post:
+      operationId: v1_ops_olts_find_new_create
+      description: Ask the OLT which fibre boxes are plugged in but not authorised
+        yet.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this olt.
+        required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OLTRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/OLTRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/OLTRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OLT'
+          description: ''
   /api/v1/ops/olts/{id}/forward/:
     post:
       operationId: v1_ops_olts_forward_create
@@ -40894,6 +41646,10 @@ paths:
         public_queryset     optional callable filtering what anonymous users see.
         audit_category      audit log category.
       parameters:
+      - in: query
+        name: olt
+        schema:
+          type: integer
       - in: query
         name: olt_name
         schema:
@@ -41125,16 +41881,43 @@ paths:
   /api/v1/ops/onus/{id}/authorize/:
     post:
       operationId: v1_ops_onus_authorize_create
-      description: |-
-        Opinionated ModelViewSet. Subclasses set ``module`` and optionally:
-
-        owner_field         ORM path from the model to the owning User (e.g. "customer__user").
-        owner_actions       actions an owner may perform on their own rows.
-        owner_create        whether owners may create rows (owner is set via ``set_owner``).
-        view_code / manage_code override the default "<module>.view" / "<module>.manage".
-        public_actions      actions available without authentication (e.g. public catalog list).
-        public_queryset     optional callable filtering what anonymous users see.
-        audit_category      audit log category.
+      description: 'Authorise the box ON THE OLT (not just in NetPilot): serial, port,
+        ONU number, VLAN and customer.'
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this optical unit.
+        required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OpticalUnitRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/OpticalUnitRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/OpticalUnitRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpticalUnit'
+          description: ''
+  /api/v1/ops/onus/{id}/job/:
+    post:
+      operationId: v1_ops_onus_job_create
+      description: 'Run a job for this box on its OLT: authorize, remove, reboot,
+        signal. ``preview: true`` only shows the lines.'
       parameters:
       - in: path
         name: id
@@ -43082,6 +43865,41 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/v1/ops/router-backups/{id}/restore/:
+    post:
+      operationId: v1_ops_router_backups_restore_create
+      description: 'Put back what''s missing from this backup (nothing existing is
+        removed). ``confirm: true`` to send it.'
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this router config backup.
+        required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RouterConfigBackupRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/RouterConfigBackupRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/RouterConfigBackupRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RouterConfigBackup'
+          description: ''
   /api/v1/ops/router-backups/{id}/script/:
     get:
       operationId: v1_ops_router_backups_script_retrieve
@@ -60333,6 +61151,14 @@ components:
         * `waiting` - Waiting for agent
         * `active` - Active
         * `closed` - Closed
+    CliProtocolEnum:
+      enum:
+      - telnet
+      - ssh
+      type: string
+      description: |-
+        * `telnet` - Telnet
+        * `ssh` - SSH
     ClientInquiry:
       type: object
       properties:
@@ -61194,6 +62020,66 @@ components:
         * `applied` - Applied
         * `failed` - Failed
         * `rolled_back` - Rolled back
+    ConfigTemplate:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        public_id:
+          type: string
+          format: uuid
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+        is_demo:
+          type: boolean
+          readOnly: true
+        name:
+          type: string
+          maxLength: 100
+        description:
+          type: string
+          maxLength: 255
+        body:
+          type: string
+          description: RouterOS commands, one per line (as typed in Winbox → New Terminal)
+        created_by:
+          type: integer
+          readOnly: true
+          nullable: true
+      required:
+      - body
+      - created_at
+      - created_by
+      - id
+      - is_demo
+      - name
+      - public_id
+      - updated_at
+    ConfigTemplateRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        description:
+          type: string
+          maxLength: 255
+        body:
+          type: string
+          minLength: 1
+          description: RouterOS commands, one per line (as typed in Winbox → New Terminal)
+      required:
+      - body
+      - name
     ConnectionEvent:
       type: object
       properties:
@@ -66325,7 +67211,7 @@ components:
           type: string
           maxLength: 100
         mode:
-          $ref: '#/components/schemas/ModeEnum'
+          $ref: '#/components/schemas/IntegrationConfigModeEnum'
         status:
           allOf:
           - $ref: '#/components/schemas/IntegrationConfigStatusEnum'
@@ -66400,6 +67286,18 @@ components:
         * `entertainment` - Entertainment provider
         * `conferencing` - Live class conferencing
         * `dns_filter` - DNS filtering
+    IntegrationConfigModeEnum:
+      enum:
+      - disabled
+      - demo
+      - sandbox
+      - live
+      type: string
+      description: |-
+        * `disabled` - Disabled
+        * `demo` - Demo (simulated)
+        * `sandbox` - Sandbox
+        * `live` - Live
     IntegrationConfigRequest:
       type: object
       properties:
@@ -66412,7 +67310,7 @@ components:
           minLength: 1
           maxLength: 100
         mode:
-          $ref: '#/components/schemas/ModeEnum'
+          $ref: '#/components/schemas/IntegrationConfigModeEnum'
         config:
           description: Non-secret settings
         setup_instructions:
@@ -68737,6 +69635,16 @@ components:
       required:
       - name
       - next_due
+    ManageViaEnum:
+      enum:
+      - cli
+      - smartolt
+      - none
+      type: string
+      description: |-
+        * `cli` - OLT command line (via the site agent)
+        * `smartolt` - SmartOLT
+        * `none` - Watch only
     ManagedDevice:
       type: object
       properties:
@@ -69092,18 +70000,6 @@ components:
         * `disconnects` - Repeated disconnections
         * `upstream` - Upstream outage
         * `suspicious` - Suspicious activity
-    ModeEnum:
-      enum:
-      - disabled
-      - demo
-      - sandbox
-      - live
-      type: string
-      description: |-
-        * `disabled` - Disabled
-        * `demo` - Demo (simulated)
-        * `sandbox` - Sandbox
-        * `live` - Live
     NetworkAlert:
       type: object
       properties:
@@ -69687,6 +70583,15 @@ components:
         id:
           type: integer
           readOnly: true
+        has_cli_password:
+          type: string
+          readOnly: true
+        manage_label:
+          type: string
+          readOnly: true
+        commands_checked:
+          type: string
+          readOnly: true
         has_community:
           type: string
           readOnly: true
@@ -69805,6 +70710,43 @@ components:
           format: date-time
           readOnly: true
           nullable: true
+        manage_via:
+          $ref: '#/components/schemas/ManageViaEnum'
+        cli_protocol:
+          $ref: '#/components/schemas/CliProtocolEnum'
+        cli_port:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+        cli_username:
+          type: string
+          maxLength: 64
+        gpon_frame:
+          type: integer
+          maximum: 32767
+          minimum: 0
+          description: Huawei frame / ZTE rack (usually 0 / 1)
+        default_vlan:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+        line_profile:
+          type: string
+          description: Huawei ont-lineprofile-id / ZTE tcont profile / V-SOL profile
+          maxLength: 60
+        service_profile:
+          type: string
+          description: Huawei ont-srvprofile-id
+          maxLength: 60
+        gemport:
+          type: integer
+          maximum: 32767
+          minimum: 0
+        cli_templates:
+          description: Your own command lines per job (overrides)
+        smartolt_olt_id:
+          type: string
+          maxLength: 40
         router:
           type: integer
           description: The BNG router in front of the OLT
@@ -69814,8 +70756,10 @@ components:
           description: Branch / site
       required:
       - brand_label
+      - commands_checked
       - created_at
       - forward_set_at
+      - has_cli_password
       - has_community
       - id
       - is_demo
@@ -69823,6 +70767,7 @@ components:
       - last_checked_at
       - last_error
       - last_seen_at
+      - manage_label
       - name
       - node_name
       - onus_online
@@ -69841,6 +70786,12 @@ components:
       type: object
       properties:
         community:
+          type: string
+          writeOnly: true
+        cli_password:
+          type: string
+          writeOnly: true
+        enable_password:
           type: string
           writeOnly: true
         name:
@@ -69889,6 +70840,43 @@ components:
           description: 'Override: the state value that means online'
         monitoring_enabled:
           type: boolean
+        manage_via:
+          $ref: '#/components/schemas/ManageViaEnum'
+        cli_protocol:
+          $ref: '#/components/schemas/CliProtocolEnum'
+        cli_port:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+        cli_username:
+          type: string
+          maxLength: 64
+        gpon_frame:
+          type: integer
+          maximum: 32767
+          minimum: 0
+          description: Huawei frame / ZTE rack (usually 0 / 1)
+        default_vlan:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+        line_profile:
+          type: string
+          description: Huawei ont-lineprofile-id / ZTE tcont profile / V-SOL profile
+          maxLength: 60
+        service_profile:
+          type: string
+          description: Huawei ont-srvprofile-id
+          maxLength: 60
+        gemport:
+          type: integer
+          maximum: 32767
+          minimum: 0
+        cli_templates:
+          description: Your own command lines per job (overrides)
+        smartolt_olt_id:
+          type: string
+          maxLength: 40
         router:
           type: integer
           description: The BNG router in front of the OLT
@@ -69917,6 +70905,10 @@ components:
           type: integer
           readOnly: true
         customer_name:
+          type: string
+          readOnly: true
+          default: ''
+        olt_label:
           type: string
           readOnly: true
           default: ''
@@ -69969,6 +70961,34 @@ components:
           type: string
           format: date-time
           nullable: true
+        onu_id:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+          nullable: true
+          description: ONU number on its PON port
+        onu_type:
+          type: string
+          description: ONU type / profile name on the OLT
+          maxLength: 60
+        mode:
+          $ref: '#/components/schemas/OpticalUnitModeEnum'
+        external_id:
+          type: string
+          readOnly: true
+          description: SmartOLT's id for this ONU
+        job_state:
+          type: string
+          readOnly: true
+          description: 'Last OLT job: waiting / done / failed'
+        job_detail:
+          type: string
+          readOnly: true
+        job_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
         customer:
           type: integer
           nullable: true
@@ -69976,15 +70996,31 @@ components:
           type: integer
           readOnly: true
           nullable: true
+        olt:
+          type: integer
+          nullable: true
       required:
       - authorized_by
       - created_at
       - customer_name
+      - external_id
       - id
       - is_demo
+      - job_at
+      - job_detail
+      - job_state
+      - olt_label
       - public_id
       - serial
       - updated_at
+    OpticalUnitModeEnum:
+      enum:
+      - bridge
+      - router
+      type: string
+      description: |-
+        * `bridge` - Bridge (customer router does PPPoE)
+        * `router` - Router (ONU does PPPoE)
     OpticalUnitRequest:
       type: object
       properties:
@@ -70023,7 +71059,22 @@ components:
           type: string
           format: date-time
           nullable: true
+        onu_id:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+          nullable: true
+          description: ONU number on its PON port
+        onu_type:
+          type: string
+          description: ONU type / profile name on the OLT
+          maxLength: 60
+        mode:
+          $ref: '#/components/schemas/OpticalUnitModeEnum'
         customer:
+          type: integer
+          nullable: true
+        olt:
           type: integer
           nullable: true
       required:
@@ -71175,6 +72226,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ConfigChange'
+    PaginatedConfigTemplateList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConfigTemplate'
     PaginatedConnectionEventList:
       type: object
       required:
@@ -74326,6 +75400,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ShopSale'
+    PaginatedSiteCommandList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/SiteCommand'
     PaginatedSitePageList:
       type: object
       required:
@@ -74441,6 +75538,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/SmsGroup'
+    PaginatedSnmpDeviceList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/SnmpDevice'
     PaginatedSpeedTestList:
       type: object
       required:
@@ -76201,6 +77321,20 @@ components:
           type: boolean
         router:
           type: integer
+    PatchedConfigTemplateRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        description:
+          type: string
+          maxLength: 255
+        body:
+          type: string
+          minLength: 1
+          description: RouterOS commands, one per line (as typed in Winbox → New Terminal)
     PatchedContentCategoryRequest:
       type: object
       properties:
@@ -77180,7 +78314,7 @@ components:
           minLength: 1
           maxLength: 100
         mode:
-          $ref: '#/components/schemas/ModeEnum'
+          $ref: '#/components/schemas/IntegrationConfigModeEnum'
         config:
           description: Non-secret settings
         setup_instructions:
@@ -77834,6 +78968,12 @@ components:
         community:
           type: string
           writeOnly: true
+        cli_password:
+          type: string
+          writeOnly: true
+        enable_password:
+          type: string
+          writeOnly: true
         name:
           type: string
           minLength: 1
@@ -77880,6 +79020,43 @@ components:
           description: 'Override: the state value that means online'
         monitoring_enabled:
           type: boolean
+        manage_via:
+          $ref: '#/components/schemas/ManageViaEnum'
+        cli_protocol:
+          $ref: '#/components/schemas/CliProtocolEnum'
+        cli_port:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+        cli_username:
+          type: string
+          maxLength: 64
+        gpon_frame:
+          type: integer
+          maximum: 32767
+          minimum: 0
+          description: Huawei frame / ZTE rack (usually 0 / 1)
+        default_vlan:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+        line_profile:
+          type: string
+          description: Huawei ont-lineprofile-id / ZTE tcont profile / V-SOL profile
+          maxLength: 60
+        service_profile:
+          type: string
+          description: Huawei ont-srvprofile-id
+          maxLength: 60
+        gemport:
+          type: integer
+          maximum: 32767
+          minimum: 0
+        cli_templates:
+          description: Your own command lines per job (overrides)
+        smartolt_olt_id:
+          type: string
+          maxLength: 40
         router:
           type: integer
           description: The BNG router in front of the OLT
@@ -77925,7 +79102,22 @@ components:
           type: string
           format: date-time
           nullable: true
+        onu_id:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+          nullable: true
+          description: ONU number on its PON port
+        onu_type:
+          type: string
+          description: ONU type / profile name on the OLT
+          maxLength: 60
+        mode:
+          $ref: '#/components/schemas/OpticalUnitModeEnum'
         customer:
+          type: integer
+          nullable: true
+        olt:
           type: integer
           nullable: true
     PatchedOrderRequest:
@@ -79085,6 +80277,57 @@ components:
         description:
           type: string
           maxLength: 255
+    PatchedSnmpDeviceRequest:
+      type: object
+      properties:
+        community:
+          type: string
+          writeOnly: true
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        kind:
+          $ref: '#/components/schemas/SnmpDeviceKindEnum'
+        profile:
+          $ref: '#/components/schemas/ProfileEnum'
+        reach:
+          $ref: '#/components/schemas/ReachEnum'
+        host:
+          type: string
+          minLength: 1
+          description: Device address (LAN IP for the site agent)
+          maxLength: 120
+        snmp_port:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+        extra_oids:
+          description: 'Extra readings: {"Label": "1.3.6..."}'
+        link_peer:
+          type: string
+          description: 'Wireless link: the far end (e.g. ''Tower B'')'
+          maxLength: 100
+        signal_alert_dbm:
+          type: number
+          format: double
+          description: 'Wireless: warn when the signal is weaker than this'
+        battery_alert_percent:
+          type: number
+          format: double
+          description: 'UPS: warn when charge falls below this'
+        monitoring_enabled:
+          type: boolean
+        is_demo:
+          type: boolean
+        node:
+          type: integer
+          nullable: true
+          description: Site — its agent polls the device
+        router:
+          type: integer
+          nullable: true
+          description: Router it hangs off (optional)
     PatchedStaffNoteRequest:
       type: object
       properties:
@@ -79195,6 +80438,10 @@ components:
         loss_alert_percent:
           type: number
           format: double
+        obstruction_alert_percent:
+          type: number
+          format: double
+          description: Warn when the sky view is blocked more than this
         node:
           type: integer
           nullable: true
@@ -80531,6 +81778,24 @@ components:
       - category
       - name
       - provider
+    ProfileEnum:
+      enum:
+      - ubiquiti_airmax
+      - mikrotik_wireless
+      - generic_wireless
+      - switch
+      - ups_standard
+      - ups_apc
+      - generic
+      type: string
+      description: |-
+        * `ubiquiti_airmax` - Ubiquiti airMAX (airFiber / NanoBeam / LiteBeam / PowerBeam / Rocket)
+        * `mikrotik_wireless` - MikroTik wireless (wAP / LHG / SXT / NetMetal)
+        * `generic_wireless` - Other wireless (Cambium, Mimosa, Tenda…)
+        * `switch` - Managed switch (any brand)
+        * `ups_standard` - UPS (standard UPS-MIB)
+        * `ups_apc` - APC UPS (network card)
+        * `generic` - Any SNMP device
     Promotion:
       type: object
       properties:
@@ -81914,6 +83179,14 @@ components:
       - public_id
       - updated_at
       - username
+    ReachEnum:
+      enum:
+      - agent
+      - direct
+      type: string
+      description: |-
+        * `agent` - Through the site agent (behind Starlink)
+        * `direct` - Directly from NetPilot
     ReasonDd7Enum:
       enum:
       - price
@@ -85064,6 +86337,89 @@ components:
         * `paid` - Paid
         * `waiting` - Waiting for M-Pesa
         * `void` - Cancelled
+    SiteCommand:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        node_name:
+          type: string
+          readOnly: true
+          default: ''
+        by_name:
+          type: string
+          readOnly: true
+          default: ''
+        public_id:
+          type: string
+          format: uuid
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+        is_demo:
+          type: boolean
+          readOnly: true
+        action:
+          type: string
+          maxLength: 30
+        key:
+          type: string
+          description: What it is about, e.g. onu:12:authorize
+          maxLength: 120
+        label:
+          type: string
+          maxLength: 160
+        status:
+          $ref: '#/components/schemas/SiteCommandStatusEnum'
+        attempts:
+          type: integer
+          maximum: 32767
+          minimum: 0
+        sent_at:
+          type: string
+          format: date-time
+          nullable: true
+        done_at:
+          type: string
+          format: date-time
+          nullable: true
+        result: {}
+        node:
+          type: integer
+          nullable: true
+        by:
+          type: integer
+          nullable: true
+      required:
+      - action
+      - by_name
+      - created_at
+      - id
+      - is_demo
+      - node_name
+      - public_id
+      - updated_at
+    SiteCommandStatusEnum:
+      enum:
+      - queued
+      - sent
+      - done
+      - failed
+      - superseded
+      type: string
+      description: |-
+        * `queued` - Waiting for the agent
+        * `sent` - Sent to the agent
+        * `done` - Applied
+        * `failed` - Failed
+        * `superseded` - Replaced by a newer instruction
     SitePage:
       type: object
       properties:
@@ -85494,6 +86850,185 @@ components:
           type: string
           maxLength: 255
       required:
+      - name
+    SnmpDevice:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        has_community:
+          type: string
+          readOnly: true
+        kind_label:
+          type: string
+          readOnly: true
+        profile_label:
+          type: string
+          readOnly: true
+        node_name:
+          type: string
+          readOnly: true
+          default: ''
+        public_id:
+          type: string
+          format: uuid
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+        name:
+          type: string
+          maxLength: 100
+        kind:
+          $ref: '#/components/schemas/SnmpDeviceKindEnum'
+        profile:
+          $ref: '#/components/schemas/ProfileEnum'
+        reach:
+          $ref: '#/components/schemas/ReachEnum'
+        host:
+          type: string
+          description: Device address (LAN IP for the site agent)
+          maxLength: 120
+        snmp_port:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+        extra_oids:
+          description: 'Extra readings: {"Label": "1.3.6..."}'
+        link_peer:
+          type: string
+          description: 'Wireless link: the far end (e.g. ''Tower B'')'
+          maxLength: 100
+        signal_alert_dbm:
+          type: number
+          format: double
+          description: 'Wireless: warn when the signal is weaker than this'
+        battery_alert_percent:
+          type: number
+          format: double
+          description: 'UPS: warn when charge falls below this'
+        monitoring_enabled:
+          type: boolean
+        status:
+          allOf:
+          - $ref: '#/components/schemas/StatusCecEnum'
+          readOnly: true
+        readings:
+          readOnly: true
+        problem:
+          type: string
+          readOnly: true
+        last_error:
+          type: string
+          readOnly: true
+        last_seen_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        last_checked_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        is_demo:
+          type: boolean
+        node:
+          type: integer
+          nullable: true
+          description: Site — its agent polls the device
+        router:
+          type: integer
+          nullable: true
+          description: Router it hangs off (optional)
+      required:
+      - created_at
+      - has_community
+      - host
+      - id
+      - kind_label
+      - last_checked_at
+      - last_error
+      - last_seen_at
+      - name
+      - node_name
+      - problem
+      - profile_label
+      - public_id
+      - readings
+      - status
+      - updated_at
+    SnmpDeviceKindEnum:
+      enum:
+      - wireless_link
+      - switch
+      - ups
+      - other
+      type: string
+      description: |-
+        * `wireless_link` - Wireless link (PTP / sector)
+        * `switch` - Switch
+        * `ups` - UPS / battery
+        * `other` - Other device
+    SnmpDeviceRequest:
+      type: object
+      properties:
+        community:
+          type: string
+          writeOnly: true
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        kind:
+          $ref: '#/components/schemas/SnmpDeviceKindEnum'
+        profile:
+          $ref: '#/components/schemas/ProfileEnum'
+        reach:
+          $ref: '#/components/schemas/ReachEnum'
+        host:
+          type: string
+          minLength: 1
+          description: Device address (LAN IP for the site agent)
+          maxLength: 120
+        snmp_port:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+        extra_oids:
+          description: 'Extra readings: {"Label": "1.3.6..."}'
+        link_peer:
+          type: string
+          description: 'Wireless link: the far end (e.g. ''Tower B'')'
+          maxLength: 100
+        signal_alert_dbm:
+          type: number
+          format: double
+          description: 'Wireless: warn when the signal is weaker than this'
+        battery_alert_percent:
+          type: number
+          format: double
+          description: 'UPS: warn when charge falls below this'
+        monitoring_enabled:
+          type: boolean
+        is_demo:
+          type: boolean
+        node:
+          type: integer
+          nullable: true
+          description: Site — its agent polls the device
+        router:
+          type: integer
+          nullable: true
+          description: Router it hangs off (optional)
+      required:
+      - host
       - name
     SnmpVersionEnum:
       enum:
@@ -86013,6 +87548,10 @@ components:
         loss_alert_percent:
           type: number
           format: double
+        obstruction_alert_percent:
+          type: number
+          format: double
+          description: Warn when the sky view is blocked more than this
         node:
           type: integer
           nullable: true
@@ -86060,6 +87599,10 @@ components:
         loss_alert_percent:
           type: number
           format: double
+        obstruction_alert_percent:
+          type: number
+          format: double
+          description: Warn when the sky view is blocked more than this
         node:
           type: integer
           nullable: true

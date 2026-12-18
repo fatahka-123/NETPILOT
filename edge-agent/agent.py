@@ -9,7 +9,11 @@ on the same network) and calls OUT to NetPilot every minute:
   * Starlink — dish status from its local gRPC API (192.168.100.1:9200, `starlink-grpc-tools`); only real readings;
   * routers — health, who is online (PPPoE + Wi-Fi), which home logins exist, and per-customer data usage;
   * instructions — NetPilot's reply carries changes to apply (block/unblock a customer, change speed, add or remove
-    a Wi-Fi code, sign a device out). The agent applies them to the router and reports each result.
+    a Wi-Fi code, sign a device out, update RouterOS, send a settings template). The agent applies them to the router
+    and reports each result;
+  * site jobs (2.6) — run command lines on the OLT over Telnet/SSH (authorise / remove / restart a fibre box, read its
+    signal, find new boxes) and restart or stow the Starlink dish;
+  * SNMP (2.6) — reads the wireless links, switches and UPS NetPilot lists (read-only) and sends the readings.
 
 The agent only runs the instructions on its allow-list, only on the routers configured here, and only for the site its
 token belongs to.
@@ -72,11 +76,13 @@ def collect_starlink():
     return [{"terminal_id": int(terminal), "metrics": {k: v for k, v in metrics.items() if v is not None}}]
 
 
-VERSION = "2.5"
+VERSION = "2.6"
 ALLOWED = {"upsert_ppp_secret", "set_ppp_secret_disabled", "remove_ppp_secret", "kick_active_session", "ensure_ppp_profile",
            "ensure_hotspot_profile", "upsert_hotspot_user", "remove_hotspot_user", "kick_hotspot_device",
            "replace_policy_rules", "poe_cycle", "add_ip_binding", "remove_ip_binding", "set_hotspot_enabled", "reboot",
-           "read_path", "lb_apply", "lb_remove", "apply_tagged", "remove_walled_garden"}
+           "read_path", "lb_apply", "lb_remove", "apply_tagged", "remove_walled_garden", "run_script", "check_update",
+           "install_update", "routerboard_upgrade"}
+SITE_ALLOWED = {"olt_cli", "starlink_reboot", "starlink_stow", "starlink_unstow"}
 READABLE = {"ip/pool", "ip/address", "ip/dhcp-server/lease", "ip/arp", "ip/route", "ip/neighbor", "ip/firewall/nat",
             "ppp/active", "ppp/secret", "ppp/profile", "ip/hotspot", "ip/hotspot/active", "ip/hotspot/user",
             "ip/hotspot/ip-binding", "ip/hotspot/host", "queue/simple", "queue/tree", "interface", "interface/bridge",
@@ -407,6 +413,59 @@ class Router:
                          for k, v in dict(r).items() if not k.startswith(".")})
         return json.dumps(rows, default=str)
 
+    # ---- upkeep: the same RouterOS steps as NetPilot's apps/network/routeros_jobs.py (keep them in step)
+    def run_script(self, job_id, source):
+        name = f"netpilot-job-{job_id}"
+        wrapped = [":local npFailed 0"]
+        for line in str(source).splitlines():
+            s = line.strip()
+            if s and not s.startswith("#"):
+                wrapped.append(":do {" + s + "} on-error={:set npFailed ($npFailed + 1)}")
+        wrapped.append(':log info ("NetPilot job ' + str(job_id) + ' finished, failed lines: " . $npFailed)')
+        scripts = self.p("system", "script")
+        for old in list(scripts):
+            if old.get("name") == name:
+                scripts.remove(old[".id"])
+        scripts.add(name=name, source="\n".join(wrapped), policy="read,write,test")
+        try:
+            row = next(r for r in scripts if r.get("name") == name)
+            tuple(self.api("/system/script/run", **{".id": row[".id"]}))
+        finally:
+            for old in list(scripts):
+                if old.get("name") == name:
+                    scripts.remove(old[".id"])
+        return f"{len(wrapped) - 2} line(s) sent; see the router's log for any that failed"
+
+    def check_update(self, channel="stable"):
+        upd = self.p("system", "package", "update")
+        row = next(iter(upd), {})
+        if row.get("channel") != channel:
+            upd.update(channel=channel)
+        try:
+            tuple(self.api("/system/package/update/check-for-updates"))
+        except Exception:  # noqa: BLE001
+            pass
+        row = next(iter(self.p("system", "package", "update")), {})
+        rb = next(iter(self.p("system", "routerboard")), {})
+        return json.dumps({"installed": row.get("installed-version"), "latest": row.get("latest-version"), "status": row.get("status"),
+                           "channel": row.get("channel"), "firmware": rb.get("current-firmware"),
+                           "firmware_latest": rb.get("upgrade-firmware")})
+
+    def install_update(self):
+        try:
+            tuple(self.api("/system/package/update/install"))
+        except Exception:  # noqa: BLE001 — the router restarts
+            pass
+        return "installing; the router restarts by itself (2-5 minutes)"
+
+    def routerboard_upgrade(self):
+        tuple(self.api("/system/routerboard/upgrade"))
+        try:
+            tuple(self.api("/system/reboot"))
+        except Exception:  # noqa: BLE001
+            pass
+        return "firmware upgraded; restarting to finish"
+
     def poe_cycle(self, port):
         """Restart the device this PoE port powers (an access point): power off 5 s, then back on."""
         eth = self.p("interface", "ethernet")
@@ -606,6 +665,82 @@ def apply(commands):
     return results
 
 
+# ---- jobs for the site itself (not a router): OLT command lines and the Starlink dish
+def olt_cli(args):
+    from clirun import run
+
+    ok, out = run(args["host"], args.get("port", 23), args.get("protocol", "telnet"), args.get("username", ""),
+                  args.get("password", ""), args.get("lines") or [], enable_password=args.get("enable_password", ""))
+    return ok, out
+
+
+def starlink_job(action, args):
+    """Restart / stow / unstow through the dish's local gRPC API (as starlink-grpc-tools' dish_control.py does)."""
+    import grpc
+    from yagrc import reflector as yagrc_reflector  # installed with starlink-grpc-tools
+
+    reflector = yagrc_reflector.GrpcReflectionClient()
+    with grpc.insecure_channel(f"{args.get('dish') or '192.168.100.1'}:9200") as channel:
+        reflector.load_protocols(channel, symbols=["SpaceX.API.Device.Device"])
+        stub = reflector.service_stub_class("SpaceX.API.Device.Device")(channel)
+        request_class = reflector.message_class("SpaceX.API.Device.Request")
+        if action == "starlink_reboot":
+            stub.Handle(request_class(reboot={}), timeout=10)
+            return True, "dish restarting (back in 2-5 minutes)"
+        unstow = action == "starlink_unstow"
+        stub.Handle(request_class(dish_stow={"unstow": True} if unstow else {}), timeout=10)
+        return True, "dish unstowed (back to work)" if unstow else "dish stowing (lying flat)"
+
+
+def apply_site(commands):
+    results = []
+    for cmd in commands:
+        action, args = cmd.get("action"), cmd.get("args") or {}
+        if action not in SITE_ALLOWED:
+            results.append({"id": cmd.get("id"), "ok": False, "error": f"action {action} not allowed"})
+            continue
+        try:
+            ok, detail = olt_cli(args) if action == "olt_cli" else starlink_job(action, args)
+            results.append({"id": cmd["id"], "ok": bool(ok), "detail": str(detail)[-15000:]})
+        except Exception as exc:  # noqa: BLE001
+            results.append({"id": cmd["id"], "ok": False, "error": str(exc)[:300]})
+    return results
+
+
+SNMP_WATCH = []  # devices NetPilot asked us to read (wireless links, switches, UPS), from its last reply
+
+
+def read_snmp():
+    """Read every device on the watch list (read-only SNMP v2c)."""
+    from snmp import SnmpClient
+
+    out = []
+    for d in SNMP_WATCH[:100]:
+        try:
+            c = SnmpClient(d["host"], d.get("port", 161), d.get("community", "public"), timeout=2)
+            got = {}
+            names = list((d.get("get") or {}).items())
+            for i in range(0, len(names), 10):
+                chunk = names[i:i + 10]
+                try:
+                    ans = c.get(*[o for _, o in chunk])
+                except Exception:  # noqa: BLE001 — some devices refuse a request with an unknown OID: ask one by one
+                    ans = {}
+                    for _, o in chunk:
+                        try:
+                            ans.update(c.get(o))
+                        except Exception:  # noqa: BLE001
+                            pass
+                got.update({n: ans[o] for n, o in chunk if ans.get(o) is not None})
+            if not got:
+                raise ValueError("no answer (check the SNMP community / that SNMP is on)")
+            walks = {n: [v for _, v in c.walk(o, limit=512)] for n, o in (d.get("walk") or {}).items()}
+            out.append({"id": d["id"], "ok": True, "get": got, "walk": walks})
+        except Exception as exc:  # noqa: BLE001
+            out.append({"id": d.get("id"), "ok": False, "error": str(exc)[:200]})
+    return out
+
+
 def push(payload):
     req = urllib.request.Request(f"{API}/network/ingest/", data=json.dumps(payload).encode(), method="POST",
                                  headers={"Authorization": f"Agent {TOKEN}", "Content-Type": "application/json"})
@@ -619,23 +754,25 @@ def main():
     import socket
 
     log.info("NetPilot edge agent %s started; reporting to %s every %ss", VERSION, API, INTERVAL)
-    results = []
+    results, site_results = [], []
     while True:
         reports, usage, errors = survey()
         payload = {"heartbeat": {"version": VERSION, "host": socket.gethostname(), "errors": errors},
-                   "starlink": collect_starlink(), "usage": usage, "routers": reports, "results": results}
+                   "starlink": collect_starlink(), "usage": usage, "routers": reports, "results": results,
+                   "site_results": site_results, "snmp": read_snmp()}
         try:
             reply = push(payload)
-            results = []
+            results, site_results = [], []
             WATCH.clear()
             WATCH.update({str(k): [str(a) for a in v][:100] for k, v in (reply.get("watch") or {}).items()})
-            commands = reply.get("commands") or []
+            SNMP_WATCH[:] = [d for d in (reply.get("snmp_watch") or []) if isinstance(d, dict) and d.get("host")]
+            commands, site = reply.get("commands") or [], reply.get("site_commands") or []
             # Apply instructions straight away and report back at once, so a block or reconnection takes seconds.
-            while commands:
-                log.info("applying %d instruction(s)", len(commands))
-                done = apply(commands)
-                reply = push({"heartbeat": payload["heartbeat"], "results": done})
-                commands = reply.get("commands") or []
+            while commands or site:
+                log.info("applying %d instruction(s), %d site job(s)", len(commands), len(site))
+                done, site_done = apply(commands), apply_site(site)
+                reply = push({"heartbeat": payload["heartbeat"], "results": done, "site_results": site_done})
+                commands, site = reply.get("commands") or [], reply.get("site_commands") or []
         except Exception as exc:  # noqa: BLE001 — no internet: keep results and try again next cycle
             log.error("report failed (will retry): %s", exc)
         time.sleep(INTERVAL)

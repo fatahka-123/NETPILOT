@@ -64,6 +64,10 @@ class BaseRouterClient:
     def lb_remove(self): ...
     def lb_status(self): ...
     def apply_tagged(self, tag, plan): ...
+    def run_script(self, job_id, source): ...
+    def check_update(self, channel="stable"): ...
+    def install_update(self): ...
+    def routerboard_upgrade(self): ...
 
 
 class RouterOSClient(BaseRouterClient):
@@ -393,6 +397,20 @@ def _routeros_policy_rules(client, tag, rules):
 RouterOSClient.replace_policy_rules = _routeros_policy_rules
 
 
+def _ros_job(name):
+    def call(self, *args, **kwargs):
+        from . import routeros_jobs
+
+        return getattr(routeros_jobs, name)(self._connect(), *args, **kwargs)
+
+    call.__name__ = name
+    return call
+
+
+for _n in ("run_script", "check_update", "install_update", "routerboard_upgrade"):
+    setattr(RouterOSClient, _n, _ros_job(_n))
+
+
 class DemoRouterClient(BaseRouterClient):
     """Simulated router. Every response carries simulated=True."""
 
@@ -411,6 +429,20 @@ class DemoRouterClient(BaseRouterClient):
 
     def identity(self):
         return f"{self.router.name} (demo)"
+
+    def run_script(self, job_id, source):
+        n = len([x for x in str(source).splitlines() if x.strip() and not x.strip().startswith("#")])
+        return {"detail": f"{n} line(s) sent (demo — no router was changed)", "simulated": True}
+
+    def check_update(self, channel="stable"):
+        return {"installed": "7.16", "latest": "7.18.2", "status": "New version is available (demo)", "channel": channel,
+                "firmware": "7.16", "firmware_latest": "7.16", "simulated": True}
+
+    def install_update(self):
+        return {"detail": "Installing (demo — nothing changed)", "simulated": True}
+
+    def routerboard_upgrade(self):
+        return {"detail": "Firmware upgraded (demo — nothing changed)", "simulated": True}
 
     def resources(self):
         return {"cpu_load": round(self._wave(28, 18, salt=1), 1), "memory_used_percent": round(self._wave(46, 8, salt=2), 1),
@@ -945,6 +977,19 @@ class AgentRouterClient(BaseRouterClient):
 
     def apply_tagged(self, tag, plan):
         return self._queue("apply_tagged", tag, plan, key=f"tagged:{tag}")
+
+    # ---- upkeep (updates, templates, restore): the agent does it and reports back
+    def run_script(self, job_id, source):
+        return self._queue("run_script", job_id, source, key=f"script:{job_id}")
+
+    def check_update(self, channel="stable"):
+        return self._queue("check_update", channel, key="update-check")
+
+    def install_update(self):
+        return self._queue("install_update", key="update-install")
+
+    def routerboard_upgrade(self):
+        return self._queue("routerboard_upgrade", key="firmware")
 
 
 def client_for(router) -> BaseRouterClient:

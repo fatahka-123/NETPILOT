@@ -228,6 +228,15 @@ class OpticalUnit(TimeStampedModel):
     customer = models.ForeignKey("customers.Customer", on_delete=models.SET_NULL, null=True, blank=True)
     last_seen_at = models.DateTimeField(null=True, blank=True)
     authorized_by = models.ForeignKey(USER, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    olt = models.ForeignKey("ops.OLT", on_delete=models.SET_NULL, null=True, blank=True, related_name="onus")
+    onu_id = models.PositiveIntegerField(null=True, blank=True, help_text="ONU number on its PON port")
+    onu_type = models.CharField(max_length=60, blank=True, help_text="ONU type / profile name on the OLT")
+    mode = models.CharField(max_length=8, choices=[("bridge", "Bridge (customer router does PPPoE)"), ("router", "Router (ONU does PPPoE)")],
+                            default="bridge")
+    external_id = models.CharField(max_length=80, blank=True, help_text="SmartOLT's id for this ONU")
+    job_state = models.CharField(max_length=10, blank=True, help_text="Last OLT job: waiting / done / failed")
+    job_detail = models.TextField(blank=True)
+    job_at = models.DateTimeField(null=True, blank=True)
 
 
 class OLT(TimeStampedModel):
@@ -261,6 +270,21 @@ class OLT(TimeStampedModel):
     onus_total = models.PositiveIntegerField(null=True, blank=True)
     onus_online = models.PositiveIntegerField(null=True, blank=True)
     forward_set_at = models.DateTimeField(null=True, blank=True)
+    # Configuring ONUs (authorise, remove, restart, read signal) through the OLT's command line
+    MANAGE_CHOICES = [("cli", "OLT command line (via the site agent)"), ("smartolt", "SmartOLT"), ("none", "Watch only")]
+    manage_via = models.CharField(max_length=8, choices=MANAGE_CHOICES, default="cli")
+    cli_protocol = models.CharField(max_length=6, choices=[("telnet", "Telnet"), ("ssh", "SSH")], default="telnet")
+    cli_port = models.PositiveIntegerField(default=23)
+    cli_username = models.CharField(max_length=64, blank=True)
+    _cli_password = models.TextField(blank=True, db_column="cli_password")
+    _enable_password = models.TextField(blank=True, db_column="enable_password")
+    gpon_frame = models.PositiveSmallIntegerField(default=0, help_text="Huawei frame / ZTE rack (usually 0 / 1)")
+    default_vlan = models.PositiveIntegerField(default=100)
+    line_profile = models.CharField(max_length=60, blank=True, help_text="Huawei ont-lineprofile-id / ZTE tcont profile / V-SOL profile")
+    service_profile = models.CharField(max_length=60, blank=True, help_text="Huawei ont-srvprofile-id")
+    gemport = models.PositiveSmallIntegerField(default=1)
+    cli_templates = models.JSONField(default=dict, blank=True, help_text="Your own command lines per job (overrides)")
+    smartolt_olt_id = models.CharField(max_length=40, blank=True)
 
     class Meta:
         ordering = ["name"]
@@ -280,6 +304,30 @@ class OLT(TimeStampedModel):
         from apps.core.crypto import encrypt_value
 
         self._community = encrypt_value(value)
+
+    @property
+    def cli_password(self):
+        from apps.core.crypto import decrypt_value
+
+        return decrypt_value(self._cli_password)
+
+    @cli_password.setter
+    def cli_password(self, value):
+        from apps.core.crypto import encrypt_value
+
+        self._cli_password = encrypt_value(value)
+
+    @property
+    def enable_password(self):
+        from apps.core.crypto import decrypt_value
+
+        return decrypt_value(self._enable_password)
+
+    @enable_password.setter
+    def enable_password(self, value):
+        from apps.core.crypto import encrypt_value
+
+        self._enable_password = encrypt_value(value)
 
 
 class ManagedDevice(TimeStampedModel):

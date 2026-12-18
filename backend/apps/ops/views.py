@@ -286,6 +286,17 @@ class RouterConfigBackupViewSet(NetPilotViewSet):
         resp["Content-Disposition"] = f'attachment; filename="{b.router.name}-backup.rsc"'
         return resp
 
+    @decorators.action(detail=True, methods=["post"])
+    def restore(self, request, pk=None):
+        """Put back what's missing from this backup (nothing existing is removed). ``confirm: true`` to send it."""
+        need(request.user, "network.manage")
+        from apps.network.devices_extra import ActionError, restore_backup
+
+        try:
+            return response.Response(restore_backup(self.get_object(), by=request.user, dry_run=not request.data.get("confirm")))
+        except ActionError as exc:
+            raise ValidationError({"detail": str(exc)})
+
 
 class FiberNodeViewSet(NetPilotViewSet):
     queryset = FiberNode.objects.all()
@@ -311,9 +322,11 @@ class FiberRouteViewSet(NetPilotViewSet):
 
 class OpticalUnitViewSet(NetPilotViewSet):
     queryset = OpticalUnit.objects.select_related("customer")
-    serializer_class = S(OpticalUnit, ("authorized_by",), customer_name=serializers.CharField(source="customer.__str__", default="", read_only=True))
+    serializer_class = S(OpticalUnit, ("authorized_by", "job_state", "job_detail", "job_at", "external_id"),
+                         customer_name=serializers.CharField(source="customer", default="", read_only=True),
+                         olt_label=serializers.CharField(source="olt.name", default="", read_only=True))
     module = "network"
-    filterset_fields = ["status", "olt_name"]
+    filterset_fields = ["status", "olt_name", "olt"]
     search_fields = ["serial", "model"]
 
     @decorators.action(detail=False, methods=["post"])
@@ -323,20 +336,44 @@ class OpticalUnitViewSet(NetPilotViewSet):
 
     @decorators.action(detail=True, methods=["post"])
     def authorize(self, request, pk=None):
-        need(request.user, "network.provision", "network.manage")
+        """Authorise the box ON THE OLT (not just in NetPilot): serial, port, ONU number, VLAN and customer."""
+        return self._job(request, "authorize")
+
+    @decorators.action(detail=True, methods=["post"])
+    def job(self, request, pk=None):
+        """Run a job for this box on its OLT: authorize, remove, reboot, signal. ``preview: true`` only shows the lines."""
+        return self._job(request, str(request.data.get("job") or ""))
+
+    def _job(self, request, job):
+        from .onu_jobs import JOBS, JobError, preview, start
+
+        if job not in JOBS or job == "find_new":
+            raise ValidationError({"job": "Choose authorize, remove, reboot or signal."})
+        need(request.user, "network.view" if job == "signal" else "network.provision", "network.manage")
         o = self.get_object()
-        o.status, o.vlan, o.profile = "online", to_int(request.data.get("vlan"), 100), str(request.data.get("profile") or "internet")[:60]
-        o.authorized_by, o.last_seen_at = request.user, timezone.now()
-        if request.data.get("customer"):
-            o.customer_id = to_int(request.data.get("customer"), 0) or None
-        o.save()
-        audit("ops.onu_authorized", category="network", target=o)
-        return response.Response(self.get_serializer(o).data)
+        extra = {k: request.data.get(k) for k in ("onu_id", "vlan", "port", "onu_type", "mode", "customer", "line_profile",
+                                                  "service_profile", "desc", "profile", "zone")}
+        if request.data.get("olt"):
+            from .models import OLT as _OLT
+
+            o.olt = get_object_or_404(_OLT, pk=request.data.get("olt"))
+            o.olt_name = o.olt.name
+        try:
+            if request.data.get("preview"):
+                return response.Response({"lines": preview(o, job, extra)})
+            res = start(o, job, by=request.user, extra=extra)
+        except JobError as exc:
+            raise ValidationError({"detail": str(exc)})
+        o.refresh_from_db()
+        data = self.get_serializer(o).data
+        if job == "authorize" and self.action == "authorize":  # older clients read the box itself from this answer
+            return response.Response({**res, **data, "onu": data})
+        return response.Response({**res, "onu": data})
 
 
 class ManagedDeviceViewSet(NetPilotViewSet):
     queryset = ManagedDevice.objects.select_related("customer")
-    serializer_class = S(ManagedDevice, ("pending",), customer_name=serializers.CharField(source="customer.__str__", default="", read_only=True))
+    serializer_class = S(ManagedDevice, ("pending",), customer_name=serializers.CharField(source="customer", default="", read_only=True))
     module = "network"
     filterset_fields = ["online"]
     search_fields = ["serial", "ssid", "pppoe_username"]
@@ -1362,6 +1399,11 @@ class DevicesView(views.APIView):
 
 class OLTSerializer(serializers.ModelSerializer):
     community = serializers.CharField(write_only=True, required=False, allow_blank=True)
+    cli_password = serializers.CharField(write_only=True, required=False, allow_blank=True)
+    enable_password = serializers.CharField(write_only=True, required=False, allow_blank=True)
+    has_cli_password = serializers.SerializerMethodField()
+    manage_label = serializers.CharField(source="get_manage_via_display", read_only=True)
+    commands_checked = serializers.SerializerMethodField()
     has_community = serializers.SerializerMethodField()
     router_name = serializers.CharField(source="router.name", read_only=True)
     router_management = serializers.CharField(source="router.management", read_only=True)
@@ -1371,12 +1413,20 @@ class OLTSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = OLT
-        exclude = ["_community"]
+        exclude = ["_community", "_cli_password", "_enable_password"]
         read_only_fields = ["public_id", "created_at", "updated_at", "is_demo", "status", "last_seen_at", "last_checked_at",
                             "last_error", "sys_name", "sys_descr", "uptime_seconds", "onus_total", "onus_online", "forward_set_at"]
 
     def get_has_community(self, obj):
         return bool(obj._community)
+
+    def get_has_cli_password(self, obj):
+        return bool(obj._cli_password)
+
+    def get_commands_checked(self, obj):
+        from .onu_jobs import needs_checking
+
+        return not needs_checking(obj)
 
     def get_poll_target(self, obj):
         from .olt import poll_target
@@ -1415,9 +1465,14 @@ class OLTViewSet(NetPilotViewSet):
 
         d = serializer.validated_data
         community = d.pop("community", "") or olt_svc.new_community()
+        cli_pw, en_pw = d.pop("cli_password", None), d.pop("enable_password", None)
         obj = serializer.save(external_port=d.get("external_port") or olt_svc.next_port(d["router"]))
         obj.community = community
-        obj.save(update_fields=["_community"])
+        if cli_pw:
+            obj.cli_password = cli_pw
+        if en_pw:
+            obj.enable_password = en_pw
+        obj.save(update_fields=["_community", "_cli_password", "_enable_password"])
         audit("network.olt_added", category="network", target=obj, metadata={"router": obj.router.name, "brand": obj.brand})
         self._once = community
 
@@ -1433,11 +1488,55 @@ class OLTViewSet(NetPilotViewSet):
 
     def perform_update(self, serializer):
         community = serializer.validated_data.pop("community", None)
+        cli_pw = serializer.validated_data.pop("cli_password", None)
+        en_pw = serializer.validated_data.pop("enable_password", None)
         obj = serializer.save()
         if community:
             obj.community = community
-            obj.save(update_fields=["_community"])
-        audit("network.update", category="network", target=obj, changes={k: str(v)[:100] for k, v in serializer.validated_data.items()})
+        if cli_pw:
+            obj.cli_password = cli_pw
+        if en_pw:
+            obj.enable_password = en_pw
+        if community or cli_pw or en_pw:
+            obj.save(update_fields=["_community", "_cli_password", "_enable_password"])
+        audit("network.update", category="network", target=obj, changes={k: str(v)[:100] for k, v in serializer.validated_data.items()
+                                                                           if k != "cli_templates"})
+
+    @decorators.action(detail=True, methods=["get", "put"])
+    def commands(self, request, pk=None):
+        """The command lines NetPilot sends to this OLT for each job (built-in for Huawei/ZTE; yours for others)."""
+        from .onu_jobs import BUILT_IN, JOB_LABEL, JOBS, needs_checking, templates
+
+        o = self.get_object()
+        if request.method == "PUT":
+            self.require("network.manage")
+            mine = {}
+            for job in JOBS:
+                lines = request.data.get(job)
+                if isinstance(lines, str):
+                    lines = lines.splitlines()
+                if lines:
+                    clean = [str(x).rstrip()[:300] for x in lines if str(x).strip()][:60]
+                    if clean:
+                        mine[job] = clean
+            o.cli_templates = mine
+            o.save(update_fields=["cli_templates", "updated_at"])
+            audit("network.olt_commands_saved", category="network", target=o, metadata={"jobs": sorted(mine)})
+        return response.Response({"templates": templates(o), "built_in": o.brand in BUILT_IN, "checked": not needs_checking(o),
+                                  "custom": sorted((o.cli_templates or {}).keys()), "labels": JOB_LABEL,
+                                  "values": ["sn", "frame", "slot", "pon", "onu_id", "vlan", "line_profile", "service_profile",
+                                             "onu_type", "gemport", "desc"]})
+
+    @decorators.action(detail=True, methods=["post"], url_path="find-new")
+    def find_new(self, request, pk=None):
+        """Ask the OLT which fibre boxes are plugged in but not authorised yet."""
+        need(request.user, "network.provision", "network.manage")
+        from .onu_jobs import JobError, start_for_olt
+
+        try:
+            return response.Response(start_for_olt(self.get_object(), "find_new", by=request.user))
+        except JobError as exc:
+            raise ValidationError({"detail": str(exc)})
 
     @decorators.action(detail=True, methods=["post"])
     def check(self, request, pk=None):

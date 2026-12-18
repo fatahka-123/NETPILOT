@@ -25,7 +25,14 @@ def poll_starlink_terminals():
 
     if integration_mode("starlink") != "demo":
         return
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    recent = timezone.now() - timedelta(minutes=5)
     for t in StarlinkTerminal.objects.all():
+        if (t.latest_metrics or {}).get("simulated") is False and t.last_seen_at and t.last_seen_at >= recent:
+            continue  # a real dish reported through its site agent: never overwrite real readings with demo ones
         ingest_starlink(t, demo_starlink_metrics(t), simulated=True)
 
 

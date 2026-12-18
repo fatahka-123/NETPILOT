@@ -12,7 +12,13 @@ TYPES = {
     "onu": ("Fibre boxes (ONU)", "/admin/ops/olt"),
     "tr069": ("TR-069 routers", "/admin/ops/acs"),
     "controller": ("Wi-Fi controllers", "/admin/devices/omada"),
+    "wireless_link": ("Wireless links", "/admin/devices/links"),
+    "switch": ("Switches", "/admin/devices/links"),
+    "ups": ("UPS / batteries", "/admin/devices/links"),
 }
+SNMP_METRICS = {"signal_dbm": ("Signal", " dBm"), "ccq_percent": ("CCQ", "%"), "snr_db": ("SNR", " dB"), "tx_rate_mbps": ("Speed", " Mbps"),
+                "ports_up": ("Ports up", ""), "ports_down": ("Ports down", ""), "charge_percent": ("Battery", "%"),
+                "runtime_min": ("Runtime", " min"), "input_voltage": ("Mains", " V"), "load_percent": ("Load", "%")}
 CONTROLLER_PAGE = {"omada": "/admin/devices/omada", "ruijie": "/admin/devices/ruijie", "unifi": "/admin/devices/access-points"}
 ONLINE = {"online", "active"}
 
@@ -139,6 +145,21 @@ def collect(kind=None):
                              model=" ".join(x for x in (d.manufacturer, d.model) if x), ip=d.ip_address, last_seen=d.last_inform_at,
                              problem=f"{len(d.pending)} change(s) waiting" if d.pending else "",
                              metrics=[("Wi-Fi", d.ssid), ("Signal", f"{d.rx_power} dBm" if d.rx_power is not None else None), ("Firmware", d.firmware)]))
+    if kind in (None, "wireless_link", "switch", "ups"):
+        from apps.network.models import SnmpDevice
+
+        qs = SnmpDevice.objects.select_related("node")
+        if kind:
+            qs = qs.filter(kind=kind)
+        for d in qs.exclude(kind="other"):
+            r = d.readings or {}
+            metrics = [(lab, f"{r[k]}{unit}") for k, (lab, unit) in SNMP_METRICS.items() if r.get(k) is not None][:4]
+            metrics.append(("Uptime", _uptime(r.get("uptime_seconds"))))
+            if r.get("on_battery") is not None:
+                metrics.append(("Power", "Battery" if r["on_battery"] else "Mains"))
+            rows.append(_row(d.kind, d.id, d.name, d.status, now, where=getattr(d.node, "name", "") + (f" → {d.link_peer}" if d.link_peer else ""),
+                             model=d.get_profile_display().split(" (")[0], ip=d.host, last_seen=d.last_seen_at,
+                             problem=d.problem or (d.last_error[:80] if d.status == "offline" else ""), metrics=metrics))
     order = {"offline": 0, "warning": 1, "unknown": 2, "online": 3}
     rows.sort(key=lambda r: (order[r["health"]], list(TYPES).index(r["type"]), r["name"].lower()))
     return rows

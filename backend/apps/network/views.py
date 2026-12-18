@@ -6,15 +6,17 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from rest_framework import decorators, permissions, response, views
+from rest_framework import serializers as drf_serializers
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from apps.core.exceptions import IntegrationError
-from apps.core.api import NetPilotViewSet
+from apps.core.api import NetPilotViewSet, model_serializer
 from apps.core.audit import audit
 from apps.core.numbers import to_int
 from apps.core.reports import export
 
 from . import changes, mikrotik, monitoring
+from .models import ConfigTemplate, SiteCommand, SnmpDevice
 from .models import (
     VLAN,
     AccessPoint,
@@ -104,7 +106,19 @@ class StarlinkTerminalViewSet(NetworkViewSet):
         interruptions = NetworkAlert.objects.filter(terminal=t, kind="upstream",
                                                     created_at__gte=timezone.now() - timedelta(hours=hours)).count()
         return response.Response({"series": series, "interruptions": interruptions,
-                                  "unavailable_metrics": t.unavailable_metrics})
+                                  "unavailable_metrics": t.unavailable_metrics,
+                                  "last_action": (t.latest_metrics or {}).get("last_action")})
+
+    @decorators.action(detail=True, methods=["post"])
+    def control(self, request, pk=None):
+        """Restart, stow or unstow the dish (through the site agent next to it)."""
+        _need(request, "network.manage", "control the Starlink dish")
+        from .devices_extra import ActionError, starlink_action
+
+        try:
+            return response.Response(starlink_action(self.get_object(), str(request.data.get("action") or ""), by=request.user))
+        except ActionError as exc:
+            raise ValidationError({"detail": str(exc)})
 
 
 class RouterViewSet(NetworkViewSet):
@@ -116,6 +130,25 @@ class RouterViewSet(NetworkViewSet):
     @decorators.action(detail=True, methods=["post"])
     def poll(self, request, pk=None):
         return response.Response(monitoring.poll_router(self.get_object()))
+
+    @decorators.action(detail=True, methods=["get", "post"])
+    def upkeep(self, request, pk=None):
+        """RouterOS updates and firmware. GET: last check and recent jobs. POST {action: check|install|firmware}."""
+        from . import devices_extra
+
+        r = self.get_object()
+        if request.method == "GET":
+            return response.Response(devices_extra.upkeep_state(r))
+        action = str(request.data.get("action") or "")
+        _need(request, "network.manage", "update routers")
+        fn = {"check": devices_extra.check_update, "install": devices_extra.install_update,
+              "firmware": devices_extra.firmware_upgrade}.get(action)
+        if not fn:
+            raise ValidationError({"action": "Choose check, install or firmware."})
+        try:
+            return response.Response(fn(r, by=request.user))
+        except IntegrationError as exc:
+            raise ValidationError({"detail": str(exc)})
 
     # --- Deleting a router: owner / super admin only, never while customers depend on it -----------------------
     @staticmethod
@@ -641,6 +674,138 @@ class AgentTokenViewSet(NetworkViewSet):
         audit("network.agent_token_created", category="network", target=tok)
         return response.Response({**AgentTokenSerializer(tok).data, "token": raw,
                                   "note": "Copy this token now — it will not be shown again."}, status=201)
+
+
+class ConfigTemplateViewSet(NetworkViewSet):
+    """Standard settings written once and sent to many routers. Preview first; sending needs network.manage."""
+
+    queryset = ConfigTemplate.objects.all()
+    serializer_class = model_serializer(ConfigTemplate, read_only=("created_by",))
+    search_fields = ["name", "description"]
+
+    def perform_create(self, serializer):
+        self._check(serializer.validated_data.get("body", ""))
+        serializer.save(created_by=self.request.user)
+
+    def perform_update(self, serializer):
+        self._check(serializer.validated_data.get("body", serializer.instance.body))
+        serializer.save()
+
+    def _check(self, body):
+        _need(self.request, "network.manage", "write router templates")
+        from .routeros_jobs import check_template
+
+        problems = check_template(body)
+        if problems:
+            raise ValidationError({"body": problems})
+
+    @decorators.action(detail=True, methods=["post"])
+    def apply(self, request, pk=None):
+        """{routers: [ids], confirm: true} — without confirm it only shows what would be sent."""
+        _need(request, "network.manage", "send settings to routers")
+        from .devices_extra import ActionError, apply_template, routers_for
+
+        try:
+            return response.Response(apply_template(self.get_object(), routers_for(request.data.get("routers") or []),
+                                                    by=request.user, dry_run=not request.data.get("confirm")))
+        except ActionError as exc:
+            raise ValidationError({"detail": str(exc)})
+
+
+class SnmpDeviceSerializer(drf_serializers.ModelSerializer):
+    community = drf_serializers.CharField(write_only=True, required=False, allow_blank=True)
+    has_community = drf_serializers.SerializerMethodField()
+    kind_label = drf_serializers.CharField(source="get_kind_display", read_only=True)
+    profile_label = drf_serializers.CharField(source="get_profile_display", read_only=True)
+    node_name = drf_serializers.CharField(source="node.name", default="", read_only=True)
+
+    class Meta:
+        model = SnmpDevice
+        exclude = ["_community"]
+        read_only_fields = ["public_id", "created_at", "updated_at", "status", "readings", "problem", "last_error",
+                            "last_seen_at", "last_checked_at"]
+
+    def get_has_community(self, obj):
+        return bool(obj._community)
+
+    def validate(self, attrs):
+        if attrs.get("reach", getattr(self.instance, "reach", "agent")) == "agent" and not attrs.get("node", getattr(self.instance, "node", None)) \
+                and not attrs.get("is_demo", getattr(self.instance, "is_demo", False)):
+            raise ValidationError({"node": "Pick the site: its agent reads this device."})
+        extra = attrs.get("extra_oids")
+        if extra is not None and (not isinstance(extra, dict) or not all(isinstance(v, str) and v.strip(".").replace(".", "").isdigit()
+                                                                          for v in extra.values())):
+            raise ValidationError({"extra_oids": 'Use {"Label": "1.3.6.1..."}.'})
+        return attrs
+
+    def create(self, validated):
+        c = validated.pop("community", "") or "public"
+        obj = super().create(validated)
+        obj.community = c
+        obj.save(update_fields=["_community"])
+        return obj
+
+    def update(self, instance, validated):
+        c = validated.pop("community", None)
+        obj = super().update(instance, validated)
+        if c:
+            obj.community = c
+            obj.save(update_fields=["_community"])
+        return obj
+
+
+class SnmpDeviceViewSet(NetworkViewSet):
+    """Wireless links, switches and UPS / battery systems watched over SNMP."""
+
+    queryset = SnmpDevice.objects.select_related("node", "router")
+    serializer_class = SnmpDeviceSerializer
+    filterset_fields = ["kind", "profile", "node", "status"]
+    search_fields = ["name", "host", "link_peer"]
+
+    def perform_create(self, serializer):
+        _need(self.request, "network.manage", "add devices")
+        obj = serializer.save()
+        audit("network.snmp_device_added", category="network", target=obj, metadata={"kind": obj.kind, "profile": obj.profile})
+
+    def perform_update(self, serializer):
+        _need(self.request, "network.manage", "change devices")
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        _need(self.request, "network.manage", "remove devices")
+        audit("network.snmp_device_removed", category="network", target=instance)
+        instance.delete()
+
+    @decorators.action(detail=True, methods=["post"])
+    def check(self, request, pk=None):
+        from apps.ops.snmp import SnmpClient, SnmpError
+
+        from . import snmp_devices
+
+        d = self.get_object()
+        if d.reach == "agent" and not d.is_demo:
+            return response.Response({"detail": "The site agent reads it every minute: fresh readings appear here shortly.",
+                                      "device": self.get_serializer(d).data})
+        if d.is_demo:
+            snmp_devices.record(d, True, snmp_devices._demo_raw(d))
+        else:
+            try:
+                snmp_devices.record(d, True, snmp_devices.read(SnmpClient(d.host, d.snmp_port, d.community, timeout=3), snmp_devices.plan(d)))
+            except (SnmpError, OSError, ValueError) as exc:
+                snmp_devices.record(d, False, error=str(exc))
+        d.refresh_from_db()
+        return response.Response({"detail": d.problem or d.last_error or "Answered — all fine.", "device": self.get_serializer(d).data})
+
+
+class SiteCommandViewSet(NetworkViewSet):
+    """What the site agents were asked to do (OLT command lines, dish restarts) and what came back."""
+
+    queryset = SiteCommand.objects.select_related("node", "by")
+    serializer_class = model_serializer(SiteCommand, exclude=["args"], extra={
+        "node_name": drf_serializers.CharField(source="node.name", default="", read_only=True),
+        "by_name": drf_serializers.CharField(source="by.__str__", default="", read_only=True)})
+    filterset_fields = ["status", "action", "node", "key"]
+    http_method_names = ["get", "head", "options"]
 
 
 class OverviewView(views.APIView):
