@@ -1393,6 +1393,8 @@ class CustomerActionView(views.APIView):
             return response.Response({"results": c360.send_message(c, d.get("channel", "sms"), d.get("text", ""), request.user)})
         if action == "fup":
             return response.Response(c360.set_fup(c, d, request.user))
+        if action == "custom-plan":
+            return response.Response(c360.custom_plan(c, d, request.user), status=201)
         if action == "delete":
             return response.Response(c360.delete_customer(c, request.user))
         raise ValidationError("Unknown action.")

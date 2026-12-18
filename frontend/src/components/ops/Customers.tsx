@@ -229,6 +229,40 @@ export function RechargeModal({ customer, open, onClose, onDone }: { customer: a
   );
 }
 
+/* ================================================================= Custom plan */
+function CustomPlanModal({ c, open, onClose, onDone }: { c: any; open: boolean; onClose: () => void; onDone: () => void }) {
+  const toast = useToast();
+  const running = ["active", "grace"].includes(c?.plan?.status);
+  const [f, setF] = useState<any>({});
+  const [res, setRes] = useState<any>(null);
+  useEffect(() => { if (open) { setF({ name: "", download_mbps: "", upload_mbps: "", price: "", days: 30, when: "auto" }); setRes(null); } }, [open]);
+  const set = (k: string) => (e: any) => setF({ ...f, [k]: e.target.value });
+  return (
+    <Modal open={open} onClose={onClose} title={`Custom plan — ${c?.name || ""}`}>
+      {res ? <div className="space-y-3"><Alert tone="success">{res.message}</Alert>
+        <p className="text-sm text-slate-500">The plan is private: other customers can't see or buy it. You'll find it under Packages/Plans if you want to give the same deal to someone else.</p>
+        <Button onClick={() => { onClose(); onDone(); }}>Done</Button></div>
+        : <form className="space-y-3" onSubmit={async (e) => {
+          e.preventDefault();
+          try { setRes(await post(`/ops/customers/${c.id}/custom-plan/`, f)); toast("Custom plan saved", "success"); } catch (x) { toast(err(x), "error"); }
+        }}>
+          <p className="text-sm text-slate-500">Set any speed and price for this customer. NetPilot creates a private plan only you and your staff can see.</p>
+          <Field label="Plan name" hint="Optional — e.g. the customer's name and speed"><Input value={f.name || ""} onChange={set("name")} placeholder={`${c?.name || "Customer"} — 8 Mbps`} /></Field>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Download speed (Mbps)"><Input type="number" min={0.1} step="any" required value={f.download_mbps} onChange={set("download_mbps")} data-testid="cp-down" /></Field>
+            <Field label="Upload speed (Mbps)"><Input type="number" min={0.1} step="any" required value={f.upload_mbps} onChange={set("upload_mbps")} data-testid="cp-up" /></Field>
+            <Field label="Price (KES)"><Input type="number" min={1} step="any" required value={f.price} onChange={set("price")} data-testid="cp-price" /></Field>
+            <Field label="Lasts (days)"><Input type="number" min={1} max={400} required value={f.days} onChange={set("days")} data-testid="cp-days" /></Field>
+          </div>
+          {running && <Field label="When should it start?" hint={`${c.plan?.name || "The current plan"} is running now.`}>
+            <Select value={f.when} onChange={set("when")} options={[{ value: "auto", label: "At the next renewal (recommended)" }, { value: "now", label: "Now — switch immediately (no refund or extra charge)" }]} /></Field>}
+          {!running && <Alert tone="info">Nothing is running right now: the customer moves to this plan straight away. Then use <b>Recharge</b> to collect the payment.</Alert>}
+          <Button type="submit" data-testid="cp-save">Save custom plan</Button>
+        </form>}
+    </Modal>
+  );
+}
+
 /* ================================================================= Edit */
 function EditModal({ c, open, onClose, onDone }: { c: any; open: boolean; onClose: () => void; onDone: () => void }) {
   const toast = useToast();
@@ -453,6 +487,7 @@ export function CustomerProfile({ id, extraTabs = [] }: { id: string; extraTabs?
             <div className="mt-4 grid grid-cols-2 gap-2">
               <Button onClick={() => setModal("recharge")}><Wallet className="h-4 w-4" />Recharge</Button>
               {c.can.manage && <Button variant="outline" onClick={() => setModal("edit")}>Edit</Button>}
+              {c.can.custom_plan && c.service_type !== "hotspot" && <Button variant="outline" onClick={() => setModal("custom")} data-testid="custom-plan">Custom plan</Button>}
               {c.can.manage && <Button variant="outline" onClick={async () => { try { const r = await post(`/ops/customers/${id}/sync/`); toast(r.message, "success"); reload(); } catch (e) { toast(err(e), "error"); } }}><RefreshCw className="h-4 w-4" />Sync</Button>}
               <Button variant="outline" onClick={() => setModal("message")}><Send className="h-4 w-4" />Send message</Button>
               {c.phone && <Button variant="outline" href={`tel:${c.phone}`}><Phone className="h-4 w-4" />Call</Button>}
@@ -505,6 +540,7 @@ export function CustomerProfile({ id, extraTabs = [] }: { id: string; extraTabs?
         </div>
       </div>
       <RechargeModal customer={c} open={modal === "recharge"} onClose={() => setModal("")} onDone={reload} />
+      <CustomPlanModal c={c} open={modal === "custom"} onClose={() => setModal("")} onDone={reload} />
       <EditModal c={c} open={modal === "edit"} onClose={() => setModal("")} onDone={reload} />
       <MessageModal c={c} open={modal === "message"} onClose={() => setModal("")} onDone={reload} />
     </div>

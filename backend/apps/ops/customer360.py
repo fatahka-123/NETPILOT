@@ -586,7 +586,8 @@ def profile(customer, by):
                 "switch_plan": cf.switch_plan_id if cf else None},
         "health": health(customer, sub, orders, tickets_open), "timeline": timeline,
         "can": {"manage": is_owner(by) or by.has_code("customers.manage"), "finance": is_owner(by) or by.has_code("finance.manage"),
-                "subscriptions": is_owner(by) or by.has_code("subscriptions.manage"), "owner": is_owner(by)},
+                "subscriptions": is_owner(by) or by.has_code("subscriptions.manage"), "owner": is_owner(by),
+                "custom_plan": is_owner(by) or (by.has_code("catalog.manage") and by.has_code("subscriptions.manage"))},
     }
 
 
@@ -633,6 +634,77 @@ def recharge(customer, data, by):
         change_package(sub, plan, actor=by, prorate=False)
     return pay_for(customer, sub, method, by, phone=data.get("phone"), reference=data.get("reference", ""),
                    amount=data.get("amount"), mpesa_code=data.get("mpesa_code", ""))
+
+
+# ------------------------------------------------------------------------------------------------ custom plan
+@transaction.atomic
+def custom_plan(customer, data, by):
+    """A plan just for this customer: NetPilot creates a private plan (customers can't see or buy it) with the speed,
+    price and validity typed in, and puts the customer on it — now if nothing is running, else at the next renewal
+    (or now, if asked)."""
+    from decimal import Decimal, InvalidOperation
+
+    from django.utils.text import slugify
+
+    from apps.catalog.models import InternetPackage, Product
+    from apps.network.models import PPPoEAccount, Router
+    from apps.subscriptions.models import ScheduledChange, Subscription
+    from apps.subscriptions.services import change_package, log
+
+    if not (is_owner(by) or (by.has_code("catalog.manage") and by.has_code("subscriptions.manage"))):
+        raise PermissionDenied("Only the owner, or staff who manage both plans and subscriptions, can give a custom plan.")
+    sub = current_sub(customer)
+    stype = service_type_of(sub) if sub else (data.get("service_type") or "pppoe")
+    if stype not in ("pppoe", "static"):
+        raise ValidationError({"service_type": "Custom plans are for home connections (PPPoE or static IP). Wi-Fi customers buy on the sign-in page."})
+
+    def num(key, label, lo, hi):
+        try:
+            v = Decimal(str(data.get(key, "")).strip())
+        except (InvalidOperation, ValueError):
+            raise ValidationError({key: f"Enter the {label}."}) from None
+        if not (Decimal(lo) <= v <= Decimal(hi)):
+            raise ValidationError({key: f"The {label} must be between {lo} and {hi}."})
+        return v
+
+    down = num("download_mbps", "download speed (Mbps)", "0.1", "10000")
+    up = num("upload_mbps", "upload speed (Mbps)", "0.1", "10000")
+    price = num("price", "price (KES)", "1", "1000000")
+    days = int(num("days", "number of days", "1", "400"))
+    name = (str(data.get("name") or "").strip() or f"{customer.user.get_full_name() or customer.account_number} — {down:g} Mbps")[:120]
+    base = getattr(getattr(sub, "package", None), "internet", None)
+    router = Router.objects.filter(pk=data.get("router")).first() if data.get("router") else (sub.router if sub else None)
+    code = slugify(f"custom-{customer.account_number}-{down:g}mbps")[:33]
+    if Product.objects.filter(code=code).exists():
+        code = f"{code}-{timezone.now():%H%M%S}"
+    p = Product.objects.create(code=code, name=name, category="internet", audience="all", price=price, billing_period="month",
+                               duration_minutes=days * 1440, is_active=True, is_public=False, self_purchase=False,
+                               description=f"Custom plan for {customer.account_number}.")
+    InternetPackage.objects.create(product=p, service_type=stype, download_mbps=down, upload_mbps=up, router=router,
+                                   active_pool=getattr(base, "active_pool", "") or "", expired_pool=getattr(base, "expired_pool", "") or "",
+                                   static_ip_range=getattr(base, "static_ip_range", "") or "")
+    when = data.get("when") or "auto"
+    if sub is None or sub.status == "cancelled":
+        sub = Subscription.objects.create(customer=customer, package=p, router=router, status="pending")
+        acct = PPPoEAccount(subscription=sub, router=router, profile=p.internet.profile_name,
+                            username=(customer.user.phone or "").lstrip("+") or customer.account_number)
+        if PPPoEAccount.objects.filter(username=acct.username).exists():
+            acct.username = customer.account_number
+        acct.password = new_password(8)
+        acct.save()
+        log(sub, "created_by_staff", by, plan=p.name)
+        result = "created — use Recharge to collect the first payment and switch it on"
+    elif sub.status in ("active", "grace") and when != "now":
+        ScheduledChange.objects.filter(subscription=sub, status="scheduled").update(status="cancelled")
+        ScheduledChange.objects.create(subscription=sub, new_package=p, effective_at=sub.expires_at, requested_by=by,
+                                       note="Custom plan from the next renewal")
+        result = f"starts at the next renewal ({timezone.localtime(sub.expires_at):%d %b %Y}); until then {sub.package.name} keeps running"
+    else:
+        change_package(sub, p, actor=by, prorate=False)
+        result = "is now on the plan" + ("" if sub.status in ("active", "grace") else " — use Recharge to collect payment and switch it on")
+    audit("customer.custom_plan", category="customer", actor=by, target=customer,
+          metadata={"plan": p.name, "price": str(price), "speed": f"{down:g}/{up:g}", "days": days, "when": when})
+    return {"plan": {"id": p.id, "name": p.name, "price": str(price), "days": days}, "message": f"{p.name}: {result}."}
 
 
 # ------------------------------------------------------------------------------------------------ edit
