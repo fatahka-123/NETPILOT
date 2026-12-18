@@ -3,7 +3,7 @@ import dynamic from "next/dynamic";
 import { Badge, Card, Loading, PageHeader, ErrorState } from "@/components/ui";
 import { useApi } from "@/lib/hooks";
 
-const CoverageMap = dynamic(() => import("@/components/CoverageMap"), { ssr: false });
+const CoverageMap = dynamic(() => import("@/components/CoverageMap"), { ssr: false, loading: () => <div className="h-[420px] animate-pulse rounded-2xl bg-slate-100 dark:bg-white/5" /> });
 const COLORS: Record<string, string> = { online: "#10B981", offline: "#EF4444", degraded: "#F59E0B", unknown: "#94A3B8", maintenance: "#8B5CF6" };
 const ORDER = ["starlink", "core", "pop", "tower", "distribution", "building", "router", "access_point"];
 

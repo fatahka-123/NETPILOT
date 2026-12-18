@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { Lines } from "@/components/Charts";
 import ResourcePage from "@/components/ResourcePage";
-import { Alert, Badge, Button, Card, Loading, PageHeader, ErrorState, Secret, useToast } from "@/components/ui";
+import { Alert, Badge, Button, Card, PageHeader, ErrorState, Secret, useToast } from "@/components/ui";
 import { confirmAction } from "@/components/Dialogs";
 import { post } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -17,7 +17,7 @@ function History({ t }: { t: any }) {
   const { can } = useAuth();
   const toast = useToast();
   if (error) return <ErrorState error={error} />;
-  if (!data) return <Loading />;
+  if (!data) return <div className="h-[560px] animate-pulse rounded-2xl bg-slate-100 dark:bg-white/5" aria-busy="true" />;
   const map = (k: string, f = 1) => (data.series[k] ?? []).map((p: any) => ({ t: new Date(p.t).toLocaleString([], { day: "2-digit", hour: "2-digit" }), v: +(p.v / f).toFixed(2) }));
   const m = t.latest_metrics || {};
   const act = async (what: string, ask: string) => {

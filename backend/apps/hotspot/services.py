@@ -626,7 +626,10 @@ def discover_direct_logins():
                     open_macs.append(r["mac"])
             known = set(HotspotSession.objects.filter(voucher=v, status="active").values_list("mac_address", flat=True))
             known = {m.upper() for m in known if m}
-            allowed = [m for m in open_macs if m in known]
+            # Device-locked: every device that has used the code (and wasn't moved off it on purpose) holds a place
+            # until the code ends — not just the devices online right now. Otherwise one code could be handed from
+            # phone to phone, one after another, by typing it into the router's own sign-in page.
+            allowed = set(known)
             for m in open_macs:
                 if m in allowed:
                     continue
@@ -638,7 +641,7 @@ def discover_direct_logins():
                     except Exception as exc:  # noqa: BLE001 — RADIUS Simultaneous-Use still refuses new sign-ins
                         logger.info("Hotspot %s: extra device %s not signed out (%s)", v.code, m, exc)
                     continue
-                allowed.append(m)
+                allowed.add(m)
                 r = next(x for x in vrows if x.get("mac") == m)
                 HotspotSession.objects.create(voucher=v, location=loc, phone=v.phone, mac_address=m,
                                               ip_address=r.get("address") or None, started_at=r.get("start") or now,

@@ -15,7 +15,7 @@ import { useAuth } from "@/lib/auth";
 import { dt, kes, num, money, moneyText } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 
-const CoverageMap = dynamic(() => import("@/components/CoverageMap"), { ssr: false });
+const CoverageMap = dynamic(() => import("@/components/CoverageMap"), { ssr: false, loading: () => <div className="h-[420px] animate-pulse rounded-2xl bg-slate-100 dark:bg-white/5" /> });
 export const bytes = (n: number) => { if (!n) return "0 B"; const u = ["B", "KB", "MB", "GB", "TB"]; const i = Math.min(4, Math.floor(Math.log(n) / Math.log(1024))); return `${(n / 1024 ** i).toFixed(i ? 1 : 0)} ${u[i]}`; };
 const err = (e: any) => e?.message || "Something went wrong";
 

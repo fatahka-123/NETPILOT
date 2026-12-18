@@ -12,7 +12,7 @@ import { useAuth } from "@/lib/auth";
 import { dt, kes, num, money, moneyText } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 
-const CoverageMap = dynamic(() => import("@/components/CoverageMap"), { ssr: false });
+const CoverageMap = dynamic(() => import("@/components/CoverageMap"), { ssr: false, loading: () => <div className="h-[420px] animate-pulse rounded-2xl bg-slate-100 dark:bg-white/5" /> });
 const err = (e: any) => e?.message || "Something went wrong";
 const isOwner = (u: any) => ["super_admin", "isp_owner"].includes(u?.role || "");
 

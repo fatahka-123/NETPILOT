@@ -7,7 +7,7 @@ import { kes, money } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 import { useAuth } from "@/lib/auth";
 
-const CoverageMap = dynamic(() => import("@/components/CoverageMap"), { ssr: false });
+const CoverageMap = dynamic(() => import("@/components/CoverageMap"), { ssr: false, loading: () => <div className="h-[420px] animate-pulse rounded-2xl bg-slate-100 dark:bg-white/5" /> });
 
 function NetworkMap() {
   const { data, error } = useApi<any>("/coverage/map/");

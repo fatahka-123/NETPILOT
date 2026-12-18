@@ -257,18 +257,31 @@ def sync_bindings():
         b.status, b.on_router = "expired", False
         b.save(update_fields=["status", "on_router", "updated_at"])
         out["removed"] += 1
+    # Passes ended or cancelled while their router was unreachable: keep trying until the router confirms, so an
+    # ended pass can never keep a device online for free.
+    for b in DeviceBinding.objects.filter(status__in=("expired", "removed"), on_router=True).select_related("location__router"):
+        if not b.location.router:
+            continue
+        try:
+            mikrotik.call(b.location.router, "remove_ip_binding", b.mac_address)
+        except Exception:  # noqa: BLE001
+            continue
+        b.on_router = False
+        b.save(update_fields=["on_router", "updated_at"])
+        out["removed"] += 1
     return out
 
 
 def remove_binding(binding, by):
     from apps.network import mikrotik
 
+    still_on = False
     if binding.location.router:
         try:
             mikrotik.call(binding.location.router, "remove_ip_binding", binding.mac_address)
-        except Exception:  # noqa: BLE001
-            pass
-    binding.status, binding.on_router = "removed", False
+        except Exception:  # noqa: BLE001 — router unreachable: sync_bindings keeps trying (on_router stays True)
+            still_on = bool(binding.on_router)
+    binding.status, binding.on_router = "removed", still_on
     binding.save(update_fields=["status", "on_router", "updated_at"])
     audit("ops.device_pass_removed", category="network", target=binding, actor=by)
     return binding

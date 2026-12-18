@@ -318,3 +318,12 @@ def test_sessions_and_voucher_prefix(seeded):
     b = owner.post("/api/v1/hotspot/voucher-batches/", {"product": pkg.id, "quantity": 2, "prefix": "kt", "length": 6}, format="json").json()
     codes = list(Voucher.objects.filter(batch_id=b["id"]).values_list("code", flat=True))
     assert all(c.startswith("KT") and len(c) == 10 for c in codes)  # 6 is raised to the safe minimum of 8 (+ prefix)
+
+
+def test_router_setup_with_the_same_name_reuses_the_router(seeded):
+    from apps.network.models import Router
+
+    owner = login("owner@demo.netpilot.co.ke")
+    a = owner.post(f"{O}/self-install/", {"name": "Bango Bie"}, format="json").json()
+    b = owner.post(f"{O}/self-install/", {"name": "BANGO BIE"}, format="json").json()
+    assert a["router"] == b["router"] and Router.objects.filter(name__iexact="bango bie").count() == 1

@@ -149,6 +149,14 @@ def audit_hotspot_routers():
         for b in free.get("bypassed") or []:
             if b.get("mac") and b["mac"] in allowed:
                 continue
+            if b.get("mac") and str(b.get("comment") or "").startswith("NetPilot device pass"):
+                # NetPilot made this pass itself and it is no longer paid for: take it off at once.
+                try:
+                    mikrotik.call(router, "remove_ip_binding", b["mac"])
+                    kicked += 1
+                    continue
+                except Exception:  # noqa: BLE001 — flagged below, retried next run
+                    pass
             flagged.append(f"{router.name}: {b.get('mac') or b.get('address') or '?'}"
                            + (f" ({b['comment']})" if b.get("comment") else ""))
     from .models import SecurityAlert

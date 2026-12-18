@@ -1153,8 +1153,12 @@ class SelfInstallView(views.APIView):
             name = str(request.data.get("name") or "").strip()[:100]
             if not name:
                 raise ValidationError({"name": "Name the new router (e.g. the site's name)."})
-            router = Router.objects.create(name=name, host="0.0.0.0", role="distribution", management="agent",
-                                           provisioning_method="radius", is_managed=True)
+            # Pressing "Start router setup" again with the same name (a retry, a second try after a failed paste)
+            # continues with that router instead of making a duplicate that never reports in.
+            router = Router.objects.filter(name__iexact=name).order_by("id").first()
+            if router is None:
+                router = Router.objects.create(name=name, host="0.0.0.0", role="distribution", management="agent",
+                                               provisioning_method="radius", is_managed=True)
         return response.Response({"router": router.id, "name": router.name, **extras.install_command(router, request.user)})
 
 

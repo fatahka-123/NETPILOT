@@ -14,8 +14,8 @@ import { useApi } from "@/lib/hooks";
 import { AcsSetup } from "./Favorites";
 import { OnuPage } from "./Fibre";
 
-const CoverageMap = dynamic(() => import("@/components/CoverageMap"), { ssr: false });
-const FiberMapView = dynamic(() => import("./FiberMapView"), { ssr: false });
+const CoverageMap = dynamic(() => import("@/components/CoverageMap"), { ssr: false, loading: () => <div className="h-[420px] animate-pulse rounded-2xl bg-slate-100 dark:bg-white/5" /> });
+const FiberMapView = dynamic(() => import("./FiberMapView"), { ssr: false, loading: () => <div className="h-[420px] animate-pulse rounded-2xl bg-slate-100 dark:bg-white/5" /> });
 const err = (e: any) => e?.message || "Something went wrong";
 
 const PATHS: [string, string][] = [["interface", "Interfaces"], ["ip/address", "IP addresses"], ["ip/pool", "IP pools"], ["ip/dhcp-server/lease", "DHCP leases"],

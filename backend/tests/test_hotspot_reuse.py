@@ -149,3 +149,20 @@ def test_router_script_gives_no_free_browsing(seeded):
 
 def test_customer_wifi_codes_page_works(seeded):
     assert login("customer@demo.netpilot.co.ke").get("/api/v1/hotspot/me/").status_code == 200
+
+
+def test_device_locked_code_cant_be_handed_to_another_phone_later(seeded):
+    """Phone A uses the code, goes offline; phone B types the same code into the router's own sign-in page."""
+    loc = _venue()
+    v = _sold(loc)
+    pkg = v.product.internet
+    pkg.max_devices = 1
+    pkg.save(update_fields=["max_devices"])
+    mikrotik.call(loc.router, "simulate_hotspot_login", v.code, "AA:00:00:00:00:01")
+    services.sync_usage()
+    mikrotik.call(loc.router, "kick_hotspot_device", "AA:00:00:00:00:01")  # phone A leaves the Wi-Fi
+    mikrotik.call(loc.router, "simulate_hotspot_login", v.code, "AA:00:00:00:00:02")
+    services.sync_usage()
+    online = [a["mac"] for a in mikrotik.call(loc.router, "active_hotspot") if a["user"] == v.code]
+    assert online == []  # phone B was signed out: the code belongs to phone A until it ends
+    assert set(HotspotSession.objects.filter(voucher=v, status="active").values_list("mac_address", flat=True)) == {"AA:00:00:00:00:01"}
