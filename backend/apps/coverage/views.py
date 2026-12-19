@@ -59,6 +59,21 @@ class DemandRequestViewSet(NetPilotViewSet):
         user = self.request.user if self.request.user.is_authenticated else None
         serializer.save(user=user, nearest_zone_id=cov.get("nearest_zone_id") or cov.get("zone_id"), distance_km=cov.get("distance_km"))
 
+    def perform_update(self, serializer):
+        """Staff update the request's status and link it to a project; the person who asked can't change those."""
+        from rest_framework.exceptions import ValidationError
+
+        extra = {}
+        if self.request.user.has_code("coverage.manage"):
+            st = self.request.data.get("status")
+            if st:
+                if st not in dict(ServiceDemandRequest.STATUS_CHOICES):
+                    raise ValidationError({"status": "Unknown status."})
+                extra["status"] = st
+            if "project" in self.request.data:
+                extra["project_id"] = self.request.data.get("project") or None
+        serializer.save(**extra)
+
     @decorators.action(detail=False, methods=["get"], permission_classes=[permissions.AllowAny])
     def progress(self, request):
         """Public view of community expansion progress."""

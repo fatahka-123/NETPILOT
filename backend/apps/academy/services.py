@@ -92,12 +92,20 @@ def grade_quiz(user, quiz, answers: dict):
         raise ValidationError("Quiz has no questions.")
     correct = sum(1 for q in qs if str(answers.get(str(q.id))) == str(q.correct_index))
     pct = round(100 * correct / len(qs))
-    a = QuizAttempt.objects.create(quiz=quiz, student=user, answers=answers, score_percent=pct, passed=pct >= quiz.pass_percent)
+    a = QuizAttempt.objects.create(quiz=quiz, student=user, answers=answers, score_percent=pct, passed=pct >= _pass_mark(quiz))
     feedback = [{"question": q.id, "correct": str(answers.get(str(q.id))) == str(q.correct_index), "explanation": q.explanation} for q in qs]
     enr = Enrollment.objects.filter(student=user, course=quiz.course).first()
     if enr:
         maybe_complete(enr)
     return a, feedback
+
+
+def _pass_mark(quiz):
+    """A course's final assessment uses the course pass mark shown to learners ("score at least X%"), if higher."""
+    mark = quiz.pass_percent or 0
+    if quiz.is_final_assessment and quiz.course.pass_mark_percent:
+        mark = max(mark, quiz.course.pass_mark_percent)
+    return mark
 
 
 def maybe_complete(enrollment):

@@ -137,7 +137,8 @@ class AnnouncementViewSet(NetPilotViewSet):
         from django.utils import timezone
 
         now = timezone.now()
-        return qs.filter(is_published=True).filter(Q(expires_at__isnull=True) | Q(expires_at__gt=now))
+        return qs.filter(is_published=True).filter(Q(expires_at__isnull=True) | Q(expires_at__gt=now))\
+            .filter(Q(publish_at__isnull=True) | Q(publish_at__lte=now))  # scheduled: only from its publish time
 
     def get_queryset(self):
         user = self.request.user

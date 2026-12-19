@@ -124,16 +124,65 @@ class BranchViewSet(BusinessScopedViewSet):
         return qs.filter(id__in=branches) if branches and not self.request.user.has_code("business.manage") else qs
 
 
-class EmployeeAccessViewSet(BusinessScopedViewSet):
+class _NeedsNocMixin:
+    """Branch router changes (employee device rules, guest Wi-Fi) are applied by the NOC team: every change a business
+    makes opens a router ticket with the details, so nothing saved here is forgotten."""
+
+    def _ticket(self, obj, verb):
+        from apps.support.services import open_ticket
+
+        u = self.request.user
+        if u.has_code("business.manage"):
+            return  # staff changing it are the ones applying it
+        biz = obj.branch.business
+        open_ticket(customer=biz.customer, category="router", channel="portal", author=u,
+                    subject=f"{self.ticket_kind} {verb}: {obj.branch.name}",
+                    description=f"{self.ticket_kind} {verb} by {u.get_full_name() or u.email} for branch {obj.branch.name}.\n"
+                                f"{self.describe(obj)}\nPlease apply it on the branch router and mark it done.")
+
+    def perform_create(self, serializer):
+        super().perform_create(serializer)
+        self._ticket(serializer.instance, "added")
+
+    def perform_update(self, serializer):
+        super().perform_update(serializer)
+        self._ticket(serializer.instance, "changed")
+
+    def perform_destroy(self, instance):
+        branch_obj = instance
+        self._ticket(branch_obj, "removed")
+        instance.delete()
+
+
+class EmployeeAccessViewSet(_NeedsNocMixin, BusinessScopedViewSet):
     queryset = EmployeeAccess.objects.select_related("branch")
     serializer_class = EmployeeAccessSerializer
     business_path = "branch__business"
+    ticket_kind = "Employee device rule"
+
+    def perform_create(self, serializer):
+        if not self.request.user.has_code("business.manage"):
+            serializer.validated_data["synced_to_router"] = False  # only staff mark it applied
+        super().perform_create(serializer)
+
+    def perform_update(self, serializer):
+        if not self.request.user.has_code("business.manage"):
+            serializer.validated_data["synced_to_router"] = False  # changed: needs applying again
+        super().perform_update(serializer)
+
+    def describe(self, o):
+        return f"Employee: {o.employee_name}; device: {o.device_label or '-'}; MAC: {o.mac_address or '-'}; policy: {o.policy}; active: {o.is_active}"
 
 
-class GuestNetworkViewSet(BusinessScopedViewSet):
+class GuestNetworkViewSet(_NeedsNocMixin, BusinessScopedViewSet):
     queryset = GuestNetwork.objects.select_related("branch")
     serializer_class = GuestNetworkSerializer
     business_path = "branch__business"
+    ticket_kind = "Guest Wi-Fi"
+
+    def describe(self, o):
+        return (f"Network name: {o.ssid}; speed limit: {o.bandwidth_limit_mbps or 'none'} Mbps; client isolation: "
+                f"{'on' if o.client_isolation else 'off'}; needs voucher: {'yes' if o.requires_voucher else 'no'}; enabled: {o.is_enabled}")
 
 
 class ProductivityServiceViewSet(NetPilotViewSet):
@@ -156,6 +205,20 @@ class BusinessServiceRequestViewSet(BusinessScopedViewSet):
     queryset = BusinessServiceRequest.objects.select_related("business", "service")
     serializer_class = BusinessServiceRequestSerializer
     owner_actions = {"list", "retrieve", "create"}
+
+    def perform_update(self, serializer):
+        """Only staff (business.manage) change a request's status; the business can't mark its own as done."""
+        from rest_framework.exceptions import PermissionDenied, ValidationError
+
+        if not self.request.user.has_code("business.manage"):
+            raise PermissionDenied("Our team updates service requests.")
+        extra = {}
+        st = self.request.data.get("status")
+        if st:
+            if st not in dict(BusinessServiceRequest.STATUS_CHOICES):
+                raise ValidationError({"status": "Unknown status."})
+            extra["status"] = st
+        serializer.save(**extra)
 
     def perform_create(self, serializer):
         extra = self._enforce_scope(serializer)

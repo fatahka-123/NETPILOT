@@ -34,6 +34,8 @@ const codeToMac = (code: string) => { const h = code.replace(/[^0-9a-f]/gi, "").
 
 /** "code: Invalid or expired voucher." → "Invalid or expired voucher." */
 const plain = (e: any) => String(e?.message || e || "Something went wrong.").replace(/^[a-z_]+: /, "");
+/** The hotspot's own terms page (Hotspot → Locations → Terms URL) when it is a secure link, else NetPilot's. */
+let termsHref = "/info/terms";
 const GUEST_KEY = "np-wifi-guest";
 const loadGuest = () => { try { const g = JSON.parse(localStorage.getItem(GUEST_KEY) || "null"); return g && g.until > Date.now() ? g : null; } catch { return null; } };
 const saveGuest = (g: { token: string; phone: string } | null) => { try { if (g) localStorage.setItem(GUEST_KEY, JSON.stringify({ ...g, until: Date.now() + 23 * 3600e3 })); else localStorage.removeItem(GUEST_KEY); } catch { /* private mode */ } };
@@ -127,7 +129,7 @@ function PhoneCheck({ dark, color, onDone, cta, intro }: { dark?: boolean; color
       {err && <Note tone="error">{err}</Note>}
       {!sent ? <>
         <TextInput dark={dark} type="tel" inputMode="tel" autoComplete="tel" aria-label="Phone number" placeholder="07XXXXXXXX or 254..." value={phone} onChange={(e) => setPhone(e.target.value)} autoFocus data-testid="phone" />
-        <label className={`flex items-start gap-2 text-[12px] ${muted}`}><input type="checkbox" className="mt-0.5" checked={terms} onChange={(e) => setTerms(e.target.checked)} /><span>I accept the <a className="underline" href="/info/terms" target="_blank">terms of use</a> and privacy notice.</span></label>
+        <label className={`flex items-start gap-2 text-[12px] ${muted}`}><input type="checkbox" className="mt-0.5" checked={terms} onChange={(e) => setTerms(e.target.checked)} /><span>I accept the <a className="underline" href={termsHref} target="_blank" rel="noreferrer noopener">terms of use</a> and privacy notice.</span></label>
         <Pill type="submit" busy={busy} color={color} testid="phone-continue">{cta}</Pill>
       </> : <>
         <p className={`text-[13px] ${muted}`}>We sent a 6-digit code by SMS to <b className={dark ? "text-white" : "text-slate-800"}>{phone}</b>.</p>
@@ -165,6 +167,7 @@ function Portal() {
 
   useEffect(() => { get(`/hotspot/portal/${slug}/`).then(setLoc).catch((e) => setLoadErr(e.message)); setGuestState(loadGuest()); }, [slug]);
   const color = loc?.portal_color || "#0EA5E9";
+  termsHref = /^https:\/\//.test(loc?.terms_url || "") ? loc.terms_url : "/info/terms";
 
   const refreshMe = useCallback(async (g = guest) => {
     if (!g) return null;
@@ -303,7 +306,7 @@ function Portal() {
         {!routerLogin && <p>Connected to the Wi-Fi but this page didn&apos;t open by itself? Type <b>wifi.login</b> in your browser.</p>}
         <p>Need help? {loc.help_phone ? <>Call <a className="font-bold text-slate-800" href={`tel:${loc.help_phone}`}>{loc.help_phone}</a> · </> : null}{loc.help_note ? <>{loc.help_note} · </> : null}Powered by NetPilot</p>
         {loc.social_links && Object.keys(loc.social_links).length > 0 && <p className="flex justify-center gap-3">{Object.entries(loc.social_links).filter(([, u]) => typeof u === "string" && /^https:\/\//.test(u as string)).map(([k, u]) => <a key={k} className="capitalize underline" href={u as string} target="_blank" rel="noreferrer noopener">{k}</a>)}</p>}
-        <p className="text-[11.5px] text-slate-500"><a className="underline" href="/info/terms">Terms</a> · <a className="underline" href="/info/buy-voucher">How to buy</a> · <a className="underline" href="/login">Customer login</a>{mac ? <> · This device&apos;s TV code: <b data-testid="tv-code">{tvCode(mac)}</b></> : null}</p>
+        <p className="text-[11.5px] text-slate-500"><a className="underline" href={termsHref} target="_blank" rel="noreferrer noopener">Terms</a> · <a className="underline" href="/info/buy-voucher">How to buy</a> · <a className="underline" href="/login">Customer login</a>{mac ? <> · This device&apos;s TV code: <b data-testid="tv-code">{tvCode(mac)}</b></> : null}</p>
       </footer>
 
       {/* floating actions */}

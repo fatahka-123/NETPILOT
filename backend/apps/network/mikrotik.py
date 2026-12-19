@@ -58,6 +58,7 @@ class BaseRouterClient:
     def reboot(self): ...
     def read_path(self, path): ...
     def replace_policy_rules(self, tag, rules): ...
+    def replace_dns_rules(self, tag, rules): ...
     def ensure_nat_forward(self, comment, dst_port, to_address, to_port, protocol="udp"): ...
     def lb_ports(self): ...
     def lb_apply(self, plan): ...
@@ -397,6 +398,24 @@ def _routeros_policy_rules(client, tag, rules):
 RouterOSClient.replace_policy_rules = _routeros_policy_rules
 
 
+def routeros_dns_rules(path_of, tag, rules):
+    """Family content filter: send the listed devices' DNS lookups to a family-safe resolver.
+    rules: [{"mac": "AA:..", "dns": "1.1.1.3", "comment": str}] — every NAT rule commented ``tag`` is replaced."""
+    path = path_of("ip", "firewall", "nat")
+    for row in list(path):
+        if str(row.get("comment", "")).startswith(tag):
+            path.remove(row[".id"])
+    for r in rules:
+        for proto in ("udp", "tcp"):
+            path.add(chain="dstnat", **{"src-mac-address": r["mac"], "protocol": proto, "dst-port": "53", "action": "dst-nat",
+                                        "to-addresses": r["dns"], "to-ports": "53",
+                                        "comment": f"{tag} {r.get('comment', '')}"[:200]})
+    return {"rules": len(rules)}
+
+
+RouterOSClient.replace_dns_rules = lambda self, tag, rules: routeros_dns_rules(self._path, tag, rules)
+
+
 def _ros_job(name):
     def call(self, *args, **kwargs):
         from . import routeros_jobs
@@ -650,6 +669,12 @@ class DemoRouterClient(BaseRouterClient):
         self._save(st)
         return {"rules": len(rules), "simulated": True}
 
+    def replace_dns_rules(self, tag, rules):
+        st = self._state()
+        st.setdefault("dns_rules", {})[tag] = rules
+        self._save(st)
+        return {"rules": len(rules), "simulated": True}
+
     def apply_tagged(self, tag, plan):
         st = self._state()
         st.setdefault("tagged", {})[tag] = plan
@@ -796,7 +821,7 @@ class AgentRouterClient(BaseRouterClient):
                 "upsert_hotspot_user": ("upsert_hotspot_user",),
                 "remove_hotspot_user": ("upsert_hotspot_user", "remove_hotspot_user"),
                 "ensure_ppp_profile": ("ensure_ppp_profile",), "ensure_hotspot_profile": ("ensure_hotspot_profile",),
-                "replace_policy_rules": ("replace_policy_rules",), "lb_apply": ("lb_apply", "lb_remove"),
+                "replace_policy_rules": ("replace_policy_rules",), "replace_dns_rules": ("replace_dns_rules",), "lb_apply": ("lb_apply", "lb_remove"),
                 "lb_remove": ("lb_apply", "lb_remove"), "apply_tagged": ("apply_tagged",)}
 
     def _queue(self, action, *args, key="", **kwargs):
@@ -954,6 +979,9 @@ class AgentRouterClient(BaseRouterClient):
 
     def replace_policy_rules(self, tag, rules):
         return self._queue("replace_policy_rules", tag, rules, key=f"policy:{tag}")
+
+    def replace_dns_rules(self, tag, rules):
+        return self._queue("replace_dns_rules", tag, rules, key=f"dns:{tag}")
 
     # ---- load balancing: the agent reads the ports and link checks every minute and applies changes it collects
     def _lb_snap(self, part):

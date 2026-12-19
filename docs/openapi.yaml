@@ -6702,8 +6702,9 @@ paths:
   /api/v1/business/employee-access/:
     get:
       operationId: v1_business_employee_access_list
-      description: Business customers manage their own records; staff with business.manage
-        see all.
+      description: |-
+        Branch router changes (employee device rules, guest Wi-Fi) are applied by the NOC team: every change a business
+        makes opens a router ticket with the details, so nothing saved here is forgotten.
       parameters:
       - name: ordering
         required: false
@@ -6742,8 +6743,9 @@ paths:
           description: ''
     post:
       operationId: v1_business_employee_access_create
-      description: Business customers manage their own records; staff with business.manage
-        see all.
+      description: |-
+        Branch router changes (employee device rules, guest Wi-Fi) are applied by the NOC team: every change a business
+        makes opens a router ticket with the details, so nothing saved here is forgotten.
       tags:
       - v1
       requestBody:
@@ -6770,8 +6772,9 @@ paths:
   /api/v1/business/employee-access/{id}/:
     get:
       operationId: v1_business_employee_access_retrieve
-      description: Business customers manage their own records; staff with business.manage
-        see all.
+      description: |-
+        Branch router changes (employee device rules, guest Wi-Fi) are applied by the NOC team: every change a business
+        makes opens a router ticket with the details, so nothing saved here is forgotten.
       parameters:
       - in: path
         name: id
@@ -6792,8 +6795,9 @@ paths:
           description: ''
     put:
       operationId: v1_business_employee_access_update
-      description: Business customers manage their own records; staff with business.manage
-        see all.
+      description: |-
+        Branch router changes (employee device rules, guest Wi-Fi) are applied by the NOC team: every change a business
+        makes opens a router ticket with the details, so nothing saved here is forgotten.
       parameters:
       - in: path
         name: id
@@ -6826,8 +6830,9 @@ paths:
           description: ''
     patch:
       operationId: v1_business_employee_access_partial_update
-      description: Business customers manage their own records; staff with business.manage
-        see all.
+      description: |-
+        Branch router changes (employee device rules, guest Wi-Fi) are applied by the NOC team: every change a business
+        makes opens a router ticket with the details, so nothing saved here is forgotten.
       parameters:
       - in: path
         name: id
@@ -6859,8 +6864,9 @@ paths:
           description: ''
     delete:
       operationId: v1_business_employee_access_destroy
-      description: Business customers manage their own records; staff with business.manage
-        see all.
+      description: |-
+        Branch router changes (employee device rules, guest Wi-Fi) are applied by the NOC team: every change a business
+        makes opens a router ticket with the details, so nothing saved here is forgotten.
       parameters:
       - in: path
         name: id
@@ -6878,8 +6884,9 @@ paths:
   /api/v1/business/guest-networks/:
     get:
       operationId: v1_business_guest_networks_list
-      description: Business customers manage their own records; staff with business.manage
-        see all.
+      description: |-
+        Branch router changes (employee device rules, guest Wi-Fi) are applied by the NOC team: every change a business
+        makes opens a router ticket with the details, so nothing saved here is forgotten.
       parameters:
       - name: ordering
         required: false
@@ -6918,8 +6925,9 @@ paths:
           description: ''
     post:
       operationId: v1_business_guest_networks_create
-      description: Business customers manage their own records; staff with business.manage
-        see all.
+      description: |-
+        Branch router changes (employee device rules, guest Wi-Fi) are applied by the NOC team: every change a business
+        makes opens a router ticket with the details, so nothing saved here is forgotten.
       tags:
       - v1
       requestBody:
@@ -6946,8 +6954,9 @@ paths:
   /api/v1/business/guest-networks/{id}/:
     get:
       operationId: v1_business_guest_networks_retrieve
-      description: Business customers manage their own records; staff with business.manage
-        see all.
+      description: |-
+        Branch router changes (employee device rules, guest Wi-Fi) are applied by the NOC team: every change a business
+        makes opens a router ticket with the details, so nothing saved here is forgotten.
       parameters:
       - in: path
         name: id
@@ -6968,8 +6977,9 @@ paths:
           description: ''
     put:
       operationId: v1_business_guest_networks_update
-      description: Business customers manage their own records; staff with business.manage
-        see all.
+      description: |-
+        Branch router changes (employee device rules, guest Wi-Fi) are applied by the NOC team: every change a business
+        makes opens a router ticket with the details, so nothing saved here is forgotten.
       parameters:
       - in: path
         name: id
@@ -7002,8 +7012,9 @@ paths:
           description: ''
     patch:
       operationId: v1_business_guest_networks_partial_update
-      description: Business customers manage their own records; staff with business.manage
-        see all.
+      description: |-
+        Branch router changes (employee device rules, guest Wi-Fi) are applied by the NOC team: every change a business
+        makes opens a router ticket with the details, so nothing saved here is forgotten.
       parameters:
       - in: path
         name: id
@@ -7035,8 +7046,9 @@ paths:
           description: ''
     delete:
       operationId: v1_business_guest_networks_destroy
-      description: Business customers manage their own records; staff with business.manage
-        see all.
+      description: |-
+        Branch router changes (employee device rules, guest Wi-Fi) are applied by the NOC team: every change a business
+        makes opens a router ticket with the details, so nothing saved here is forgotten.
       parameters:
       - in: path
         name: id
@@ -23619,16 +23631,8 @@ paths:
   /api/v1/home/filters/:
     get:
       operationId: v1_home_filters_list
-      description: |-
-        Opinionated ModelViewSet. Subclasses set ``module`` and optionally:
-
-        owner_field         ORM path from the model to the owning User (e.g. "customer__user").
-        owner_actions       actions an owner may perform on their own rows.
-        owner_create        whether owners may create rows (owner is set via ``set_owner``).
-        view_code / manage_code override the default "<module>.view" / "<module>.manage".
-        public_actions      actions available without authentication (e.g. public catalog list).
-        public_queryset     optional callable filtering what anonymous users see.
-        audit_category      audit log category.
+      description: Changing a filter re-sends the family's rules to the managed home
+        router (DNS goes to the family resolver).
       parameters:
       - name: ordering
         required: false
@@ -23667,16 +23671,8 @@ paths:
           description: ''
     post:
       operationId: v1_home_filters_create
-      description: |-
-        Opinionated ModelViewSet. Subclasses set ``module`` and optionally:
-
-        owner_field         ORM path from the model to the owning User (e.g. "customer__user").
-        owner_actions       actions an owner may perform on their own rows.
-        owner_create        whether owners may create rows (owner is set via ``set_owner``).
-        view_code / manage_code override the default "<module>.view" / "<module>.manage".
-        public_actions      actions available without authentication (e.g. public catalog list).
-        public_queryset     optional callable filtering what anonymous users see.
-        audit_category      audit log category.
+      description: Changing a filter re-sends the family's rules to the managed home
+        router (DNS goes to the family resolver).
       tags:
       - v1
       requestBody:
@@ -23703,16 +23699,8 @@ paths:
   /api/v1/home/filters/{id}/:
     get:
       operationId: v1_home_filters_retrieve
-      description: |-
-        Opinionated ModelViewSet. Subclasses set ``module`` and optionally:
-
-        owner_field         ORM path from the model to the owning User (e.g. "customer__user").
-        owner_actions       actions an owner may perform on their own rows.
-        owner_create        whether owners may create rows (owner is set via ``set_owner``).
-        view_code / manage_code override the default "<module>.view" / "<module>.manage".
-        public_actions      actions available without authentication (e.g. public catalog list).
-        public_queryset     optional callable filtering what anonymous users see.
-        audit_category      audit log category.
+      description: Changing a filter re-sends the family's rules to the managed home
+        router (DNS goes to the family resolver).
       parameters:
       - in: path
         name: id
@@ -23733,16 +23721,8 @@ paths:
           description: ''
     put:
       operationId: v1_home_filters_update
-      description: |-
-        Opinionated ModelViewSet. Subclasses set ``module`` and optionally:
-
-        owner_field         ORM path from the model to the owning User (e.g. "customer__user").
-        owner_actions       actions an owner may perform on their own rows.
-        owner_create        whether owners may create rows (owner is set via ``set_owner``).
-        view_code / manage_code override the default "<module>.view" / "<module>.manage".
-        public_actions      actions available without authentication (e.g. public catalog list).
-        public_queryset     optional callable filtering what anonymous users see.
-        audit_category      audit log category.
+      description: Changing a filter re-sends the family's rules to the managed home
+        router (DNS goes to the family resolver).
       parameters:
       - in: path
         name: id
@@ -23775,16 +23755,8 @@ paths:
           description: ''
     patch:
       operationId: v1_home_filters_partial_update
-      description: |-
-        Opinionated ModelViewSet. Subclasses set ``module`` and optionally:
-
-        owner_field         ORM path from the model to the owning User (e.g. "customer__user").
-        owner_actions       actions an owner may perform on their own rows.
-        owner_create        whether owners may create rows (owner is set via ``set_owner``).
-        view_code / manage_code override the default "<module>.view" / "<module>.manage".
-        public_actions      actions available without authentication (e.g. public catalog list).
-        public_queryset     optional callable filtering what anonymous users see.
-        audit_category      audit log category.
+      description: Changing a filter re-sends the family's rules to the managed home
+        router (DNS goes to the family resolver).
       parameters:
       - in: path
         name: id
@@ -23816,16 +23788,8 @@ paths:
           description: ''
     delete:
       operationId: v1_home_filters_destroy
-      description: |-
-        Opinionated ModelViewSet. Subclasses set ``module`` and optionally:
-
-        owner_field         ORM path from the model to the owning User (e.g. "customer__user").
-        owner_actions       actions an owner may perform on their own rows.
-        owner_create        whether owners may create rows (owner is set via ``set_owner``).
-        view_code / manage_code override the default "<module>.view" / "<module>.manage".
-        public_actions      actions available without authentication (e.g. public catalog list).
-        public_queryset     optional callable filtering what anonymous users see.
-        audit_category      audit log category.
+      description: Changing a filter re-sends the family's rules to the managed home
+        router (DNS goes to the family resolver).
       parameters:
       - in: path
         name: id
@@ -59165,7 +59129,6 @@ components:
           readOnly: true
         is_demo:
           type: boolean
-          readOnly: true
         name:
           type: string
           maxLength: 100
@@ -59186,7 +59149,6 @@ components:
       required:
       - created_at
       - id
-      - is_demo
       - metric
       - name
       - public_id
@@ -59194,6 +59156,8 @@ components:
     AlertRuleRequest:
       type: object
       properties:
+        is_demo:
+          type: boolean
         name:
           type: string
           minLength: 1
@@ -64663,7 +64627,6 @@ components:
           type: boolean
         synced_to_router:
           type: boolean
-          readOnly: true
         branch:
           type: integer
       required:
@@ -64673,7 +64636,6 @@ components:
       - id
       - is_demo
       - public_id
-      - synced_to_router
       - updated_at
     EmployeeAccessRequest:
       type: object
@@ -64691,6 +64653,8 @@ components:
         policy:
           $ref: '#/components/schemas/PolicyEnum'
         is_active:
+          type: boolean
+        synced_to_router:
           type: boolean
         branch:
           type: integer
@@ -76906,6 +76870,8 @@ components:
     PatchedAlertRuleRequest:
       type: object
       properties:
+        is_demo:
+          type: boolean
         name:
           type: string
           minLength: 1
@@ -77958,6 +77924,8 @@ components:
         policy:
           $ref: '#/components/schemas/PolicyEnum'
         is_active:
+          type: boolean
+        synced_to_router:
           type: boolean
         branch:
           type: integer

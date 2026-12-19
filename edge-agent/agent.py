@@ -80,7 +80,7 @@ VERSION = "2.6"
 ALLOWED = {"upsert_ppp_secret", "set_ppp_secret_disabled", "remove_ppp_secret", "kick_active_session", "ensure_ppp_profile",
            "ensure_hotspot_profile", "upsert_hotspot_user", "remove_hotspot_user", "kick_hotspot_device",
            "replace_policy_rules", "poe_cycle", "add_ip_binding", "remove_ip_binding", "set_hotspot_enabled", "reboot",
-           "read_path", "lb_apply", "lb_remove", "apply_tagged", "remove_walled_garden", "run_script", "check_update",
+           "read_path", "lb_apply", "lb_remove", "apply_tagged", "remove_walled_garden", "replace_dns_rules", "run_script", "check_update",
            "install_update", "routerboard_upgrade"}
 SITE_ALLOWED = {"olt_cli", "starlink_reboot", "starlink_stow", "starlink_unstow"}
 READABLE = {"ip/pool", "ip/address", "ip/dhcp-server/lease", "ip/arp", "ip/route", "ip/neighbor", "ip/firewall/nat",
@@ -476,6 +476,19 @@ class Router:
         time.sleep(5)
         eth.update(**{".id": row[".id"], "poe-out": "auto-on"})
         return f"{port} power-cycled"
+
+    def replace_dns_rules(self, tag, rules):
+        """Family content filter: the listed devices' DNS lookups go to a family-safe resolver."""
+        path = self.p("ip", "firewall", "nat")
+        for row in list(path):
+            if str(row.get("comment", "")).startswith(tag):
+                path.remove(row[".id"])
+        for r in rules:
+            for proto in ("udp", "tcp"):
+                path.add(chain="dstnat", **{"src-mac-address": r["mac"], "protocol": proto, "dst-port": "53",
+                                            "action": "dst-nat", "to-addresses": r["dns"], "to-ports": "53",
+                                            "comment": f"{tag} {r.get('comment', '')}"[:200]})
+        return f"{len(rules)} device(s)"
 
     def replace_policy_rules(self, tag, rules):
         path = self.p("ip", "firewall", "filter")

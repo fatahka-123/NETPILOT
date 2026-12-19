@@ -45,12 +45,80 @@ def raise_alert(kind, message, severity="warning", value=None, **target):
     if existing:
         return existing
     alert = NetworkAlert.objects.create(kind=kind, message=message, severity=severity, value=value, **target)
+    alert.is_new = True
     broadcast("noc", {"type": "alert", "id": alert.id, "kind": kind, "severity": severity, "message": message})
     if severity == "critical":
         from apps.notifications.services import notify_staff
 
         notify_staff("network.view", "network_alert", {"message": message, "severity": severity})
     return alert
+
+
+# Owner alert rules (NOC → Alerts → Alert rules): metric → (sample source, sample metric names, unit)
+RULE_METRICS = {"cpu": ("router", ("cpu",), "%"), "memory": ("router", ("memory",), "%"),
+                "bandwidth": ("router", ("rx_bps", "tx_bps"), "Mbps"),
+                "latency": ("starlink", ("latency_ms",), "ms"), "packet_loss": ("starlink", ("packet_loss_percent",), "%")}
+
+
+def _rule_value(rule, source, source_id, now):
+    """The metric over the rule's window: the average of the samples in the last `window_minutes` (bandwidth adds
+    download and upload, in Mbps). None when there's nothing measured yet."""
+    from django.db.models import Avg
+
+    _, names, _ = RULE_METRICS[rule.metric]
+    since = now - timedelta(minutes=max(1, rule.window_minutes or 1))
+    total = None
+    for n in names:
+        avg = MetricSample.objects.filter(source_type=source, source_id=source_id, metric=n, recorded_at__gte=since)\
+            .aggregate(a=Avg("value"))["a"]
+        if avg is not None:
+            total = (total or 0) + avg
+    if total is not None and rule.metric == "bandwidth":
+        total = total / 1e6
+    return total
+
+
+def apply_alert_rules(source, obj, name, now, builtin=None):
+    """Check every active alert rule for this router / Starlink, together with the built-in limits.
+    builtin: {metric: (breached, message, severity, value)} from the device's own settings (e.g. router CPU limit).
+    One alert per metric; it closes itself once neither a rule nor the built-in limit is breached."""
+    from apps.network.models import AlertRule
+
+    builtin = dict(builtin or {})
+    target = {"router": obj} if source == "router" else {"terminal": obj}
+    breaches = {m: v for m, v in builtin.items() if v[0]}
+    for rule in AlertRule.objects.filter(is_active=True, metric__in=[m for m, v in RULE_METRICS.items() if v[0] == source]):
+        val = _rule_value(rule, source, obj.pk, now)
+        if val is None or val < rule.threshold:
+            continue
+        unit = RULE_METRICS[rule.metric][2]
+        msg = f"{name}: {rule.name} — {rule.metric.replace('_', ' ')} {val:.1f}{unit} over the last {rule.window_minutes} min (limit {rule.threshold:g}{unit})"
+        rank = {"info": 0, "warning": 1, "critical": 2}
+        cur = breaches.get(rule.metric)
+        if cur is None or rank.get(rule.severity, 1) > rank.get(cur[2], 1):
+            breaches[rule.metric] = (True, msg, rule.severity, round(val, 2), rule)
+    for metric in set(builtin) | {m for m, v in RULE_METRICS.items() if v[0] == source}:
+        b = breaches.get(metric)
+        if not b:
+            resolve_alerts(metric, **target)
+            continue
+        alert = raise_alert(metric, b[1], b[2], b[3], **target)
+        rule = b[4] if len(b) > 4 else None
+        if rule is not None and getattr(alert, "is_new", False) and rule.notify_roles:
+            _notify_roles(rule.notify_roles, b[1], rule.severity)
+
+
+def _notify_roles(roles, message, severity):
+    """Tell the staff roles the rule names (e.g. ["noc_engineer", "isp_owner"])."""
+    from apps.accounts.models import User
+    from apps.notifications.services import notify
+
+    roles = [str(r).strip() for r in (roles if isinstance(roles, list) else [roles]) if str(r).strip()]
+    for u in User.objects.filter(is_active=True, role__in=roles):
+        try:
+            notify(u, "network_alert", {"message": message, "severity": severity}, ["in_app", "push"])
+        except Exception:  # noqa: BLE001
+            logger.exception("alert rule notification failed for %s", u.pk)
 
 
 def resolve_alerts(kind, **target):
@@ -109,14 +177,11 @@ def poll_router(router: Router):
     _sample("router", router.pk, "tx_bps", total_tx_bps, simulated, now)
 
     resolve_alerts("router_offline", router=router)
-    if router.cpu_load is not None and router.cpu_load >= router.cpu_alert_percent:
-        raise_alert("cpu", f"{router.name} CPU at {router.cpu_load}%", "warning", router.cpu_load, router=router)
-    else:
-        resolve_alerts("cpu", router=router)
-    if router.memory_used_percent is not None and router.memory_used_percent >= router.memory_alert_percent:
-        raise_alert("memory", f"{router.name} memory at {router.memory_used_percent}%", "warning", router.memory_used_percent, router=router)
-    else:
-        resolve_alerts("memory", router=router)
+    cpu_hit = router.cpu_load is not None and router.cpu_load >= router.cpu_alert_percent
+    mem_hit = router.memory_used_percent is not None and router.memory_used_percent >= router.memory_alert_percent
+    apply_alert_rules("router", router, router.name, now, builtin={
+        "cpu": (cpu_hit, f"{router.name} CPU at {router.cpu_load}%", "warning", router.cpu_load),
+        "memory": (mem_hit, f"{router.name} memory at {router.memory_used_percent}%", "warning", router.memory_used_percent)})
     if prev_status == "offline":
         auto_resolve_incidents(router)
     broadcast("noc", {"type": "router", "id": router.pk, "status": router.status, "cpu": router.cpu_load,
@@ -147,12 +212,11 @@ def ingest_starlink(terminal: StarlinkTerminal, metrics: dict, simulated=False):
             _sample("starlink", terminal.pk, k, v, simulated, now)
     if terminal.status == "offline":
         raise_alert("upstream", f"Starlink uplink {terminal.name} is down", "critical", terminal=terminal)
-    elif terminal.status == "degraded":
-        raise_alert("latency", f"Starlink {terminal.name} degraded: {latency} ms latency, {loss}% loss", "warning",
-                    latency, terminal=terminal)
     else:
         resolve_alerts("upstream", terminal=terminal)
-        resolve_alerts("latency", terminal=terminal)
+        apply_alert_rules("starlink", terminal, f"Starlink {terminal.name}", now, builtin={
+            "latency": (terminal.status == "degraded", f"Starlink {terminal.name} degraded: {latency} ms latency, {loss}% loss",
+                        "warning", latency)})
     broadcast("noc", {"type": "starlink", "id": terminal.pk, "status": terminal.status, "metrics": terminal.latest_metrics})
     return terminal
 

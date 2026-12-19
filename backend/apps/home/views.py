@@ -81,6 +81,10 @@ class FamilyMemberViewSet(HomeViewSet):
     serializer_class = FamilyMemberSerializer
     owner_actions = HomeViewSet.owner_actions | {"pause", "resume"}
 
+    def perform_update(self, serializer):
+        serializer.save()
+        self._apply()  # a changed content filter reaches the router
+
     @decorators.action(detail=True, methods=["post"])
     def pause(self, request, pk=None):
         m = self.get_object()
@@ -135,8 +139,22 @@ class HouseholdDeviceViewSet(HomeViewSet):
 
 
 class ContentFilterViewSet(HomeViewSet):
+    """Changing a filter re-sends the family's rules to the managed home router (DNS goes to the family resolver)."""
+
     queryset = ContentFilterProfile.objects.all()
     serializer_class = ContentFilterProfileSerializer
+
+    def perform_create(self, serializer):
+        super().perform_create(serializer)
+        self._apply()
+
+    def perform_update(self, serializer):
+        serializer.save()
+        self._apply()
+
+    def perform_destroy(self, instance):
+        instance.delete()
+        self._apply()
 
 
 class InternetScheduleViewSet(HomeViewSet):

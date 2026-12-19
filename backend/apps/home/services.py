@@ -70,7 +70,45 @@ def apply_policies(customer):
             rules.append({"mac": d.mac_address, "time": _ros_time(s), "comment": f"{s.kind} {d.display_name}"[:60]})
     from apps.network import mikrotik
 
-    return mikrotik.call(router, "replace_policy_rules", f"np-home-{customer.account_number}", rules)
+    result = mikrotik.call(router, "replace_policy_rules", f"np-home-{customer.account_number}", rules)
+    try:
+        dns = mikrotik.call(router, "replace_dns_rules", f"np-dns-{customer.account_number}", filter_rules(customer))
+        if isinstance(result, dict):
+            result["content_filter"] = dns
+    except IntegrationError as exc:  # e.g. the site agent is older than 2.6
+        if isinstance(result, dict):
+            result["content_filter"] = {"applied": False, "reason": str(exc)}
+    return result
+
+
+# Family-safe resolvers (these services decide which sites are blocked: adult content, malware, and for CleanBrowsing
+# and OpenDNS also mixed content; CleanBrowsing Family also forces safe search on Google, Bing and YouTube).
+FILTER_DNS = {"cloudflare_family": "1.1.1.3", "cleanbrowsing_family": "185.228.168.168", "opendns_familyshield": "208.67.222.123"}
+
+
+def _filter_dns(profile):
+    if profile.dns_provider == "custom":
+        import ipaddress
+
+        for ip in (profile.custom_dns or []):
+            try:
+                return str(ipaddress.ip_address(str(ip).strip()))
+            except ValueError:
+                continue
+        return None
+    return FILTER_DNS.get(profile.dns_provider)
+
+
+def filter_rules(customer):
+    """Each family member with a content filter: their devices' DNS goes to that filter's resolver."""
+    rules = []
+    for m in customer.family_members.exclude(filter_profile=None).select_related("filter_profile"):
+        ip = _filter_dns(m.filter_profile)
+        if not ip:
+            continue
+        for d in m.devices.all():
+            rules.append({"mac": d.mac_address, "dns": ip, "comment": f"filter {d.display_name}"[:60]})
+    return rules
 
 
 def wifi_analysis(readings):

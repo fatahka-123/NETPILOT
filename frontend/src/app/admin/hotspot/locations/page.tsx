@@ -27,7 +27,7 @@ export default function Page() {
         fields={[{ name: "name", required: true }, { name: "venue_type", type: "select", options: ["mall", "restaurant", "campus", "transport", "estate", "public", "event", "other"] },
           { name: "router", type: "select", optionsFrom: { endpoint: "/network/router-choices/", label: "name" } }, { name: "address", required: true }, { name: "latitude" }, { name: "longitude" },
           { name: "status", type: "select", options: ["online", "offline", "maintenance", "unknown"] }, { name: "is_public", type: "checkbox", label: "Show in nearby-hotspot search" },
-          { name: "portal_title", label: "Sign-in page title" }, { name: "portal_welcome", label: "Welcome message" }, { name: "portal_color", label: "Brand colour" }, { name: "terms_url" },
+          { name: "portal_title", label: "Sign-in page title" }, { name: "portal_welcome", label: "Welcome message" }, { name: "portal_color", label: "Brand colour" }, { name: "terms_url", label: "Terms page link", hint: "Optional, https:// only. Guests can open it before paying only if its website is listed under Extra free websites. Empty = NetPilot's terms page." },
           { name: "login_url", hint: "Optional; normally passed by the router automatically" }, { name: "free_minutes", type: "number" }, { name: "commission_percent", type: "number", label: "Venue owner's share %" },
           { name: "help_phone", label: "Help phone (shown on sign-in page)" }, { name: "help_note", label: "Help note" },
           { name: "advert_text", label: "Promotion banner on sign-in page" }, { name: "social_links", type: "json", label: "Social links", hint: '{"facebook": "https://…", "instagram": "https://…"}' },

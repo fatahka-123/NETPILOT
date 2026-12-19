@@ -128,7 +128,27 @@ SubnetSerializer = model_serializer(Subnet)
 MetricSampleSerializer = model_serializer(MetricSample)
 UsageRecordSerializer = model_serializer(UsageRecord)
 ConnectionEventSerializer = model_serializer(ConnectionEvent)
-AlertRuleSerializer = model_serializer(AlertRule)
+class AlertRuleSerializer(serializers.ModelSerializer):
+    CHECKED = ("cpu", "memory", "bandwidth", "latency", "packet_loss")
+
+    class Meta:
+        model = AlertRule
+        fields = "__all__"
+
+    def validate_metric(self, v):
+        if v not in self.CHECKED:
+            raise serializers.ValidationError("NetPilot checks CPU, memory, bandwidth (Mbps), latency (ms) and packet loss (%). "
+                                              "Router offline and Starlink down are always alerted.")
+        return v
+
+    def validate_notify_roles(self, v):
+        from apps.accounts.rbac import STAFF_ROLES
+
+        v = v if isinstance(v, list) else [v] if v else []
+        bad = [r for r in v if r not in STAFF_ROLES]
+        if bad:
+            raise serializers.ValidationError(f"Unknown role(s): {', '.join(map(str, bad))}. Use: {', '.join(sorted(STAFF_ROLES))}.")
+        return v
 NetworkAlertSerializer = model_serializer(NetworkAlert, read_only=("acknowledged_by", "resolved_at"))
 IncidentUpdateSerializer = model_serializer(IncidentUpdate, read_only=("author",))
 ProvisioningJobSerializer = model_serializer(ProvisioningJob)

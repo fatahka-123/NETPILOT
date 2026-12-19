@@ -531,7 +531,10 @@ def issue_receipt(pay):
 
     company = CompanyProfile.objects.first()
     vat = Decimal(company.vat_rate if company else 16)
-    tax = (pay.amount * vat / (100 + vat)).quantize(Decimal("0.01")) if (not company or company.prices_include_vat) else Decimal(0)
+    excise = Decimal(getattr(company, "excise_duty_rate", 0) or 0)
+    # Prices include the taxes: excise duty is charged on the service, then VAT on top of both.
+    gross = (1 + excise / 100) * (1 + vat / 100)
+    tax = (pay.amount - pay.amount / gross).quantize(Decimal("0.01")) if (not company or company.prices_include_vat) else Decimal(0)
     # Numbered from the payment id: unique without counting rows (no clash when two payments complete at once).
     return Receipt.objects.create(number=f"RCT{timezone.now():%y%m}{pay.pk:06d}", payment=pay, customer=pay.customer,
                                   amount=pay.amount, tax_amount=tax,

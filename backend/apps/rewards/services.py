@@ -32,10 +32,26 @@ def points_balance(customer):
         Q(expires_at__isnull=True) | Q(expires_at__gt=now) | Q(points__lt=0)).aggregate(s=Sum("points"))["s"] or 0
 
 
+def campaign_rewards_used(c):
+    """Rewards given under a campaign: from its own rules, plus referrals made during it."""
+    return (PointsTransaction.objects.filter(rule__campaign=c).exclude(status="rejected").count()
+            + Referral.objects.filter(campaign=c, status="rewarded").count())
+
+
+def campaign_open(c, now=None):
+    """Running now and not past its 'Max rewards total'."""
+    now = now or timezone.now()
+    if not (c.is_active and c.starts_at <= now <= c.ends_at):
+        return False
+    return not (c.max_rewards_total and campaign_rewards_used(c) >= c.max_rewards_total)
+
+
 def _active_campaign_multiplier():
     now = timezone.now()
-    c = Campaign.objects.filter(is_active=True, starts_at__lte=now, ends_at__gte=now).order_by("-multiplier").first()
-    return (c.multiplier if c else Decimal(1)), c
+    for c in Campaign.objects.filter(is_active=True, starts_at__lte=now, ends_at__gte=now).order_by("-multiplier"):
+        if campaign_open(c, now):
+            return c.multiplier, c
+    return Decimal(1), None
 
 
 def _post(customer, points, reason, key, rule=None):
@@ -50,6 +66,8 @@ def _post(customer, points, reason, key, rule=None):
 
 
 def _apply_rule(rule, customer, key, reason, amount=None, multiplier=Decimal(1)):
+    if rule.campaign_id and not campaign_open(rule.campaign):
+        return None  # a campaign's own reward only runs during the campaign and up to its limit
     if rule.max_per_customer_per_month:
         month = timezone.now() - timedelta(days=30)
         if PointsTransaction.objects.filter(customer=customer, rule=rule, created_at__gte=month).count() >= rule.max_per_customer_per_month:

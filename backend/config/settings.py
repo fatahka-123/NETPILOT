@@ -311,6 +311,7 @@ CELERY_BEAT_SCHEDULE = {
     "maintenance-work-orders": {"task": "apps.support.tasks.generate_maintenance_work_orders", "schedule": 86400.0},
     "smart-automations": {"task": "apps.smartliving.tasks.run_scheduled_automations", "schedule": 60.0},
     "recurring-invoices": {"task": "apps.payments.tasks.issue_recurring_invoices", "schedule": 86400.0},
+    "data-retention": {"task": "apps.core.tasks.data_retention", "schedule": 86400.0},
 }
 
 # ------------------------------------------------------------- integrations

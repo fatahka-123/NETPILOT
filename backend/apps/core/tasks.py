@@ -23,6 +23,13 @@ def daily_report():
 
 
 @shared_task
+def data_retention():
+    from .retention import enforce_retention
+
+    return enforce_retention()
+
+
+@shared_task
 def audit_paid_access():
     from .operations import audit_paid_access as run
 
