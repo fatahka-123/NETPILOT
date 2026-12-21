@@ -414,7 +414,9 @@ def test_keep_stops_the_routers_timer(seeded):
 
     paths = lambda: {row["path"] for row in client_for(r)._state()["lb_plan"]}  # noqa: E731
     assert "system/scheduler" in paths()
-    assert c.post(_url(r, "keep")).json()["state"] == "on"
+    assert "np-lb-failsafe" in c.get(_url(r)).json()["script"]  # shown in the commands while waiting
+    kept = c.post(_url(r, "keep")).json()
+    assert kept["state"] == "on" and "np-lb-failsafe" not in kept["script"]
     assert "system/scheduler" not in paths() and "ip/route" in paths()
 
 
