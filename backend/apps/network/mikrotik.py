@@ -62,6 +62,8 @@ class BaseRouterClient:
     def lb_ports(self): ...
     def lb_apply(self, plan): ...
     def lb_remove(self): ...
+    def lb_keep(self): ...
+    def lb_failsafe_ok(self): return {"ok": False}
     def lb_status(self): ...
     def lb_port_check(self, port): ...
     def lb_port_setup(self, port): ...
@@ -373,6 +375,14 @@ class RouterOSClient(BaseRouterClient):
         from . import loadbalance
 
         return {"removed": loadbalance.routeros_remove(self._path)}
+
+    def lb_keep(self):
+        from . import loadbalance
+
+        return {"removed": loadbalance.routeros_keep(self._path)}
+
+    def lb_failsafe_ok(self):
+        return {"ok": True}
 
     def lb_status(self):
         from . import loadbalance
@@ -768,6 +778,16 @@ class DemoRouterClient(BaseRouterClient):
         self._save(st)
         return {"removed": n, "simulated": True}
 
+    def lb_keep(self):
+        st = self._state()
+        plan = st.get("lb_plan") or []
+        st["lb_plan"] = [r for r in plan if r["path"] != "system/scheduler"]
+        self._save(st)
+        return {"removed": len(plan) - len(st["lb_plan"]), "simulated": True}
+
+    def lb_failsafe_ok(self):
+        return {"ok": True}
+
     def lb_status(self):
         plan = self._state().get("lb_plan") or []
         tables = {}
@@ -884,7 +904,8 @@ class AgentRouterClient(BaseRouterClient):
                 "ensure_ppp_profile": ("ensure_ppp_profile",), "ensure_hotspot_profile": ("ensure_hotspot_profile",),
                 "replace_policy_rules": ("replace_policy_rules",), "replace_dns_rules": ("replace_dns_rules",), "lb_apply": ("lb_apply", "lb_remove"),
                 "lb_remove": ("lb_apply", "lb_remove"), "apply_tagged": ("apply_tagged",),
-                "lb_port_setup": ("lb_port_setup", "lb_port_restore"), "lb_port_restore": ("lb_port_setup", "lb_port_restore")}
+                "lb_port_setup": ("lb_port_setup", "lb_port_restore"), "lb_port_restore": ("lb_port_setup", "lb_port_restore"),
+                "lb_keep": ("lb_keep",)}
 
     def _queue(self, action, *args, key="", **kwargs):
         from .models import RouterCommand
@@ -1061,6 +1082,12 @@ class AgentRouterClient(BaseRouterClient):
 
     def lb_remove(self):
         return self._queue("lb_remove", key="lb")
+
+    def lb_keep(self):
+        return self._queue("lb_keep", key="lb-keep")
+
+    def lb_failsafe_ok(self):
+        return {"ok": (self._lb_snap("version") or 0) >= 3}
 
     def lb_status(self):
         return self._lb_snap("status") or {"installed": False, "tables": {}, "pings": {}}

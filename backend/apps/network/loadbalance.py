@@ -31,10 +31,21 @@ OLD_PROBES = ["1.1.1.1", "8.8.8.8", "9.9.9.9", "208.67.222.222", "1.0.0.1", "8.8
 LOCAL_NETS = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10"]
 WAN_TYPES = {"ether", "vlan", "pppoe-out", "lte", "sfp", "l2tp-out", "sstp-out", "ovpn-out", "wg"}
 # Removed in this order (users of a thing before the thing), added in the reverse order.
-PATHS = ["ip/route", "ip/firewall/mangle", "ip/firewall/nat", "ip/firewall/address-list", "interface/list/member",
+PATHS = ["system/scheduler", "ip/route", "ip/firewall/mangle", "ip/firewall/nat", "ip/firewall/address-list", "interface/list/member",
          "interface/list", "routing/table"]
 WAN_LIST = "np-lb-wan"
 LOCAL_LIST = "np-lb-local"
+# Safe mode on the router itself: a timer NetPilot adds first and removes when you keep the settings. If nobody keeps
+# them (or the router can't reach NetPilot any more to be told to undo them) the router removes everything NetPilot
+# added by itself after about FAILSAFE_MINUTES, so a bad setting can never leave customers offline for long.
+FAILSAFE_NAME = "np-lb-failsafe"
+FAILSAFE_MINUTES = TRIAL_MINUTES + 2
+
+
+def failsafe_script():
+    undo = "; ".join(f'/{p.replace("/", " ")} remove [find comment="{TAG}"]' for p in PATHS[1:] + PATHS[:1])
+    return (f':if ([/system scheduler get [find name="{FAILSAFE_NAME}"] run-count] >= {FAILSAFE_MINUTES}) do={{ '
+            f':log warning "NetPilot: load balancing was not confirmed, undoing it"; {undo} }}')
 
 
 def _safe(port):
@@ -54,8 +65,9 @@ def _truthy(v):
 
 
 # --------------------------------------------------------------------------------------------- the plan
-def build_plan(links, mode, main=None):
-    """The RouterOS entries for these links, in the order they are added. links: [{port, gateway, weight}]."""
+def build_plan(links, mode, main=None, failsafe=False):
+    """The RouterOS entries for these links, in the order they are added. links: [{port, gateway, weight}].
+    failsafe: start with the router-side safe-mode timer (while the settings are waiting to be kept)."""
     links = [dict(l) for l in links]
     for i, l in enumerate(links):
         l["probe"] = l.get("probe") or PROBES[i]
@@ -65,6 +77,8 @@ def build_plan(links, mode, main=None):
     plan = []
     add = lambda path, **data: plan.append({"path": path, "data": {**data, "comment": TAG}})  # noqa: E731
 
+    if failsafe:  # first, so even a change cut off halfway is undone by the router itself
+        add("system/scheduler", name=FAILSAFE_NAME, interval="1m", **{"on-event": failsafe_script()})
     for l in links:
         add("routing/table", name=table_for(l["port"]), fib="yes")
     add("interface/list", name=WAN_LIST)
@@ -77,11 +91,15 @@ def build_plan(links, mode, main=None):
 
     # Traffic between customers and to private networks keeps using the normal routes.
     add("ip/firewall/mangle", chain="prerouting", **{"dst-address-list": LOCAL_LIST}, action="accept")
+    # Only NEW connections are given a link: calls, downloads and payments already running when this is turned on keep
+    # going the way they were, so nobody is cut off mid-session.
     # Connections that arrive on a link answer back on the same link.
     for l in links:
-        add("ip/firewall/mangle", chain="prerouting", **{"in-interface": l["port"], "connection-mark": "no-mark"},
+        add("ip/firewall/mangle", chain="prerouting", **{"in-interface": l["port"], "connection-state": "new",
+                                                          "connection-mark": "no-mark"},
             action="mark-connection", **{"new-connection-mark": conn_mark(l["port"]), "passthrough": "yes"})
-    new = {"in-interface-list": f"!{WAN_LIST}", "dst-address-type": "!local", "connection-mark": "no-mark"}
+    new = {"in-interface-list": f"!{WAN_LIST}", "dst-address-type": "!local", "connection-state": "new",
+           "connection-mark": "no-mark"}
     if mode == "backup":
         add("ip/firewall/mangle", chain="prerouting", **new, action="mark-connection",
             **{"new-connection-mark": conn_mark(links[0]["port"]), "passthrough": "yes"})
@@ -93,6 +111,12 @@ def build_plan(links, mode, main=None):
                     **{"per-connection-classifier": f"both-addresses:{total}/{slot}"}, action="mark-connection",
                     **{"new-connection-mark": conn_mark(l["port"]), "passthrough": "yes"})
                 slot += 1
+    # The router's own internet traffic (the DNS it answers customers with, hotspot logins, its link to NetPilot) uses
+    # the main link's table too, so it fails over with everyone else instead of dying with the main link.
+    first = links[0] if mode == "backup" else min(links, key=lambda l: -int(l.get("weight") or 1))
+    add("ip/firewall/mangle", chain="output", **{"dst-address-list": f"!{LOCAL_LIST}", "dst-address-type": "!local",
+                                                 "connection-state": "new", "connection-mark": "no-mark"},
+        action="mark-connection", **{"new-connection-mark": conn_mark(first["port"]), "passthrough": "yes"})
     for l in links:
         add("ip/firewall/mangle", chain="prerouting",
             **{"in-interface-list": f"!{WAN_LIST}", "connection-mark": conn_mark(l["port"])}, action="mark-routing",
@@ -119,7 +143,9 @@ def plan_script(plan):
     lines = [f"# {TAG}: made by NetPilot. Remove everything with: "
              + "; ".join(f'/{p.replace("/", " ")} remove [find comment="{TAG}"]' for p in PATHS)]
     for row in plan:
-        args = " ".join(f'{k}={v}' if re.fullmatch(r"[\w./:!%-]+", str(v)) else f'{k}="{v}"' for k, v in row["data"].items())
+        args = " ".join(f'{k}={v}' if re.fullmatch(r"[\w./:!%-]+", str(v)) else
+                        '{}="{}"'.format(k, str(v).replace("\\", "\\\\").replace('"', '\\"').replace("$", "\\$"))
+                        for k, v in row["data"].items())
         lines.append(f"/{row['path'].replace('/', ' ')} add {args}")
     return "\n".join(lines)
 
@@ -211,6 +237,16 @@ def routeros_apply(p, plan):
         routeros_remove(p)
         raise
     return len(plan)
+
+
+def routeros_keep(p):
+    """Kept: remove only the router-side safe-mode timer."""
+    rows, n = p("system", "scheduler"), 0
+    for row in list(rows):
+        if str(row.get("comment") or "") == TAG:
+            rows.remove(row[".id"])
+            n += 1
+    return n
 
 
 def routeros_status(p, ping=None):
@@ -362,6 +398,14 @@ def _call(router, method, *args):
     return mikrotik.call(router, method, *args)
 
 
+def _failsafe_ok(router):
+    """Can this router run its own safe-mode timer? (Routers behind Starlink need site agent 2.8.)"""
+    try:
+        return bool((_call(router, "lb_failsafe_ok") or {}).get("ok"))
+    except Exception:  # noqa: BLE001
+        return False
+
+
 STATUS_SECONDS = 20  # pinging through every link takes a few seconds; the page asks every 10 s
 
 
@@ -457,7 +501,7 @@ def turn_on(router, user, mode, links, main=""):
     main = main if mode == "backup" else ""
     for i, l in enumerate(links):
         l["probe"] = PROBES[i]  # remembered, so the health view and later re-applies use the same addresses
-    plan = build_plan(links, mode, main)
+    plan = build_plan(links, mode, main, failsafe=_failsafe_ok(router))
     _call(router, "lb_apply", plan)
     _forget_status(router)
     lb = _get(router)
@@ -487,6 +531,12 @@ def keep(router, user):
     if installed is False:
         raise ValueError("The router hasn't applied it yet" + (" (the site agent picks it up within a minute)"
                          if getattr(router, "management", "") == "agent" else "") + ", so there's nothing to confirm. Try again shortly.")
+    if _failsafe_ok(router):
+        try:
+            _call(router, "lb_keep")  # stop the router's own undo timer
+        except Exception as exc:  # noqa: BLE001
+            raise ValueError(f"Couldn't reach the router to keep the settings ({str(exc)[:120]}). Try again; if the "
+                             f"router stays unreachable it undoes them by itself.") from exc
     lb.state, lb.confirmed_at, lb.confirm_by, lb.changed_by = "on", timezone.now(), None, user
     lb.last_note = "Confirmed: customers can browse."
     lb.save()
@@ -531,7 +581,8 @@ def follow_gateways():
         if not moved:
             continue
         try:
-            _call(lb.router, "lb_apply", build_plan(links, lb.mode, lb.main_port))
+            _call(lb.router, "lb_apply", build_plan(links, lb.mode, lb.main_port,
+                                                    failsafe=lb.state == "trial" and _failsafe_ok(lb.router)))
         except Exception:  # noqa: BLE001
             continue
         _forget_status(lb.router)

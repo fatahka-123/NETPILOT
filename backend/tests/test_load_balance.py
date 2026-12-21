@@ -46,7 +46,8 @@ def test_share_plan_splits_by_weight_and_every_link_backs_up_the_others():
 
 def test_backup_plan_sends_everything_to_the_main_link():
     plan = lb.build_plan(TWO, "backup", "ether5-safaricom")
-    marks = [r["data"] for r in plan if r["data"].get("action") == "mark-connection" and "in-interface" not in r["data"]]
+    marks = [r["data"] for r in plan if r["data"].get("action") == "mark-connection" and "in-interface" not in r["data"]
+             and r["data"]["chain"] == "prerouting"]
     assert len(marks) == 1 and marks[0]["new-connection-mark"] == "np-c-ether5-safaricom"
     assert not any("per-connection-classifier" in r["data"] for r in plan)
     main = [r["data"] for r in plan if r["data"].get("routing-table") == "np-lb-ether5-safaricom" and r["data"].get("dst-address") == "0.0.0.0/0"]
@@ -368,3 +369,79 @@ def test_only_the_owner_sets_up_ports(seeded, who):
     r = _demo()
     res = login(f"{who}@demo.netpilot.co.ke").post(_url(r, "port-setup"), {"port": "ether3"}, format="json")
     assert res.status_code == 403
+
+
+# ------------------------------------------------------------------------- Dec 22: no outage, no interruption
+def test_only_new_connections_are_moved_so_running_sessions_are_not_cut():
+    for plan in (lb.build_plan(TWO, "share"), lb.build_plan(TWO, "backup")):
+        marks = [r["data"] for r in plan if r["data"].get("action") == "mark-connection"]
+        assert marks and all(m["connection-state"] == "new" for m in marks)
+
+
+def test_the_routers_own_traffic_fails_over_too():
+    """The router's DNS (what customers resolve with), hotspot logins and its link to NetPilot follow the main link's
+    table, which falls back to the other links, instead of the plain route that dies with the main link."""
+    plan = lb.build_plan(TWO, "backup", "ether5-safaricom")
+    own = [r["data"] for r in plan if r["data"].get("chain") == "output" and r["data"].get("action") == "mark-connection"]
+    assert len(own) == 1 and own[0]["new-connection-mark"] == "np-c-ether5-safaricom"
+    assert own[0]["dst-address-list"] == f"!{lb.LOCAL_LIST}" and own[0]["connection-state"] == "new"
+    share = lb.build_plan(TWO, "share")  # the link with the biggest share
+    assert [r["data"]["new-connection-mark"] for r in share if r["data"].get("chain") == "output"
+            and r["data"].get("action") == "mark-connection"] == ["np-c-ether1-starlink"]
+
+
+def test_the_router_undoes_it_by_itself_if_nobody_keeps_it():
+    store = {}
+    p = _opener(store)
+    plan = lb.build_plan(TWO, "share", failsafe=True)
+    assert plan[0]["path"] == "system/scheduler"  # first, so even a change cut off halfway is undone
+    script = plan[0]["data"]["on-event"]
+    assert f">= {lb.FAILSAFE_MINUTES}" in script and lb.FAILSAFE_MINUTES > lb.TRIAL_MINUTES
+    for path in lb.PATHS:
+        assert f'/{path.replace("/", " ")} remove [find comment="{lb.TAG}"]' in script
+    assert script.rstrip(" }").endswith(f'/system scheduler remove [find comment="{lb.TAG}"]')  # itself, last
+    lb.routeros_apply(p, plan)
+    assert len(store["system/scheduler"]) == 1 and store["ip/route"]
+    assert lb.routeros_keep(p) == 1 and not store["system/scheduler"] and store["ip/route"]  # kept: only the timer goes
+    assert '\\"NetPilot LB\\"' in lb.plan_script(plan)  # pasteable: quotes inside the script are escaped
+
+
+def test_keep_stops_the_routers_timer(seeded):
+    r = _demo()
+    c = login("owner@demo.netpilot.co.ke")
+    c.post(_url(r, "on"), {"mode": "share", "links": TWO}, format="json")
+    from apps.network.mikrotik import client_for
+
+    paths = lambda: {row["path"] for row in client_for(r)._state()["lb_plan"]}  # noqa: E731
+    assert "system/scheduler" in paths()
+    assert c.post(_url(r, "keep")).json()["state"] == "on"
+    assert "system/scheduler" not in paths() and "ip/route" in paths()
+
+
+def test_older_site_agents_get_no_timer_and_new_ones_do(seeded):
+    node = DistributionNode.objects.create(name="Site FS", code="SFS")
+    r = Router.objects.create(name="SFS-core", host="192.168.88.1", node=node, management="agent", provisioning_method="api", role="core")
+    secret = "agent-SFS"
+    AgentToken.objects.create(name="SFS agent", node=node, token_hash=hashlib.sha256(secret.encode()).hexdigest())
+    c = login("owner@demo.netpilot.co.ke")
+    ports = [{"name": "ether1", "type": "ether", "running": True, "gateway": "192.168.1.1", "bridge": ""},
+             {"name": "ether2", "type": "ether", "running": True, "gateway": "10.0.0.1", "bridge": ""}]
+    links = [{"port": "ether1", "gateway": "192.168.1.1"}, {"port": "ether2", "gateway": "10.0.0.1"}]
+
+    def report(version):
+        body = {"heartbeat": {"version": "2.8", "host": "pi"}, "results": [],
+                "routers": [{"router_id": r.pk, "ok": True, "identity": "sfs", "resources": {},
+                             "lb": {"ports": ports, "version": version, "status": {"installed": False, "tables": {}, "pings": {}}}}]}
+        APIClient().post("/api/v1/network/ingest/", body, format="json", HTTP_AUTHORIZATION=f"Agent {secret}")
+
+    def sent_paths():
+        cmd = RouterCommand.objects.filter(router=r, action="lb_apply").order_by("-pk").first()
+        return {row["path"] for row in cmd.args[0]}
+
+    report(2)
+    c.post(_url(r, "on"), {"mode": "share", "links": links}, format="json")
+    assert "system/scheduler" not in sent_paths()  # an old agent would refuse it
+    c.post(_url(r, "off"))
+    report(3)
+    c.post(_url(r, "on"), {"mode": "share", "links": links}, format="json")
+    assert "system/scheduler" in sent_paths()

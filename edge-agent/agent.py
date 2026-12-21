@@ -76,11 +76,11 @@ def collect_starlink():
     return [{"terminal_id": int(terminal), "metrics": {k: v for k, v in metrics.items() if v is not None}}]
 
 
-VERSION = "2.7"
+VERSION = "2.8"
 ALLOWED = {"upsert_ppp_secret", "set_ppp_secret_disabled", "remove_ppp_secret", "kick_active_session", "ensure_ppp_profile",
            "ensure_hotspot_profile", "upsert_hotspot_user", "remove_hotspot_user", "kick_hotspot_device",
            "replace_policy_rules", "poe_cycle", "add_ip_binding", "remove_ip_binding", "set_hotspot_enabled", "reboot",
-           "read_path", "lb_apply", "lb_remove", "apply_tagged", "remove_walled_garden", "replace_dns_rules", "lb_port_setup", "lb_port_restore", "run_script", "check_update",
+           "read_path", "lb_apply", "lb_remove", "apply_tagged", "remove_walled_garden", "replace_dns_rules", "lb_port_setup", "lb_port_restore", "lb_keep", "run_script", "check_update",
            "install_update", "routerboard_upgrade"}
 SITE_ALLOWED = {"olt_cli", "starlink_reboot", "starlink_stow", "starlink_unstow"}
 READABLE = {"ip/pool", "ip/address", "ip/dhcp-server/lease", "ip/arp", "ip/route", "ip/neighbor", "ip/firewall/nat",
@@ -165,7 +165,7 @@ class Router:
             for d in self.p("ip", "dhcp-client"):
                 if str(d.get("comment") or "") == PORT_TAG and d.get("interface"):
                     port_status[d["interface"]] = routeros_port_status(self.p, d["interface"])
-            return {"ports": routeros_ports(self.p), "port_status": port_status, "version": 2,
+            return {"ports": routeros_ports(self.p), "port_status": port_status, "version": 3,
                     "status": routeros_status(self.p, ping=self._lb_ping)}
         except Exception as exc:  # noqa: BLE001 — never lose the whole report over this
             log.warning("load-balance reading failed: %s", exc)
@@ -193,6 +193,9 @@ class Router:
 
     def lb_remove(self):
         return f"{routeros_remove(self.p)} load-balance entries removed"
+
+    def lb_keep(self):
+        return f"{routeros_keep(self.p)} safe-mode timer removed"
 
     def apply_tagged(self, tag, plan):
         return f"{routeros_apply_tagged(self.p, tag, plan)} {tag} entries"
@@ -521,7 +524,7 @@ class Router:
 
 # ---- load balancing: the same RouterOS steps as NetPilot's apps/network/loadbalance.py (keep them in step)
 LB_TAG = "NetPilot LB"
-LB_PATHS = ["ip/route", "ip/firewall/mangle", "ip/firewall/nat", "ip/firewall/address-list", "interface/list/member",
+LB_PATHS = ["system/scheduler", "ip/route", "ip/firewall/mangle", "ip/firewall/nat", "ip/firewall/address-list", "interface/list/member",
             "interface/list", "routing/table"]
 LB_WAN_TYPES = {"ether", "vlan", "pppoe-out", "lte", "sfp", "l2tp-out", "sstp-out", "ovpn-out", "wg"}
 
@@ -569,6 +572,16 @@ def routeros_remove(p):
             if str(row.get("comment") or "") == LB_TAG and not _truthy(row.get("dynamic")):
                 rows.remove(row[".id"])
                 n += 1
+    return n
+
+
+def routeros_keep(p):
+    """Kept: remove only the router-side safe-mode timer."""
+    rows, n = p("system", "scheduler"), 0
+    for row in list(rows):
+        if str(row.get("comment") or "") == LB_TAG:
+            rows.remove(row[".id"])
+            n += 1
     return n
 
 
