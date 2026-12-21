@@ -74,7 +74,13 @@ function PortSetupCard({ id, ps, manage, onDone }: { id: string; ps: NonNullable
     catch (e) { toast(err(e), "error"); }
     setBusy("");
   };
-  if (ps.state !== "trial") return <Alert tone={ps.state === "kept" ? "success" : "info"}>{ps.port}: {ps.note}</Alert>;
+  if (ps.state !== "trial") return (
+    <Alert tone={ps.state === "kept" ? "success" : "info"}>
+      <span>{ps.port}: {ps.note}</span>
+      {ps.state === "kept" && manage && <Button size="sm" variant="ghost" className="ml-2" disabled={!!busy} onClick={() => act("port-restore")} data-testid="lb-port-putback">
+        Put {ps.port} back on {ps.bridge || "the customer bridge"}</Button>}
+    </Alert>
+  );
   return (
     <section className="card np-pad ring-1 ring-amber-400/60" data-testid="lb-port-setup">
       <div className="flex flex-wrap items-center gap-4">
