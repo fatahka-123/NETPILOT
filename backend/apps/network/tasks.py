@@ -54,6 +54,12 @@ def provisioning_task(self, subscription_id, action):
 
 @shared_task
 def undo_unconfirmed_load_balance():
-    from .loadbalance import undo_unconfirmed
+    """Every minute: the Safe-Mode undo, and every 5 minutes: follow DHCP links whose gateway changed."""
+    from django.core.cache import cache
 
-    return undo_unconfirmed()
+    from .loadbalance import follow_gateways, undo_unconfirmed
+
+    out = undo_unconfirmed()
+    if cache.add("np:lb-follow-gateways", 1, 300):
+        out.update(follow_gateways())
+    return out

@@ -93,8 +93,12 @@ function RouterLB({ id }: { id: string }) {
       setMain(d.main_port || d.links[0]?.port || "");
     }
   };
+  const busy = useRef(false);
   const load = async (fresh = false) => {
-    try { absorb(await api<LB>(`/network/routers/${id}/load-balance/`), fresh); } catch (e) { setError(err(e)); }
+    if (busy.current && !fresh) return;  // a slow router answer: don't stack another request behind it
+    busy.current = true;
+    try { absorb(await api<LB>(`/network/routers/${id}/load-balance/`), fresh); } catch (e) { if (fresh || !data) setError(err(e)); }
+    busy.current = false;
     setLoading(false);
   };
   useEffect(() => { load(true); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [id]);
@@ -172,7 +176,8 @@ function RouterLB({ id }: { id: string }) {
             <div className="flex flex-wrap items-center gap-4">
               <Countdown left={left ?? 0} total={data.trial_minutes * 60} />
               <div className="min-w-0 flex-1 text-sm">
-                <p className="font-semibold text-amber-800 dark:text-amber-200">Safe mode: NetPilot turns this off by itself in {mmss(left ?? 0)} unless you keep it.</p>
+                <p className="font-semibold text-amber-800 dark:text-amber-200">{(left ?? 0) > 0 ? <>Safe mode: NetPilot turns this off by itself in {mmss(left ?? 0)} unless you keep it.</> : <>Time is up: NetPilot is turning it off (it checks every minute).</>}</p>
+                {(left ?? 0) === 0 && data.note && <p className="mt-1 text-amber-800/80 dark:text-amber-100/80" data-testid="lb-trial-note">{data.note}</p>}
                 <p className="mt-1 text-amber-800/80 dark:text-amber-100/80">Open a few websites from a device on the customer network (hotspot and PPPoE). Router checks alone can&apos;t prove customers can browse.</p>
               </div>
             </div>
@@ -180,7 +185,7 @@ function RouterLB({ id }: { id: string }) {
               <div className="mt-3 flex flex-wrap items-center gap-3">
                 <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} data-testid="lb-ack" />
                   I have tested browsing from a customer device and want to keep these settings.</label>
-                <Button disabled={!ack} onClick={() => act("keep")} data-testid="lb-keep"><CheckCircle2 className="h-4 w-4" /> Keep settings</Button>
+                <Button disabled={!ack || (left ?? 0) === 0} onClick={() => act("keep")} data-testid="lb-keep"><CheckCircle2 className="h-4 w-4" /> Keep settings</Button>
               </div>
             )}
           </div>
@@ -266,11 +271,13 @@ function RouterLB({ id }: { id: string }) {
               <Row k="Load balancing" a={isOn ? data.state_label : "Off"} b="On (safe mode)" />
               <Row k="How links are used" a={isOn ? (data.mode === "share" ? "Share the load" : "Backup only") : "—"} b={mode === "share" ? "Share the load" : `Backup only (main: ${mainPort})`} />
               {chosen.map((l) => {
-                const cur = data.links.find((x) => x.port === l.port);
-                return <Row key={l.port} k={l.port} a={cur ? `${cur.gateway}${data.mode === "share" ? ` · share ${cur.weight}` : ""}` : "not used"}
+                const cur = isOn ? data.links.find((x) => x.port === l.port) : undefined;  // off: nothing is in use now
+                const curTotal = data.links.reduce((a, x) => a + (x.weight || 1), 0) || 1;
+                const curText = cur ? `${cur.gateway}${data.mode === "share" ? ` · ${Math.round((100 * (cur.weight || 1)) / curTotal)}%` : cur.port === (data.main_port || data.links[0]?.port) ? " · main" : " · backup"}` : "not used";
+                return <Row key={l.port} k={l.port} a={curText}
                   b={`${l.gateway}${mode === "share" ? ` · ${Math.round((100 * l.weight) / totalW)}%` : l.port === mainPort ? " · main" : " · backup"}`} />;
               })}
-              {data.links.filter((x) => !chosen.find((l) => l.port === x.port)).map((x) => <Row key={x.port} k={x.port} a={x.gateway} b="not used" />)}
+              {isOn && data.links.filter((x) => !chosen.find((l) => l.port === x.port)).map((x) => <Row key={x.port} k={x.port} a={x.gateway} b="not used" />)}
             </tbody></table>
           <Alert tone="info">NetPilot only adds its own routes, marks and NAT entries (labelled “{"NetPilot LB"}”); nothing else on the router is changed, and turning it off removes exactly those.
             {" "}After turning it on you have <b>{data.trial_minutes} minutes</b> to confirm customers can browse, or it switches back by itself.

@@ -374,7 +374,7 @@ class RouterOSClient(BaseRouterClient):
     def lb_status(self):
         from . import loadbalance
 
-        return loadbalance.routeros_status(self._path, ping=lambda a: self.ping(a, count=3))
+        return loadbalance.routeros_status(self._path, ping=lambda a: self.ping(a, count=2))
 
 
 

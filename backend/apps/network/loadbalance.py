@@ -22,7 +22,12 @@ import re
 TAG = "NetPilot LB"
 TRIAL_MINUTES = 10
 MAX_LINKS = 6
-PROBES = ["1.1.1.1", "8.8.8.8", "9.9.9.9", "208.67.222.222", "1.0.0.1", "8.8.4.4"]
+# Each link is checked by pinging one of these through it, and the router sends that address over that link only.
+# So they must not be addresses anyone uses for DNS: these are internet root name servers (A, C, D, E, F, I), which
+# answer pings worldwide but are never set as anyone's DNS. (1.1.1.1 / 8.8.8.8 were used before: while that link was
+# down, the router's and customers' DNS to it failed too — the outage you wanted load balancing for.)
+PROBES = ["198.41.0.4", "192.33.4.12", "199.7.91.13", "192.203.230.10", "192.5.5.241", "192.36.148.17"]
+OLD_PROBES = ["1.1.1.1", "8.8.8.8", "9.9.9.9", "208.67.222.222", "1.0.0.1", "8.8.4.4"]  # set-ups made before Dec 2026
 LOCAL_NETS = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10"]
 WAN_TYPES = {"ether", "vlan", "pppoe-out", "lte", "sfp", "l2tp-out", "sstp-out", "ovpn-out", "wg"}
 # Removed in this order (users of a thing before the thing), added in the reverse order.
@@ -53,7 +58,7 @@ def build_plan(links, mode, main=None):
     """The RouterOS entries for these links, in the order they are added. links: [{port, gateway, weight}]."""
     links = [dict(l) for l in links]
     for i, l in enumerate(links):
-        l["probe"] = PROBES[i]
+        l["probe"] = l.get("probe") or PROBES[i]
     if mode == "backup":
         main = main or links[0]["port"]
         links.sort(key=lambda l: 0 if l["port"] == main else 1)
@@ -228,23 +233,26 @@ def routeros_status(p, ping=None):
 # -------------------------------------------------------------------------------------- what staff see
 def link_health(links, status, mode, main=None):
     """Per link: up/down from the router's check, the ping through it, and whether it is carrying traffic."""
+    def probe(i, l):
+        return l.get("probe") or OLD_PROBES[i]  # links saved before probes were stored used the old addresses
+
     by_probe = {}
     for i, l in enumerate(links):
-        by_probe[PROBES[i]] = l["port"]
+        by_probe[probe(i, l)] = l["port"]
     tables, pings = (status or {}).get("tables") or {}, (status or {}).get("pings") or {}
     out = []
     for i, l in enumerate(links):
         own = tables.get(table_for(l["port"])) or []
         first = next((r for r in own if r["distance"] == 1), None)
         using = next((r for r in sorted(own, key=lambda r: r["distance"]) if r["active"]), None)
-        p = pings.get(PROBES[i]) or {}
+        p = pings.get(probe(i, l)) or {}
         up = bool(first and first["active"]) if own else None
         if mode == "backup":
             role = "main" if l["port"] == (main or links[0]["port"]) else "backup"
         else:
             role = "sharing"
         out.append({"port": l["port"], "gateway": l["gateway"], "weight": int(l.get("weight") or 1), "role": role,
-                    "probe": PROBES[i], "up": up, "ping_ms": p.get("avg_ms"), "loss_percent": p.get("loss_percent"),
+                    "probe": probe(i, l), "up": up, "ping_ms": p.get("avg_ms"), "loss_percent": p.get("loss_percent"),
                     "ping_error": p.get("error"), "carried_by": by_probe.get((using or {}).get("via")) if own else None})
     return out
 
@@ -262,7 +270,33 @@ def _call(router, method, *args):
     return mikrotik.call(router, method, *args)
 
 
-def overview(router, with_status=True, can_change=True):
+STATUS_SECONDS = 20  # pinging through every link takes a few seconds; the page asks every 10 s
+
+
+def _status_key(router):
+    return f"np:lb-status:{router.pk}"
+
+
+def _forget_status(router):
+    from django.core.cache import cache
+
+    cache.delete(_status_key(router))
+
+
+def _status(router, fresh=False):
+    """The router's link checks, re-read at most every STATUS_SECONDS (fresh=True: "Check links now")."""
+    from django.core.cache import cache
+
+    if not fresh:
+        hit = cache.get(_status_key(router))
+        if hit is not None:
+            return hit
+    st = _call(router, "lb_status")
+    cache.set(_status_key(router), st, STATUS_SECONDS)
+    return st
+
+
+def overview(router, with_status=True, can_change=True, fresh=False):
     from django.utils import timezone
 
     lb = _get(router)
@@ -283,7 +317,7 @@ def overview(router, with_status=True, can_change=True):
         out["ports_error"] = str(exc)[:300]
     if with_status and not out["ports_error"]:
         try:
-            st = _call(router, "lb_status")
+            st = _status(router, fresh=fresh)
             out["installed"] = st.get("installed")
             if lb.links:
                 out["health"] = link_health(lb.links, st, lb.mode, lb.main_port)
@@ -314,8 +348,11 @@ def turn_on(router, user, mode, links, main=""):
     ports = _call(router, "lb_ports")
     validate(links, mode, main, ports)
     main = main if mode == "backup" else ""
+    for i, l in enumerate(links):
+        l["probe"] = PROBES[i]  # remembered, so the health view and later re-applies use the same addresses
     plan = build_plan(links, mode, main)
     _call(router, "lb_apply", plan)
+    _forget_status(router)
     lb = _get(router)
     now = timezone.now()
     lb.mode, lb.links, lb.main_port, lb.state = mode, links, main, "trial"
@@ -336,6 +373,13 @@ def keep(router, user):
     lb = _get(router)
     if lb.state != "trial":
         raise ValueError("There's nothing waiting for confirmation.")
+    try:
+        installed = _call(router, "lb_status").get("installed")
+    except Exception:  # noqa: BLE001
+        installed = None
+    if installed is False:
+        raise ValueError("The router hasn't applied it yet" + (" (the site agent picks it up within a minute)"
+                         if getattr(router, "management", "") == "agent" else "") + ", so there's nothing to confirm. Try again shortly.")
     lb.state, lb.confirmed_at, lb.confirm_by, lb.changed_by = "on", timezone.now(), None, user
     lb.last_note = "Confirmed: customers can browse."
     lb.save()
@@ -347,6 +391,7 @@ def turn_off(router, user=None, reason=""):
     from apps.core.audit import audit
 
     _call(router, "lb_remove")
+    _forget_status(router)
     lb = _get(router)
     if lb.pk:
         lb.state, lb.confirm_by, lb.changed_by = "off", None, user
@@ -354,6 +399,41 @@ def turn_off(router, user=None, reason=""):
         lb.save()
     audit("network.load_balance_off", category="network", target=router, actor=user, metadata={"reason": reason})
     return overview(router)
+
+
+def follow_gateways():
+    """A link that gets its address by DHCP can be given a new gateway (new lease, provider change). The routes
+    NetPilot added still point at the old one, so that link would look down for good. Every few minutes: if a
+    DHCP link's gateway changed, apply the same settings again with the new gateway."""
+    from apps.core.audit import audit
+
+    from .models import LoadBalance
+
+    changed = 0
+    for lb in LoadBalance.objects.select_related("router").filter(state__in=["on", "trial"]):
+        try:
+            ports = {p["name"]: p for p in _call(lb.router, "lb_ports")}
+        except Exception:  # noqa: BLE001 — offline: next time
+            continue
+        links, moved = [dict(l) for l in lb.links], []
+        for l in links:
+            p = ports.get(l["port"]) or {}
+            if p.get("source") == "dhcp" and p.get("gateway") and p["gateway"] != l["gateway"]:
+                moved.append(f"{l['port']}: {l['gateway']} → {p['gateway']}")
+                l["gateway"] = p["gateway"]
+        if not moved:
+            continue
+        try:
+            _call(lb.router, "lb_apply", build_plan(links, lb.mode, lb.main_port))
+        except Exception:  # noqa: BLE001
+            continue
+        _forget_status(lb.router)
+        lb.links = links
+        lb.last_note = f"Gateway changed ({'; '.join(moved)}): NetPilot updated the routes."
+        lb.save(update_fields=["links", "last_note", "updated_at"] if hasattr(lb, "updated_at") else ["links", "last_note"])
+        audit("network.load_balance_gateway", category="network", target=lb.router, metadata={"changes": moved})
+        changed += 1
+    return {"updated": changed}
 
 
 def undo_unconfirmed():

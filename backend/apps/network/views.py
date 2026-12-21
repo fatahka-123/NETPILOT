@@ -1422,7 +1422,7 @@ class LoadBalanceView(views.APIView):
             _need(request, "network.view", "check the links")
             from apps.ops.services import is_owner
 
-            return response.Response({**loadbalance.overview(router), "can_change": is_owner(request.user)})
+            return response.Response({**loadbalance.overview(router, fresh=True), "can_change": is_owner(request.user)})
         from apps.ops.services import is_owner
 
         if not is_owner(request.user):  # it changes how every customer reaches the internet

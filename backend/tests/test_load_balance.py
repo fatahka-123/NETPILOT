@@ -35,10 +35,10 @@ def test_share_plan_splits_by_weight_and_every_link_backs_up_the_others():
     defaults = [r["data"] for r in plan if r["path"] == "ip/route" and r["data"].get("dst-address") == "0.0.0.0/0"]
     assert len(defaults) == 4  # 2 tables x 2 links
     own = [d for d in defaults if d["routing-table"] == "np-lb-ether1-starlink"]
-    assert [(d["gateway"], d["distance"]) for d in own] == [("1.1.1.1", "1"), ("8.8.8.8", "2")]
+    assert [(d["gateway"], d["distance"]) for d in own] == [("198.41.0.4", "1"), ("192.33.4.12", "2")]
     assert all(d["check-gateway"] == "ping" and d["target-scope"] == "11" for d in defaults)
     # each link is checked through itself: the probe host is pinned to that link's gateway
-    assert {"dst-address": "1.1.1.1/32", "gateway": "192.168.1.1", "scope": "10", "comment": lb.TAG} in [r["data"] for r in plan]
+    assert {"dst-address": "198.41.0.4/32", "gateway": "192.168.1.1", "scope": "10", "comment": lb.TAG} in [r["data"] for r in plan]
     # private and customer networks are left alone
     assert plan[[r["path"] for r in plan].index("ip/firewall/mangle")]["data"]["action"] == "accept"
     assert "/ip firewall mangle add" in lb.plan_script(plan)
@@ -50,7 +50,7 @@ def test_backup_plan_sends_everything_to_the_main_link():
     assert len(marks) == 1 and marks[0]["new-connection-mark"] == "np-c-ether5-safaricom"
     assert not any("per-connection-classifier" in r["data"] for r in plan)
     main = [r["data"] for r in plan if r["data"].get("routing-table") == "np-lb-ether5-safaricom" and r["data"].get("dst-address") == "0.0.0.0/0"]
-    assert [(d["gateway"], d["distance"]) for d in main] == [("8.8.8.8", "1"), ("1.1.1.1", "2")]
+    assert [(d["gateway"], d["distance"]) for d in main] == [("192.33.4.12", "1"), ("198.41.0.4", "2")]
 
 
 @pytest.mark.parametrize("links,mode,main,msg", [
@@ -222,3 +222,67 @@ def test_router_behind_starlink_goes_through_the_site_agent(seeded):
     c.post(_url(r, "off"))
     cmds = list(RouterCommand.objects.filter(router=r, key="lb").values_list("action", "status"))
     assert cmds == [("lb_apply", "superseded"), ("lb_remove", "queued")]
+
+
+# ------------------------------------------------------------------------------------------- Dec 21 fixes
+def test_link_checks_never_use_dns_server_addresses():
+    dns = {"1.1.1.1", "1.0.0.1", "8.8.8.8", "8.8.4.4", "9.9.9.9", "208.67.222.222", "208.67.220.220"}
+    assert not dns & set(lb.PROBES) and len(set(lb.PROBES)) == lb.MAX_LINKS
+    pinned = {r["data"]["dst-address"] for r in lb.build_plan(TWO, "share") if r["path"] == "ip/route" and r["data"]["dst-address"] != "0.0.0.0/0"}
+    assert not {p.split("/")[0] for p in pinned} & dns
+
+
+def test_setups_saved_before_the_change_still_show_their_health():
+    status = {"tables": {"np-lb-ether1-starlink": [{"via": "1.1.1.1", "distance": 1, "active": True}]},
+              "pings": {"1.1.1.1": {"avg_ms": 30}}}
+    h = lb.link_health(lb.clean_links(TWO), status, "share")
+    assert h[0]["up"] is True and h[0]["ping_ms"] == 30 and h[0]["carried_by"] == "ether1-starlink"
+
+
+def test_keep_waits_until_the_router_has_applied_it(seeded, monkeypatch):
+    r = _demo()
+    c = login("owner@demo.netpilot.co.ke")
+    c.post(_url(r, "on"), {"mode": "share", "links": TWO}, format="json")
+    real = lb._call
+    monkeypatch.setattr(lb, "_call", lambda router, m, *a: {"installed": False, "tables": {}, "pings": {}} if m == "lb_status" else real(router, m, *a))
+    res = c.post(_url(r, "keep"))
+    assert res.status_code == 400 and "hasn't applied it yet" in str(res.json())
+    assert LoadBalance.objects.get(router=r).state == "trial"
+
+
+def test_link_checks_are_reused_for_a_short_while(seeded, monkeypatch):
+    r = _demo()
+    c = login("owner@demo.netpilot.co.ke")
+    c.post(_url(r, "on"), {"mode": "share", "links": TWO}, format="json")
+    calls = []
+    real = lb._call
+    monkeypatch.setattr(lb, "_call", lambda router, m, *a: calls.append(m) or real(router, m, *a))
+    lb._forget_status(r)
+    c.get(_url(r))
+    c.get(_url(r))
+    assert calls.count("lb_status") == 1  # the second view reuses the first reading
+    c.post(_url(r, "check"))
+    assert calls.count("lb_status") == 2  # "Check links now" always asks the router
+
+
+def test_a_dhcp_link_whose_gateway_changed_is_followed(seeded, monkeypatch):
+    r = _demo()
+    c = login("owner@demo.netpilot.co.ke")
+    c.post(_url(r, "on"), {"mode": "share", "links": TWO}, format="json")
+    applied = []
+    real = lb._call
+
+    def fake(router, m, *a):
+        if m == "lb_ports":
+            return [{"name": "ether1-starlink", "source": "dhcp", "gateway": "100.64.0.1"},
+                    {"name": "ether5-safaricom", "source": "static", "gateway": "10.71.20.9"}]
+        if m == "lb_apply":
+            applied.append(a[0])
+        return real(router, m, *a)
+
+    monkeypatch.setattr(lb, "_call", fake)
+    assert lb.follow_gateways() == {"updated": 1}
+    row = LoadBalance.objects.get(router=r)
+    assert [l["gateway"] for l in row.links] == ["100.64.0.1", "10.71.20.1"]  # static links are never changed
+    assert "100.64.0.1" in str(applied[0]) and "Gateway changed" in row.last_note
+    assert lb.follow_gateways() == {"updated": 0}
