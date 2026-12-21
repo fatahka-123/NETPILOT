@@ -3,7 +3,7 @@ MikroTik RouterOS API integration.
 
 RouterOSClient talks to real routers over the RouterOS API (TLS on 8729 by default)
 using librouteros. DemoRouterClient is used when MIKROTIK mode is "demo": it keeps
-state in the cache, returns plausible values and marks everything ``simulated``
+state in the database, returns plausible values and marks everything ``simulated``
 so the UI never presents it as real network data.
 
 Router-side prerequisites (documented in docs/NETWORK_INTEGRATION.md):
@@ -17,7 +17,6 @@ import ssl
 import time
 
 from django.conf import settings
-from django.core.cache import cache
 
 from apps.core.exceptions import IntegrationError
 from apps.core.integrations import integration_mode, logged_call
@@ -459,12 +458,20 @@ class DemoRouterClient(BaseRouterClient):
 
     simulated = True
 
+    # The pretend router's settings live in the database, not the in-memory cache: the website and the background
+    # scheduler are separate processes, and both must see the same router (e.g. the scheduler's safe-mode undo).
     def _state(self):
-        return cache.get(f"demo-router:{self.router.pk}") or {"ppp_secrets": {}, "ppp_profiles": {}, "hotspot_users": {},
-                                                               "hotspot_profiles": {}}
+        from apps.core.models import SystemSetting
+
+        row = SystemSetting.objects.filter(key=f"demo-router:{self.router.pk}").values_list("value", flat=True).first()
+        return row if isinstance(row, dict) and row else {"ppp_secrets": {}, "ppp_profiles": {}, "hotspot_users": {},
+                                                           "hotspot_profiles": {}}
 
     def _save(self, state):
-        cache.set(f"demo-router:{self.router.pk}", state, None)
+        from apps.core.models import SystemSetting
+
+        SystemSetting.objects.update_or_create(key=f"demo-router:{self.router.pk}",
+                                               defaults={"value": state, "category": "network"})
 
     def _wave(self, base, amp, period=600, salt=0):
         seed = int(hashlib.md5(f"{self.router.pk}-{salt}".encode()).hexdigest()[:6], 16) % 1000
