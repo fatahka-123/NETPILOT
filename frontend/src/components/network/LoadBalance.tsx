@@ -164,7 +164,8 @@ function RouterLB({ id }: { id: string }) {
     return () => clearInterval(t);
   }, [left == null]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const chosen = useMemo(() => (data?.ports || []).filter((p) => picks[p.name]?.on).map((p) => ({ port: p.name, gateway: picks[p.name].gateway.trim(), weight: picks[p.name].weight })), [data, picks]);
+  // A port that is on the customer bridge or switched off can't carry a link, even if it was ticked before.
+  const chosen = useMemo(() => (data?.ports || []).filter((p) => picks[p.name]?.on && !p.bridge && !p.disabled).map((p) => ({ port: p.name, gateway: picks[p.name].gateway.trim(), weight: picks[p.name].weight })), [data, picks]);
   const totalW = chosen.reduce((a, l) => a + (l.weight || 1), 0) || 1;
   const mainPort = mode === "backup" ? (chosen.find((l) => l.port === main)?.port || chosen[0]?.port || "") : "";
   const problems = [
@@ -273,7 +274,7 @@ function RouterLB({ id }: { id: string }) {
                 const blocked = !!p.bridge || p.disabled;
                 return (
                   <tr key={p.name} className={clsx("border-b border-slate-100 dark:border-white/5", pk.on && "bg-electric-500/5", blocked && "opacity-60")}>
-                    <td className="px-2 py-2"><input type="checkbox" aria-label={`Use ${p.name}`} disabled={blocked || !manage} checked={pk.on} onChange={(e) => set({ on: e.target.checked })} /></td>
+                    <td className="px-2 py-2"><input type="checkbox" aria-label={`Use ${p.name}`} disabled={blocked || !manage} checked={pk.on && !blocked} onChange={(e) => set({ on: e.target.checked })} /></td>
                     <td className="px-2 py-2"><p className="font-mono font-semibold">{p.name}</p><p className="text-xs text-slate-500">{p.type}{p.comment ? ` · ${p.comment}` : ""}</p></td>
                     <td className="px-2 py-2">{p.bridge ? <div className="flex flex-wrap items-center gap-2"><Badge tone="slate">On customer bridge ({p.bridge})</Badge>
                         {manage && ["ether", "sfp"].includes(p.type) && data.port_setup?.state !== "trial" && <Button size="sm" variant="outline" onClick={() => setSetupPort(p.name)} data-testid={`lb-setup-${p.name}`}>Set up this port</Button>}</div> : p.disabled ? <Badge tone="slate">Disabled</Badge> :
