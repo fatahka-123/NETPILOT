@@ -143,7 +143,7 @@ export const tokens = {
   },
 };
 
-let refreshing: Promise<boolean> | null = null;
+let refreshing: Promise<boolean | "busy"> | null = null;
 
 function sessionEnded() {
   tokens.set(null);
@@ -151,12 +151,15 @@ function sessionEnded() {
   if (typeof window !== "undefined") window.dispatchEvent(new Event("netpilot:session-expired"));
 }
 
-async function refresh(): Promise<boolean> {
+async function refresh(): Promise<boolean | "busy"> {
   const t = tokens.get();
   if (!t?.refresh) return false;
-  refreshing ??= fetch(`${API_BASE}/api/v1/accounts/refresh/`, {
+  // Through the same quiet retry as everything else: while NetPilot restarts after an update the proxy answers
+  // "busy" for a few seconds, and that must not sign anyone out.
+  refreshing ??= fetchWithRetry(`${API_BASE}/api/v1/accounts/refresh/`, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ refresh: t.refresh }),
   }).then(async (r) => {
+    if (!r.ok && ![400, 401, 403].includes(r.status)) return "busy" as const;  // server busy, not a finished sign-in: keep it
     if (!r.ok) {
       // Another tab on the same account may have just renewed the session (refresh tokens are single-use):
       // use its new tokens rather than signing out.
@@ -167,7 +170,7 @@ async function refresh(): Promise<boolean> {
     }
     tokens.set(await r.json());
     return true;
-  }).finally(() => { refreshing = null; });
+  }).catch(() => "busy" as const).finally(() => { refreshing = null; });
   return refreshing;
 }
 
@@ -196,7 +199,9 @@ export async function api<T = any>(path: string, opts: RequestInit & { json?: an
   const url = path.startsWith("http") ? path : `${API_BASE}${path.startsWith("/api") ? path : `/api/v1${path}`}`;
   const res = await fetchWithRetry(url, { ...opts, headers, body });
   if (res.status === 401 && retry && t?.refresh) {
-    if (await refresh()) return api<T>(path, opts, false);
+    const renewed = await refresh();
+    if (renewed === true) return api<T>(path, opts, false);
+    if (renewed === "busy") throw new ApiError(503, SERVER_BUSY);  // try again in a moment, still signed in
   }
   // Signed-in pages whose sign-in is gone (another tab signed out, or the server was reset) go back to sign-in
   // instead of failing quietly with "Authentication credentials were not provided".
