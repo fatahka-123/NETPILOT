@@ -1400,7 +1400,7 @@ class CustomerSpeedCheckView(views.APIView):
 class LoadBalanceView(views.APIView):
     """Use two or more internet links on one router: read its ports, turn it on (share or backup), keep, check, turn off."""
 
-    ACTIONS = {"on", "keep", "off", "check"}
+    ACTIONS = {"on", "keep", "off", "check", "port-setup", "port-status", "port-keep", "port-restore"}
 
     def get(self, request, pk):
         _need(request, "network.view", "see load balancing")
@@ -1418,6 +1418,12 @@ class LoadBalanceView(views.APIView):
         if action not in self.ACTIONS:
             raise ValidationError("Unknown action.")
         router = get_object_or_404(Router, pk=pk)
+        if action == "port-status":
+            _need(request, "network.view", "check the port")
+            try:
+                return response.Response(loadbalance.port_status(router))
+            except IntegrationError as exc:
+                raise ValidationError(f"The router didn't answer: {exc}") from exc
         if action == "check":
             _need(request, "network.view", "check the links")
             from apps.ops.services import is_owner
@@ -1434,6 +1440,12 @@ class LoadBalanceView(views.APIView):
                                                              d.get("links") or [], str(d.get("main_port") or "")))
             if action == "keep":
                 return response.Response(loadbalance.keep(router, request.user))
+            if action == "port-setup":
+                return response.Response(loadbalance.port_setup(router, request.user, request.data.get("port")))
+            if action == "port-keep":
+                return response.Response(loadbalance.port_keep(router, request.user))
+            if action == "port-restore":
+                return response.Response(loadbalance.port_restore(router, request.user))
             return response.Response(loadbalance.turn_off(router, request.user))
         except ValueError as exc:
             raise ValidationError(str(exc)) from exc

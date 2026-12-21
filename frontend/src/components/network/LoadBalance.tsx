@@ -18,7 +18,8 @@ type Port = { name: string; type: string; running: boolean; disabled: boolean; a
 type Health = { port: string; gateway: string; weight: number; role: string; probe: string; up: boolean | null; ping_ms: number | null; loss_percent: number | null; ping_error?: string; carried_by: string | null };
 type LB = { router: { id: number; name: string; management: string; demo: boolean }; mode: "share" | "backup"; links: { port: string; gateway: string; weight: number }[]; main_port: string;
   state: "off" | "trial" | "on" | "pending"; state_label: string; seconds_left: number | null; note: string; changed_by: string; turned_on_at: string | null; confirmed_at: string | null;
-  ports: Port[]; ports_error: string; can_change?: boolean; health: Health[]; status_error: string; installed: boolean | null; trial_minutes: number; script: string };
+  ports: Port[]; ports_error: string; can_change?: boolean; health: Health[]; status_error: string; installed: boolean | null; trial_minutes: number; script: string;
+  port_setup: { port: string; state: "trial" | "kept" | "restored"; bridge: string; seconds_left: number | null; note: string } | null };
 type Pick = { on: boolean; gateway: string; weight: number };
 
 const COLORS = ["bg-electric-500", "bg-emerald-500", "bg-amber-500", "bg-fuchsia-500", "bg-sky-500", "bg-rose-500"];
@@ -56,6 +57,47 @@ function Inner() {
   );
 }
 
+function PortSetupCard({ id, ps, manage, onDone }: { id: string; ps: NonNullable<LB["port_setup"]>; manage: boolean; onDone: (d: LB) => void }) {
+  const toast = useToast();
+  const [left, setLeft] = useState(ps.seconds_left ?? 0);
+  const [st, setSt] = useState<any>(null);
+  const [ack, setAck] = useState(false);
+  const [busy, setBusy] = useState("");
+  useEffect(() => setLeft(ps.seconds_left ?? 0), [ps.seconds_left]);
+  useEffect(() => { if (ps.state !== "trial") return; const t = setInterval(() => setLeft((s) => Math.max(0, s - 1)), 1000); return () => clearInterval(t); }, [ps.state]);
+  const check = async () => { setBusy("check"); try { setSt(await post(`/network/routers/${id}/load-balance/port-status/`)); } catch (e) { toast(err(e), "error"); } setBusy(""); };
+  useEffect(() => { if (ps.state === "trial") check(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [ps.port, ps.state]);
+  const act = async (what: "port-keep" | "port-restore") => {
+    if (what === "port-restore" && !(await confirmAction(`Put ${ps.port} back on the customer bridge? Devices on it may need to reconnect.`))) return;
+    setBusy(what);
+    try { onDone(await post<LB>(`/network/routers/${id}/load-balance/${what}/`)); toast(what === "port-keep" ? "Port setup kept. Tick the ready internet ports to use load balancing." : "Previous port settings restored.", "success"); }
+    catch (e) { toast(err(e), "error"); }
+    setBusy("");
+  };
+  if (ps.state !== "trial") return <Alert tone={ps.state === "kept" ? "success" : "info"}>{ps.port}: {ps.note}</Alert>;
+  return (
+    <section className="card np-pad ring-1 ring-amber-400/60" data-testid="lb-port-setup">
+      <div className="flex flex-wrap items-center gap-4">
+        <Countdown left={left} total={10 * 60} />
+        <div className="min-w-0 flex-1">
+          <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Port setup: {ps.port}</p>
+          <p className="font-semibold">{left > 0 ? <>Automatic recovery is armed: {ps.port} goes back on {ps.bridge || "the customer bridge"} in {mmss(left)} unless you keep it.</> : "Time is up: NetPilot is putting the port back (it checks every minute)."}</p>
+          {ps.note && <p className="text-xs text-slate-500">{ps.note}</p>}
+        </div>
+        <Button variant="outline" onClick={check} disabled={busy === "check"} data-testid="lb-port-check"><RefreshCw className="h-4 w-4" /> Check port status</Button>
+      </div>
+      {st && <Alert tone={st.clash?.length ? "error" : st.status === "bound" ? "success" : "warning"} className="mt-3" data-testid="lb-port-status">
+        {st.advice || st.note || `Status: ${st.status}`}{st.address ? <span className="ml-1 font-mono text-xs">({st.address} via {st.gateway})</span> : null}</Alert>}
+      <p className="mt-3 text-sm text-slate-500">Check that customers can still browse and that you can still manage the router, then keep the port setup.</p>
+      {manage && <div className="mt-3 flex flex-wrap items-center gap-3">
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} data-testid="lb-port-ack" />I have checked customer access and router access and want to keep this port setup.</label>
+        <Button disabled={!ack || !!busy || left === 0} onClick={() => act("port-keep")} data-testid="lb-port-keep"><CheckCircle2 className="h-4 w-4" /> Keep port setup</Button>
+        <Button variant="ghost" disabled={!!busy} onClick={() => act("port-restore")} data-testid="lb-port-restore">Restore previous settings</Button>
+      </div>}
+    </section>
+  );
+}
+
 function RouterLB({ id }: { id: string }) {
   const toast = useToast();
   const [data, setData] = useState<LB | null>(null);
@@ -68,6 +110,7 @@ function RouterLB({ id }: { id: string }) {
   const [ack, setAck] = useState(false);
   const [left, setLeft] = useState<number | null>(null);
   const [speeds, setSpeeds] = useState<Record<string, { down: number; up: number }>>({});
+  const [setupPort, setSetupPort] = useState("");
   const last = useRef<{ at: number; ports: Record<string, Port> } | null>(null);
 
   const absorb = (d: LB, fresh = false) => {
@@ -206,9 +249,11 @@ function RouterLB({ id }: { id: string }) {
         </Card>
       )}
 
+      {data.port_setup && (data.port_setup.state === "trial" || data.port_setup.note) && <PortSetupCard id={id} ps={data.port_setup} manage={manage} onDone={(d) => absorb(d, true)} />}
+
       {/* ------------------------------------------------------------------ setup */}
       <Card title={<span className="flex items-center gap-2"><Network className="h-4 w-4 text-electric-500" /> {isOn ? "Change the links" : "Set up load balancing"}</span>}
-        subtitle="Tick the ports with an internet link plugged in. Ports on the customer bridge can't be used.">
+        subtitle="Tick the ports with an internet link plugged in. A new line plugged into a port on the customer bridge? Click Set up this port next to it first.">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm" data-testid="lb-ports">
             <thead><tr className="border-b text-xs uppercase tracking-wide text-slate-500 dark:border-white/10">
@@ -224,7 +269,8 @@ function RouterLB({ id }: { id: string }) {
                   <tr key={p.name} className={clsx("border-b border-slate-100 dark:border-white/5", pk.on && "bg-electric-500/5", blocked && "opacity-60")}>
                     <td className="px-2 py-2"><input type="checkbox" aria-label={`Use ${p.name}`} disabled={blocked || !manage} checked={pk.on} onChange={(e) => set({ on: e.target.checked })} /></td>
                     <td className="px-2 py-2"><p className="font-mono font-semibold">{p.name}</p><p className="text-xs text-slate-500">{p.type}{p.comment ? ` · ${p.comment}` : ""}</p></td>
-                    <td className="px-2 py-2">{p.bridge ? <Badge tone="slate">On customer bridge ({p.bridge})</Badge> : p.disabled ? <Badge tone="slate">Disabled</Badge> :
+                    <td className="px-2 py-2">{p.bridge ? <div className="flex flex-wrap items-center gap-2"><Badge tone="slate">On customer bridge ({p.bridge})</Badge>
+                        {manage && ["ether", "sfp"].includes(p.type) && data.port_setup?.state !== "trial" && <Button size="sm" variant="outline" onClick={() => setSetupPort(p.name)} data-testid={`lb-setup-${p.name}`}>Set up this port</Button>}</div> : p.disabled ? <Badge tone="slate">Disabled</Badge> :
                       p.running ? <Badge tone="green">Cable connected</Badge> : <Badge tone="red">No link</Badge>}</td>
                     <td className="px-2 py-2 font-mono text-xs">{p.address || "—"}{p.source && <span className="ml-1 text-slate-400">({p.source})</span>}</td>
                     <td className="px-2 py-2"><Input className="!py-1.5 font-mono text-xs" value={pk.gateway} disabled={blocked || !manage} placeholder="e.g. 192.168.1.1" onChange={(e) => set({ gateway: e.target.value })} /></td>
@@ -261,6 +307,25 @@ function RouterLB({ id }: { id: string }) {
           </div>
         ) : <Alert tone="info" className="mt-4">You can see load balancing and check the links. Only the owner or a super admin can change it.</Alert>}
       </Card>
+
+      <Modal open={!!setupPort} onClose={() => setSetupPort("")} title="Set up a port for an internet line" wide>
+        <div className="space-y-4" data-testid="lb-port-review">
+          <p className="text-sm text-slate-500">Choose the port carrying the internet cable from your second modem or router. Other ports stay on the customer bridge.</p>
+          <table className="w-full text-left text-sm"><thead><tr className="border-b text-xs uppercase text-slate-500 dark:border-white/10"><th className="py-2">Setting</th><th className="py-2">Current</th><th className="py-2">Proposed</th></tr></thead>
+            <tbody>
+              <Row k="Physical port connected to the upstream router" a={setupPort} b={setupPort} />
+              <Row k="Customer bridge" a={`On ${data.ports.find((p) => p.name === setupPort)?.bridge || "the bridge"}`} b="Taken off the bridge" />
+              <Row k="Address" a="From the customer network" b="From the modem (DHCP)" />
+              <Row k="Router's current internet, DNS" a="Unchanged" b="Unchanged" />
+            </tbody></table>
+          <Alert tone="info">NetPilot first checks that your current internet doesn&apos;t come in through {setupPort}. After the change you have <b>{data.trial_minutes} minutes</b> to check customers and router access and keep it; otherwise the port goes back on the customer bridge by itself.
+            {" "}If the modem gives out the same addresses as your customers, NetPilot tells you and you restore it — it never renumbers your customer network.</Alert>
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" onClick={() => setSetupPort("")}>Cancel</Button>
+            <Button onClick={async () => { const port = setupPort; setSetupPort(""); try { absorb(await post<LB>(`/network/routers/${id}/load-balance/port-setup/`, { port }), true); toast(`${port} is set up. Check the port status, then keep it.`, "success"); } catch (e) { toast(err(e), "error"); } }} data-testid="lb-port-apply">Apply these changes</Button>
+          </div>
+        </div>
+      </Modal>
 
       {data.script && <Commands script={data.script} />}
 

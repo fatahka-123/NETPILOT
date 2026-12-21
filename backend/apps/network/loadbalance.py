@@ -230,6 +230,98 @@ def routeros_status(p, ping=None):
     return {"installed": bool(routes), "tables": tables, "pings": pings}
 
 
+# --------------------------------------------------------------------------- "Set up this port" (RouterOS)
+# A second internet line plugged into a port that is still on the customer bridge: take that port off the bridge and
+# let it get its address from the modem by DHCP. Nothing else changes (no default route, no DNS from the modem, so the
+# router's current internet is untouched). Safe mode: undone by itself unless kept within TRIAL_MINUTES.
+PORT_TAG = "NetPilot LB port"
+
+
+def _net(cidr):
+    import ipaddress
+
+    try:
+        return ipaddress.ip_interface(str(cidr).strip()).network
+    except ValueError:
+        return None
+
+
+def routeros_port_check(p, port):
+    """What setting up ``port`` would change, and whether it is safe."""
+    bports = [b for b in p("interface", "bridge", "port") if b.get("interface") == port and not _truthy(b.get("dynamic"))]
+    bridge = bports[0].get("bridge") if bports else ""
+    ifaces = {i.get("name"): i for i in p("interface")}
+    if port not in ifaces:
+        return {"ok": False, "reason": f"{port} isn't on this router."}
+    kind = str(ifaces[port].get("type") or "")
+    if kind not in ("ether", "sfp", "vlan"):
+        return {"ok": False, "reason": f"{port} isn't an Ethernet or SFP port."}
+    # Does the router's current internet come in through this very port? Then taking it off the bridge cuts it.
+    carries = False
+    gws = [r for r in p("ip", "route") if r.get("dst-address") == "0.0.0.0/0" and _truthy(r.get("active"))
+           and str(r.get("routing-table", "main")) == "main"]
+    gw_ip = next((re.match(r"([\d.]+)", str(r.get("immediate-gw") or r.get("gateway") or "")) for r in gws), None)
+    if gw_ip and bridge:
+        mac = next((a.get("mac-address") for a in p("ip", "arp") if a.get("address") == gw_ip.group(1)), None)
+        if mac:
+            carries = any(h.get("mac-address") == mac and h.get("on-interface") == port for h in p("interface", "bridge", "host"))
+    customer_nets = [a.get("address") for a in p("ip", "address") if bridge and a.get("interface") == bridge
+                     and not _truthy(a.get("disabled"))]
+    if carries:
+        return {"ok": False, "bridge": bridge, "reason": f"Your current internet comes in through {port}. Plug the second line "
+                "into a free port instead (taking this one off the bridge would cut the router off)."}
+    if not bridge and any(d.get("interface") == port for d in p("ip", "dhcp-client")):
+        return {"ok": False, "bridge": "", "reason": f"{port} is already set up for an internet line. Tick it in the list."}
+    return {"ok": True, "bridge": bridge, "customer_nets": customer_nets, "running": _truthy(ifaces[port].get("running"))}
+
+
+def routeros_port_setup(p, port):
+    """Take ``port`` off its bridge and ask the modem for an address. Returns what was there before (for undo)."""
+    previous = {"bridge": "", "pvid": "", "comment": ""}
+    ports = p("interface", "bridge", "port")
+    for b in list(ports):
+        if b.get("interface") == port and not _truthy(b.get("dynamic")):
+            previous = {"bridge": b.get("bridge") or "", "pvid": str(b.get("pvid") or ""), "comment": b.get("comment") or ""}
+            ports.remove(b[".id"])
+    dhcp = p("ip", "dhcp-client")
+    if not any(d.get("interface") == port for d in dhcp):
+        dhcp.add(interface=port, **{"add-default-route": "no", "use-peer-dns": "no", "use-peer-ntp": "no"}, comment=PORT_TAG)
+    return {"previous": previous}
+
+
+def routeros_port_status(p, port):
+    """The port's DHCP result, and whether the modem's network clashes with the customer networks."""
+    dc = next((d for d in p("ip", "dhcp-client") if d.get("interface") == port), None)
+    if not dc:
+        return {"status": "missing"}
+    addr, gw = str(dc.get("address") or ""), str(dc.get("gateway") or "")
+    clash = []
+    mine = _net(addr)
+    if mine:
+        for a in p("ip", "address"):
+            other = _net(a.get("address"))
+            if other and a.get("interface") != port and not _truthy(a.get("dynamic")) and mine.overlaps(other):
+                clash.append(f"{a.get('address')} on {a.get('interface')}")
+    return {"status": str(dc.get("status") or ""), "address": addr, "gateway": gw, "clash": clash}
+
+
+def routeros_port_restore(p, port, previous):
+    """Put the port back exactly as it was: remove NetPilot's DHCP client, put it back on its bridge."""
+    dhcp = p("ip", "dhcp-client")
+    for d in list(dhcp):
+        if d.get("interface") == port and str(d.get("comment") or "") == PORT_TAG:
+            dhcp.remove(d[".id"])
+    bridge = (previous or {}).get("bridge")
+    if bridge and not any(b.get("interface") == port for b in p("interface", "bridge", "port")):
+        data = {"bridge": bridge, "interface": port}
+        if (previous or {}).get("pvid"):
+            data["pvid"] = previous["pvid"]
+        if (previous or {}).get("comment"):
+            data["comment"] = previous["comment"]
+        p("interface", "bridge", "port").add(**data)
+    return {"restored": port}
+
+
 # -------------------------------------------------------------------------------------- what staff see
 def link_health(links, status, mode, main=None):
     """Per link: up/down from the router's check, the ping through it, and whether it is carrying traffic."""
@@ -308,7 +400,7 @@ def overview(router, with_status=True, can_change=True, fresh=False):
            "changed_by": (lb.changed_by.get_full_name() or lb.changed_by.username) if lb.changed_by_id else "",
            "ports": [], "ports_error": "", "health": [], "status_error": "", "installed": None, "trial_minutes": TRIAL_MINUTES,
            "script": plan_script(build_plan(lb.links, lb.mode, lb.main_port)) if len(lb.links) >= 2 else "",
-           "can_change": can_change}
+           "can_change": can_change, "port_setup": _port_view(lb)}
     if lb.state == "trial" and lb.confirm_by:
         out["seconds_left"] = max(0, int((lb.confirm_by - timezone.now()).total_seconds()))
     try:
@@ -324,6 +416,21 @@ def overview(router, with_status=True, can_change=True, fresh=False):
         except Exception as exc:  # noqa: BLE001
             out["status_error"] = str(exc)[:300]
     return out
+
+
+def _port_view(lb):
+    from django.utils import timezone
+    from django.utils.dateparse import parse_datetime
+
+    ps = dict(lb.port_setup or {})
+    if not ps.get("port"):
+        return None
+    left = None
+    if ps.get("state") == "trial" and ps.get("expires_at"):
+        exp = parse_datetime(ps["expires_at"])
+        left = max(0, int((exp - timezone.now()).total_seconds())) if exp else None
+    return {"port": ps["port"], "state": ps.get("state"), "bridge": (ps.get("previous") or {}).get("bridge", ""),
+            "seconds_left": left, "note": ps.get("note", "")}
 
 
 def clean_links(raw):
@@ -436,6 +543,90 @@ def follow_gateways():
     return {"updated": changed}
 
 
+PORT_STEPS = ("lb_port_check", "lb_port_setup", "lb_port_status", "lb_port_restore")
+
+
+def port_setup(router, user, port):
+    """Owner: set up ``port`` for a second internet line (safe mode, like turning load balancing on)."""
+    from django.utils import timezone
+
+    from apps.core.audit import audit
+
+    lb = _get(router)
+    ps = dict(lb.port_setup or {})
+    if ps.get("state") == "trial":
+        raise ValueError(f"{ps.get('port')} is still being set up. Keep it or restore it first.")
+    port = str(port or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9_.@<>-]{1,60}", port):
+        raise ValueError("Choose the port with the internet cable.")
+    if any(l["port"] == port for l in lb.links) and lb.state != "off":
+        raise ValueError(f"{port} is already in use for load balancing.")
+    check = _call(router, "lb_port_check", port)
+    if not check.get("ok"):
+        raise ValueError(check.get("reason") or "This port can't be set up.")
+    done = _call(router, "lb_port_setup", port)
+    now = timezone.now()
+    lb.port_setup = {"port": port, "state": "trial", "previous": (done or {}).get("previous") or {"bridge": check.get("bridge", "")},
+                     "started_at": now.isoformat(), "expires_at": (now + timezone.timedelta(minutes=TRIAL_MINUTES)).isoformat(),
+                     "by": user.pk if user else None, "note": ""}
+    lb.save()
+    _forget_status(router)
+    audit("network.lb_port_setup", category="network", target=router, actor=user, metadata={"port": port, "bridge": check.get("bridge")})
+    return overview(router)
+
+
+def port_status(router):
+    """Check the port being set up: did the modem give it an address, and does it clash with the customers?"""
+    lb = _get(router)
+    ps = dict(lb.port_setup or {})
+    if not ps.get("port"):
+        return {"status": "none"}
+    st = _call(router, "lb_port_status", ps["port"]) or {}
+    if st.get("clash"):
+        st["advice"] = (f"The modem on {ps['port']} gives out the same addresses as your customer network ({', '.join(st['clash'])}). "
+                        "Change the modem's own network (for example to 192.168.8.1) or restore and use another modem.")
+    elif st.get("status") == "bound":
+        st["advice"] = f"{ps['port']} got {st.get('address')} from the modem (gateway {st.get('gateway')}). Keep the port setup, then tick it."
+    else:
+        st["advice"] = f"No address from the modem on {ps['port']} yet. Check the cable is plugged into {ps['port']} and the modem is on."
+    return st
+
+
+def port_keep(router, user):
+    from apps.core.audit import audit
+
+    lb = _get(router)
+    ps = dict(lb.port_setup or {})
+    if ps.get("state") != "trial":
+        raise ValueError("No port setup is waiting for confirmation.")
+    st = port_status(router)
+    if st.get("clash"):
+        raise ValueError(st["advice"])
+    ps.update(state="kept", note="Port setup kept.")
+    lb.port_setup = ps
+    lb.save()
+    audit("network.lb_port_kept", category="network", target=router, actor=user, metadata={"port": ps["port"]})
+    return overview(router)
+
+
+def port_restore(router, user=None, reason=""):
+    from apps.core.audit import audit
+
+    lb = _get(router)
+    ps = dict(lb.port_setup or {})
+    if not ps.get("port"):
+        raise ValueError("There's no port setup to restore.")
+    if lb.state != "off" and any(l["port"] == ps["port"] for l in lb.links):
+        raise ValueError(f"{ps['port']} is in use for load balancing. Turn load balancing off first.")
+    _call(router, "lb_port_restore", ps["port"], ps.get("previous") or {})
+    ps.update(state="restored", note=reason or "Previous port settings restored.")
+    lb.port_setup = ps
+    lb.save()
+    _forget_status(router)
+    audit("network.lb_port_restored", category="network", target=router, actor=user, metadata={"port": ps["port"], "reason": reason})
+    return overview(router)
+
+
 def undo_unconfirmed():
     """Scheduler: turn off load balancing nobody confirmed in time (the Safe Mode promise)."""
     from django.utils import timezone
@@ -445,6 +636,18 @@ def undo_unconfirmed():
     from .models import LoadBalance
 
     done = 0
+    for lb in LoadBalance.objects.select_related("router").exclude(port_setup={}):
+        ps = lb.port_setup or {}
+        if ps.get("state") == "trial" and ps.get("expires_at") and ps["expires_at"] < timezone.now().isoformat():
+            try:
+                port_restore(lb.router, None, f"Restored by itself: nobody kept the port setup within {TRIAL_MINUTES} minutes.")
+                notify_owner(f"Port setup undone on {lb.router.name}",
+                             f"Nobody kept the setup of {ps.get('port')} within {TRIAL_MINUTES} minutes, so NetPilot put it back on the customer network.",
+                             tags="arrows_counterclockwise")
+                done += 1
+            except Exception as exc:  # noqa: BLE001
+                ps["note"] = f"Couldn't restore yet ({str(exc)[:150]}); trying again every minute."
+                LoadBalance.objects.filter(pk=lb.pk).update(port_setup=ps)
     for lb in LoadBalance.objects.select_related("router").filter(state="trial", confirm_by__lt=timezone.now()):
         try:
             turn_off(lb.router, None, f"Turned off by itself: nobody confirmed customers could browse within {TRIAL_MINUTES} minutes.")

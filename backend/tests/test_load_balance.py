@@ -286,3 +286,85 @@ def test_a_dhcp_link_whose_gateway_changed_is_followed(seeded, monkeypatch):
     assert [l["gateway"] for l in row.links] == ["100.64.0.1", "10.71.20.1"]  # static links are never changed
     assert "100.64.0.1" in str(applied[0]) and "Gateway changed" in row.last_note
     assert lb.follow_gateways() == {"updated": 0}
+
+
+# ------------------------------------------------------------------------------------- "Set up this port"
+class FakeRouter:
+    """A tiny RouterOS: just the menus the port setup reads and changes."""
+
+    def __init__(self, uplink_on="ether1"):
+        self.data = {
+            ("interface",): [{"name": "ether1", "type": "ether", "running": "true"}, {"name": "ether3", "type": "ether", "running": "true"},
+                             {"name": "bridge", "type": "bridge"}],
+            ("interface", "bridge", "port"): [{".id": "*1", "bridge": "bridge", "interface": "ether3", "pvid": "1"},
+                                              {".id": "*2", "bridge": "bridge", "interface": "ether1"}],
+            ("interface", "bridge", "host"): [{"mac-address": "AA:AA", "on-interface": uplink_on}],
+            ("ip", "route"): [{"dst-address": "0.0.0.0/0", "active": "true", "immediate-gw": "192.168.88.254%bridge"}],
+            ("ip", "arp"): [{"address": "192.168.88.254", "mac-address": "AA:AA"}],
+            ("ip", "address"): [{"address": "192.168.88.1/24", "interface": "bridge"}],
+            ("ip", "dhcp-client"): [],
+        }
+        self.n = 10
+
+    def __call__(self, *path):
+        rows, outer = self.data.setdefault(path, []), self
+
+        class P(list):
+            def add(self, **d):
+                outer.n += 1
+                rows.append({".id": f"*{outer.n}", **d})
+
+            def remove(self, rid):
+                rows[:] = [r for r in rows if r[".id"] != rid]
+        return P(rows)
+
+
+def test_port_setup_takes_the_port_off_the_bridge_and_restores_it_exactly():
+    r = FakeRouter()
+    assert lb.routeros_port_check(r, "ether3")["ok"] is True
+    prev = lb.routeros_port_setup(r, "ether3")["previous"]
+    assert prev == {"bridge": "bridge", "pvid": "1", "comment": ""}
+    assert not any(b["interface"] == "ether3" for b in r.data[("interface", "bridge", "port")])
+    dc = r.data[("ip", "dhcp-client")][0]
+    assert dc["interface"] == "ether3" and dc["add-default-route"] == "no" and dc["use-peer-dns"] == "no"  # current internet untouched
+    dc.update(status="bound", address="192.168.88.50/24", gateway="192.168.88.254")
+    assert lb.routeros_port_status(r, "ether3")["clash"] == ["192.168.88.1/24 on bridge"]  # modem uses the customer range
+    lb.routeros_port_restore(r, "ether3", prev)
+    assert r.data[("ip", "dhcp-client")] == []
+    assert {"bridge": "bridge", "interface": "ether3", "pvid": "1"}.items() <= next(b for b in r.data[("interface", "bridge", "port")] if b["interface"] == "ether3").items()
+
+
+def test_the_port_carrying_the_current_internet_is_refused():
+    r = FakeRouter(uplink_on="ether3")
+    res = lb.routeros_port_check(r, "ether3")
+    assert res["ok"] is False and "current internet" in res["reason"]
+
+
+def test_port_setup_on_a_router_keep_and_auto_restore(seeded):
+    r = _demo()
+    c = login("owner@demo.netpilot.co.ke")
+    assert c.post(_url(r, "port-setup"), {"port": "ether2-dist"}, format="json").status_code == 400  # distribution switch
+    body = c.post(_url(r, "port-setup"), {"port": "ether3"}, format="json").json()
+    assert body["port_setup"]["state"] == "trial" and 0 < body["port_setup"]["seconds_left"] <= lb.TRIAL_MINUTES * 60
+    p = next(x for x in body["ports"] if x["name"] == "ether3")
+    assert p["bridge"] == "" and p["source"] == "dhcp" and p["gateway"] == "192.168.8.1"  # now usable as a link
+    st = c.post(_url(r, "port-status")).json()
+    assert st["status"] == "bound" and "Keep the port setup" in st["advice"]
+    assert c.post(_url(r, "port-keep")).json()["port_setup"]["state"] == "kept"
+    # a second set-up that nobody keeps is undone by itself
+    c.post(_url(r, "port-restore"))
+    c.post(_url(r, "port-setup"), {"port": "ether3"}, format="json")
+    row = LoadBalance.objects.get(router=r)
+    row.port_setup = {**row.port_setup, "expires_at": (timezone.now() - timezone.timedelta(seconds=5)).isoformat()}
+    row.save()
+    lb.undo_unconfirmed()
+    row.refresh_from_db()
+    assert row.port_setup["state"] == "restored" and "by itself" in row.port_setup["note"]
+    assert next(x for x in c.get(_url(r)).json()["ports"] if x["name"] == "ether3")["bridge"] == "bridge-customers"
+
+
+@pytest.mark.parametrize("who", ["noc", "ops"])
+def test_only_the_owner_sets_up_ports(seeded, who):
+    r = _demo()
+    res = login(f"{who}@demo.netpilot.co.ke").post(_url(r, "port-setup"), {"port": "ether3"}, format="json")
+    assert res.status_code == 403

@@ -76,11 +76,11 @@ def collect_starlink():
     return [{"terminal_id": int(terminal), "metrics": {k: v for k, v in metrics.items() if v is not None}}]
 
 
-VERSION = "2.6"
+VERSION = "2.7"
 ALLOWED = {"upsert_ppp_secret", "set_ppp_secret_disabled", "remove_ppp_secret", "kick_active_session", "ensure_ppp_profile",
            "ensure_hotspot_profile", "upsert_hotspot_user", "remove_hotspot_user", "kick_hotspot_device",
            "replace_policy_rules", "poe_cycle", "add_ip_binding", "remove_ip_binding", "set_hotspot_enabled", "reboot",
-           "read_path", "lb_apply", "lb_remove", "apply_tagged", "remove_walled_garden", "replace_dns_rules", "run_script", "check_update",
+           "read_path", "lb_apply", "lb_remove", "apply_tagged", "remove_walled_garden", "replace_dns_rules", "lb_port_setup", "lb_port_restore", "run_script", "check_update",
            "install_update", "routerboard_upgrade"}
 SITE_ALLOWED = {"olt_cli", "starlink_reboot", "starlink_stow", "starlink_unstow"}
 READABLE = {"ip/pool", "ip/address", "ip/dhcp-server/lease", "ip/arp", "ip/route", "ip/neighbor", "ip/firewall/nat",
@@ -161,7 +161,11 @@ class Router:
 
     def _lb(self):
         try:
-            return {"ports": routeros_ports(self.p),
+            port_status = {}
+            for d in self.p("ip", "dhcp-client"):
+                if str(d.get("comment") or "") == PORT_TAG and d.get("interface"):
+                    port_status[d["interface"]] = routeros_port_status(self.p, d["interface"])
+            return {"ports": routeros_ports(self.p), "port_status": port_status, "version": 2,
                     "status": routeros_status(self.p, ping=self._lb_ping)}
         except Exception as exc:  # noqa: BLE001 — never lose the whole report over this
             log.warning("load-balance reading failed: %s", exc)
@@ -172,6 +176,17 @@ class Router:
         if r is None:
             raise ValueError("no reply")
         return r
+
+    def lb_port_setup(self, port):
+        check = routeros_port_check(self.p, port)  # checked again here, on the router, before changing anything
+        if not check.get("ok"):
+            raise RuntimeError(check.get("reason") or "This port can't be set up.")
+        routeros_port_setup(self.p, port)
+        return f"{port} taken off {check.get('bridge') or 'its bridge'}; asking the modem for an address"
+
+    def lb_port_restore(self, port, previous):
+        routeros_port_restore(self.p, port, previous)
+        return f"{port} restored"
 
     def lb_apply(self, plan):
         return f"{routeros_apply(self.p, plan)} load-balance entries"
@@ -569,6 +584,95 @@ def routeros_apply(p, plan):
         routeros_remove(p)
         raise
     return len(plan)
+
+
+# ---- 'Set up this port' (same steps as NetPilot's loadbalance.py)
+PORT_TAG = "NetPilot LB port"
+
+
+def _net(cidr):
+    import ipaddress
+
+    try:
+        return ipaddress.ip_interface(str(cidr).strip()).network
+    except ValueError:
+        return None
+
+
+def routeros_port_check(p, port):
+    """What setting up ``port`` would change, and whether it is safe."""
+    bports = [b for b in p("interface", "bridge", "port") if b.get("interface") == port and not _truthy(b.get("dynamic"))]
+    bridge = bports[0].get("bridge") if bports else ""
+    ifaces = {i.get("name"): i for i in p("interface")}
+    if port not in ifaces:
+        return {"ok": False, "reason": f"{port} isn't on this router."}
+    kind = str(ifaces[port].get("type") or "")
+    if kind not in ("ether", "sfp", "vlan"):
+        return {"ok": False, "reason": f"{port} isn't an Ethernet or SFP port."}
+    # Does the router's current internet come in through this very port? Then taking it off the bridge cuts it.
+    carries = False
+    gws = [r for r in p("ip", "route") if r.get("dst-address") == "0.0.0.0/0" and _truthy(r.get("active"))
+           and str(r.get("routing-table", "main")) == "main"]
+    gw_ip = next((re.match(r"([\d.]+)", str(r.get("immediate-gw") or r.get("gateway") or "")) for r in gws), None)
+    if gw_ip and bridge:
+        mac = next((a.get("mac-address") for a in p("ip", "arp") if a.get("address") == gw_ip.group(1)), None)
+        if mac:
+            carries = any(h.get("mac-address") == mac and h.get("on-interface") == port for h in p("interface", "bridge", "host"))
+    customer_nets = [a.get("address") for a in p("ip", "address") if bridge and a.get("interface") == bridge
+                     and not _truthy(a.get("disabled"))]
+    if carries:
+        return {"ok": False, "bridge": bridge, "reason": f"Your current internet comes in through {port}. Plug the second line "
+                "into a free port instead (taking this one off the bridge would cut the router off)."}
+    if not bridge and any(d.get("interface") == port for d in p("ip", "dhcp-client")):
+        return {"ok": False, "bridge": "", "reason": f"{port} is already set up for an internet line. Tick it in the list."}
+    return {"ok": True, "bridge": bridge, "customer_nets": customer_nets, "running": _truthy(ifaces[port].get("running"))}
+
+
+def routeros_port_setup(p, port):
+    """Take ``port`` off its bridge and ask the modem for an address. Returns what was there before (for undo)."""
+    previous = {"bridge": "", "pvid": "", "comment": ""}
+    ports = p("interface", "bridge", "port")
+    for b in list(ports):
+        if b.get("interface") == port and not _truthy(b.get("dynamic")):
+            previous = {"bridge": b.get("bridge") or "", "pvid": str(b.get("pvid") or ""), "comment": b.get("comment") or ""}
+            ports.remove(b[".id"])
+    dhcp = p("ip", "dhcp-client")
+    if not any(d.get("interface") == port for d in dhcp):
+        dhcp.add(interface=port, **{"add-default-route": "no", "use-peer-dns": "no", "use-peer-ntp": "no"}, comment=PORT_TAG)
+    return {"previous": previous}
+
+
+def routeros_port_status(p, port):
+    """The port's DHCP result, and whether the modem's network clashes with the customer networks."""
+    dc = next((d for d in p("ip", "dhcp-client") if d.get("interface") == port), None)
+    if not dc:
+        return {"status": "missing"}
+    addr, gw = str(dc.get("address") or ""), str(dc.get("gateway") or "")
+    clash = []
+    mine = _net(addr)
+    if mine:
+        for a in p("ip", "address"):
+            other = _net(a.get("address"))
+            if other and a.get("interface") != port and not _truthy(a.get("dynamic")) and mine.overlaps(other):
+                clash.append(f"{a.get('address')} on {a.get('interface')}")
+    return {"status": str(dc.get("status") or ""), "address": addr, "gateway": gw, "clash": clash}
+
+
+def routeros_port_restore(p, port, previous):
+    """Put the port back exactly as it was: remove NetPilot's DHCP client, put it back on its bridge."""
+    dhcp = p("ip", "dhcp-client")
+    for d in list(dhcp):
+        if d.get("interface") == port and str(d.get("comment") or "") == PORT_TAG:
+            dhcp.remove(d[".id"])
+    bridge = (previous or {}).get("bridge")
+    if bridge and not any(b.get("interface") == port for b in p("interface", "bridge", "port")):
+        data = {"bridge": bridge, "interface": port}
+        if (previous or {}).get("pvid"):
+            data["pvid"] = previous["pvid"]
+        if (previous or {}).get("comment"):
+            data["comment"] = previous["comment"]
+        p("interface", "bridge", "port").add(**data)
+    return {"restored": port}
 
 
 def routeros_status(p, ping=None):

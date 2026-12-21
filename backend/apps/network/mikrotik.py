@@ -64,6 +64,10 @@ class BaseRouterClient:
     def lb_apply(self, plan): ...
     def lb_remove(self): ...
     def lb_status(self): ...
+    def lb_port_check(self, port): ...
+    def lb_port_setup(self, port): ...
+    def lb_port_status(self, port): ...
+    def lb_port_restore(self, port, previous): ...
     def apply_tagged(self, tag, plan): ...
     def run_script(self, job_id, source): ...
     def check_update(self, channel="stable"): ...
@@ -375,6 +379,26 @@ class RouterOSClient(BaseRouterClient):
         from . import loadbalance
 
         return loadbalance.routeros_status(self._path, ping=lambda a: self.ping(a, count=2))
+
+    def lb_port_check(self, port):
+        from . import loadbalance
+
+        return loadbalance.routeros_port_check(self._path, port)
+
+    def lb_port_setup(self, port):
+        from . import loadbalance
+
+        return loadbalance.routeros_port_setup(self._path, port)
+
+    def lb_port_status(self, port):
+        from . import loadbalance
+
+        return loadbalance.routeros_port_status(self._path, port)
+
+    def lb_port_restore(self, port, previous):
+        from . import loadbalance
+
+        return loadbalance.routeros_port_restore(self._path, port, previous)
 
 
 
@@ -693,7 +717,37 @@ class DemoRouterClient(BaseRouterClient):
         rows.insert(1, {"name": "ether2-dist", "type": "ether", "running": True, "disabled": False, "address": "",
                         "gateway": "", "source": "", "bridge": "bridge-customers", "comment": "customers", "simulated": True,
                         "rx_bytes": t * 4000, "tx_bytes": t * 12000})
+        rows.insert(2, {"name": "ether3", "type": "ether", "running": True, "disabled": False, "address": "", "gateway": "",
+                        "source": "", "bridge": "bridge-customers", "comment": "", "simulated": True, "rx_bytes": t * 50, "tx_bytes": t * 20})
+        for r in rows:  # a port NetPilot set up for a second line: off the bridge, address from the (pretend) modem
+            if r["name"] in self._state().get("lb_setup_ports", {}):
+                r.update(bridge="", source="dhcp", address="192.168.8.20/24", gateway="192.168.8.1")
         return rows
+
+    def lb_port_check(self, port):
+        names = {r["name"]: r for r in self.lb_ports()}
+        if port not in names:
+            return {"ok": False, "reason": f"{port} isn't on this router."}
+        if port == "ether2-dist":
+            return {"ok": False, "bridge": "bridge-customers", "reason": "Your customers' distribution switch is on ether2-dist. Plug the second line into a free port instead."}
+        return {"ok": True, "bridge": names[port]["bridge"], "customer_nets": ["10.10.0.1/22"], "running": True, "simulated": True}
+
+    def lb_port_setup(self, port):
+        st = self._state()
+        st.setdefault("lb_setup_ports", {})[port] = True
+        self._save(st)
+        return {"previous": {"bridge": "bridge-customers", "pvid": "", "comment": ""}, "simulated": True}
+
+    def lb_port_status(self, port):
+        if port not in self._state().get("lb_setup_ports", {}):
+            return {"status": "missing"}
+        return {"status": "bound", "address": "192.168.8.20/24", "gateway": "192.168.8.1", "clash": [], "simulated": True}
+
+    def lb_port_restore(self, port, previous):
+        st = self._state()
+        st.get("lb_setup_ports", {}).pop(port, None)
+        self._save(st)
+        return {"restored": port, "simulated": True}
 
     def lb_apply(self, plan):
         st = self._state()
@@ -822,7 +876,8 @@ class AgentRouterClient(BaseRouterClient):
                 "remove_hotspot_user": ("upsert_hotspot_user", "remove_hotspot_user"),
                 "ensure_ppp_profile": ("ensure_ppp_profile",), "ensure_hotspot_profile": ("ensure_hotspot_profile",),
                 "replace_policy_rules": ("replace_policy_rules",), "replace_dns_rules": ("replace_dns_rules",), "lb_apply": ("lb_apply", "lb_remove"),
-                "lb_remove": ("lb_apply", "lb_remove"), "apply_tagged": ("apply_tagged",)}
+                "lb_remove": ("lb_apply", "lb_remove"), "apply_tagged": ("apply_tagged",),
+                "lb_port_setup": ("lb_port_setup", "lb_port_restore"), "lb_port_restore": ("lb_port_setup", "lb_port_restore")}
 
     def _queue(self, action, *args, key="", **kwargs):
         from .models import RouterCommand
@@ -1002,6 +1057,28 @@ class AgentRouterClient(BaseRouterClient):
 
     def lb_status(self):
         return self._lb_snap("status") or {"installed": False, "tables": {}, "pings": {}}
+
+    def lb_port_check(self, port):
+        """From the agent's last reading; the agent re-checks on the router before changing anything."""
+        ports = {p.get("name"): p for p in (self._lb_snap("ports") or [])}
+        if port not in ports:
+            return {"ok": False, "reason": f"{port} isn't on this router (as last read by the site agent)."}
+        if ports[port].get("type") not in ("ether", "sfp", "vlan"):
+            return {"ok": False, "reason": f"{port} isn't an Ethernet or SFP port."}
+        if (self._lb_snap("version") or 0) < 2:
+            return {"ok": False, "reason": "Update the site agent to version 2.7 or newer to set up ports from NetPilot."}
+        return {"ok": True, "bridge": ports[port].get("bridge") or ""}
+
+    def lb_port_setup(self, port):
+        self._queue("lb_port_setup", port, key="lb-port")
+        return {"previous": {"bridge": ""}, "queued": True}
+
+    def lb_port_status(self, port):
+        st = (self._lb_snap("port_status") or {}).get(port)
+        return st or {"status": "waiting", "note": "The site agent applies it and reports back within a minute."}
+
+    def lb_port_restore(self, port, previous):
+        return self._queue("lb_port_restore", port, previous, key="lb-port")
 
     def apply_tagged(self, tag, plan):
         return self._queue("apply_tagged", tag, plan, key=f"tagged:{tag}")

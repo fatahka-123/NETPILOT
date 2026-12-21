@@ -84,7 +84,13 @@ def _clean_lb(lb):
             ports.append({k: (p.get(k) if isinstance(p.get(k), (bool, int)) else str(p.get(k) or "")[:120])
                           for k in ("name", "type", "running", "disabled", "address", "gateway", "source", "bridge",
                                     "comment", "rx_bytes", "tx_bytes")})
-    return {"ports": ports, "status": {"installed": bool(st.get("installed")), "tables": tables,
+    port_status = {}
+    for name, ps in list((lb.get("port_status") or {}).items())[:8] if isinstance(lb.get("port_status"), dict) else []:
+        if isinstance(ps, dict):
+            port_status[str(name)[:60]] = {"status": str(ps.get("status") or "")[:30], "address": str(ps.get("address") or "")[:60],
+                                           "gateway": str(ps.get("gateway") or "")[:60],
+                                           "clash": [str(c)[:120] for c in (ps.get("clash") or [])[:6]]}
+    return {"ports": ports, "port_status": port_status, "version": int(lb.get("version") or 1), "status": {"installed": bool(st.get("installed")), "tables": tables,
                                        "pings": {str(ip)[:45]: {k: v.get(k) for k in ("sent", "received", "avg_ms", "loss_percent", "error")}
                                                  for ip, v in list((st.get("pings") or {}).items())[:12] if isinstance(v, dict)}}}
 
