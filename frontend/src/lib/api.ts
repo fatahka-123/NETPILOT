@@ -151,20 +151,31 @@ function sessionEnded() {
   if (typeof window !== "undefined") window.dispatchEvent(new Event("netpilot:session-expired"));
 }
 
+/** Run fn while no other NetPilot tab is renewing the sign-in. Renewal passes are single-use: two tabs renewing with
+ * the same pass at the same moment made the second one fail and signed the person out. */
+function oneTabAtATime<T>(fn: () => Promise<T>): Promise<T> {
+  const locks = typeof navigator !== "undefined" ? (navigator as any).locks : null;
+  return locks?.request ? locks.request("netpilot-sign-in-renewal", fn) : fn();
+}
+
 async function refresh(): Promise<boolean | "busy"> {
   const t = tokens.get();
   if (!t?.refresh) return false;
-  // Through the same quiet retry as everything else: while NetPilot restarts after an update the proxy answers
-  // "busy" for a few seconds, and that must not sign anyone out.
-  refreshing ??= fetchWithRetry(`${API_BASE}/api/v1/accounts/refresh/`, {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ refresh: t.refresh }),
-  }).then(async (r) => {
+  refreshing ??= oneTabAtATime(async () => {
+    const cur = tokens.get();
+    if (!cur?.refresh) return false;
+    if (cur.refresh !== t.refresh) return true;  // another tab renewed it while this one waited: use that
+    // Through the same quiet retry as everything else: while NetPilot restarts after an update the proxy answers
+    // "busy" for a few seconds, and that must not sign anyone out.
+    const r = await fetchWithRetry(`${API_BASE}/api/v1/accounts/refresh/`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ refresh: cur.refresh }),
+    });
     if (!r.ok && ![400, 401, 403].includes(r.status)) return "busy" as const;  // server busy, not a finished sign-in: keep it
     if (!r.ok) {
-      // Another tab on the same account may have just renewed the session (refresh tokens are single-use):
-      // use its new tokens rather than signing out.
+      // A tab in a browser without tab locks may have renewed at the same moment: give its new pass a moment to land.
+      await sleep(1500);
       const now = tokens.get();
-      if (now?.refresh && now.refresh !== t.refresh) return true;
+      if (now?.refresh && now.refresh !== cur.refresh) return true;
       sessionEnded();
       return false;
     }
