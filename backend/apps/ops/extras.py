@@ -351,11 +351,26 @@ def printable(params):
     limit = min(1000, int(params.get("limit") or 200)) if str(params.get("limit") or "200").isdigit() else 200
     from apps.core.models import CompanyProfile
 
+    from django.conf import settings as dj
+
+    from apps.hotspot.models import HotspotLocation
+
     co = CompanyProfile.objects.first()
+    # The QR on each card opens the Wi-Fi sign-in page with the code filled in (the customer taps Redeem & Connect).
+    # Codes for any location use the main hotspot's page.
+    default_slug = (HotspotLocation.objects.filter(is_public=True).order_by("pk").values_list("slug", flat=True).first()
+                    or HotspotLocation.objects.order_by("pk").values_list("slug", flat=True).first() or "")
+    site = dj.PUBLIC_SITE_URL.rstrip("/")
+
+    def scan_url(v):
+        slug = v.location.slug if v.location_id else default_slug
+        return f"{site}/wifi/{slug}?code={v.code}" if slug else ""
+
     return {"company": getattr(co, "name", "NetPilot"), "rows": [
         {"id": v.pk, "code": v.code, "password": v.password, "plan": v.product.name, "price": v.product.price,
          "batch": v.batch.name if v.batch else "", "batch_id": v.batch_id, "released": bool(v.batch and v.batch.approved_at),
-         "location": getattr(v.location, "name", "Any location"), "valid_until": v.valid_until} for v in qs.order_by("pk")[:limit]]}
+         "location": getattr(v.location, "name", "Any location"), "valid_until": v.valid_until, "scan_url": scan_url(v)}
+        for v in qs.order_by("pk")[:limit]]}
 
 
 # ------------------------------------------------------------------------------------------------ CSV import

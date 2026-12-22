@@ -164,6 +164,10 @@ function Portal() {
   const [tvOpen, setTvOpen] = useState(false);
   const [moveOpen, setMoveOpen] = useState(false);
   const [code, setCode] = useState("");
+  // Scanned a printed card: its QR opens this page with the code filled in. The customer still taps Redeem & Connect,
+  // so scanning a card by mistake never starts its time.
+  const scanned = (sp.get("code") || "").replace(/[^A-Za-z0-9]/g, "").slice(0, 16);
+  useEffect(() => { if (scanned) { setCode(scanned); setTab("voucher"); } }, [scanned]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { get(`/hotspot/portal/${slug}/`).then(setLoc).catch((e) => setLoadErr(e.message)); setGuestState(loadGuest()); }, [slug]);
   const color = loc?.portal_color || "#0EA5E9";
@@ -262,6 +266,7 @@ function Portal() {
 
           {tab === "voucher" && <form onSubmit={(e) => { e.preventDefault(); run(async () => { setCreds(await post("/hotspot/portal/login/", { location: slug, code: code.trim(), mac })); }); }}>
             <h2 className="mb-2 text-[20.8px] font-bold text-slate-900">Redeem a Voucher</h2>
+            {scanned && code === scanned && <div className="mb-3"><Note tone="info">Code filled in from your card. Tap <b>Redeem &amp; Connect</b> to get online.</Note></div>}
             <p className="mb-4 text-[13px] leading-relaxed text-slate-500">Enter the code from your voucher card to get online right away. Paid by M-Pesa but didn&apos;t get a code? Enter the M-Pesa transaction code from the payment SMS.</p>
             <label className="mb-1.5 block text-[12.5px] font-bold text-slate-800" htmlFor="vcode">Voucher or transaction code</label>
             <TextInput id="vcode" value={code} onChange={(e) => setCode(e.target.value)} placeholder="Enter voucher or transaction code" autoCapitalize="characters" autoComplete="off" required data-testid="voucher-code" />

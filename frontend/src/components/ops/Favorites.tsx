@@ -368,7 +368,7 @@ function PrintInner() {
   return (<div className="space-y-4">
     <div className="print:hidden"><PageHeader title="Print vouchers" subtitle="Pick the batch you just made so old codes aren't mixed in. Keep your company name short (8 characters fits best)." />
     <Card><div className="grid gap-3 sm:grid-cols-4">
-      <Field label="Batch"><Select value={f.batch} onChange={(e) => setF({ ...f, batch: e.target.value })} placeholder="— all unused —" options={(batches.data?.results || []).filter((b: any) => !(f.hide_printed && b.printed_at)).map((b: any) => ({ value: b.id, label: `${b.name} · ${b.quantity} codes · ${date(b.created_at)}${b.printed_at ? " (printed)" : ""}` }))} /></Field>
+      <Field label="Batch"><Select value={f.batch} onChange={(e) => setF({ ...f, batch: e.target.value })} placeholder="— all unused —" options={(batches.data?.results || []).filter((b: any) => !(f.hide_printed && b.printed_at)).map((b: any) => ({ value: b.id, label: `${b.name} · ${b.codes_left ?? b.quantity} of ${b.quantity} left · ${date(b.created_at)}${b.printed_at ? " (printed)" : ""}` }))} /></Field>
       <Field label="Plan"><Select value={f.plan} onChange={(e) => setF({ ...f, plan: e.target.value })} placeholder="— all —" options={(plans.data?.results || []).map((p: any) => ({ value: p.id, label: p.name }))} /></Field>
       <Field label="Location"><Select value={f.location} onChange={(e) => setF({ ...f, location: e.target.value })} placeholder="— all —" options={(locs.data?.results || []).map((p: any) => ({ value: p.id, label: p.name }))} /></Field>
       <Field label="Vouchers per line"><Select value={f.per_line} onChange={(e) => setF({ ...f, per_line: e.target.value })} options={["3", "4", "5"]} /></Field>
@@ -387,7 +387,7 @@ function PrintInner() {
           <div className="font-bold">{data.company}</div>
           {tpl ? <div className="whitespace-pre-line">{tpl.replace(/\[\[company_name\]\]/g, data.company).replace(/\[\[price\]\]/g, kes(r.price)).replace(/\[\[voucher_code\]\]/g, r.code).replace(/\[\[plan\]\]/g, r.plan).replace(/\[\[password\]\]/g, r.password).replace(/\[\[qrcode\]\]/g, "")}</div>
             : <><div>{r.plan} · {kes(r.price)}</div><div className="my-1 font-mono text-base font-bold tracking-wider">{r.code}</div></>}
-          <div className="mt-1 flex justify-center"><QRCodeSVG value={r.code} size={56} /></div>
+          <div className="mt-1 flex flex-col items-center"><QRCodeSVG value={r.scan_url || r.code} size={64} level="M" />{r.scan_url && <span className="text-[9px] text-slate-500">Scan to connect</span>}</div>
           <div className="text-[10px] text-slate-500">{r.location}</div>
         </div>))}
     </div>}

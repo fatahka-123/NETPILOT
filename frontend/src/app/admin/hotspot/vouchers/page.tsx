@@ -12,7 +12,9 @@ export default function Page() {
   const seeCodes = can("hotspot.view");
   return <TabbedPage title="Vouchers" subtitle="Prepaid Wi-Fi codes to sell for cash. Batches made by staff only work once the owner or finance releases them — never by the person who made them. Batches the owner makes work straight away." tabs={[
     { value: "batches", label: "Batches", render: () => <ResourcePage title="Voucher batches" endpoint="/hotspot/voucher-batches/" canCreate={manage} createLabel="Generate vouchers"
-      columns={[{ key: "name", label: "Batch" }, { key: "quantity", label: "Qty" }, { key: "created_by_name", label: "Made by" },
+      columns={[{ key: "name", label: "Batch" }, { key: "quantity", label: "Made" },
+        { key: "codes_left", label: "Codes left", render: (b: any) => <span className={b.codes_left === 0 ? "text-slate-400" : "font-semibold"}>{b.codes_left}<span className="block text-xs font-normal text-slate-500">{b.codes_used} used</span></span> },
+        { key: "created_by_name", label: "Made by" },
         { key: "released", label: "Codes work?", render: (b: any) => b.released ? <Badge tone="green">Released</Badge> : <Badge tone="amber">Waiting for release</Badge> },
         dateCol("valid_until", "Valid until"), dateCol("created_at", "Created")]}
       actions={[...(release ? [{ label: "Release for sale", endpoint: (b: any) => `/hotspot/voucher-batches/${b.id}/release/`, show: (b: any) => !b.released,

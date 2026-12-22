@@ -22,9 +22,19 @@ class HotspotLocationSerializer(model_serializer(HotspotLocation)):
 class VoucherBatchSerializer(model_serializer(VoucherBatch, read_only=("created_by", "approved_by", "approved_at", "auto_rule"))):
     released = serializers.SerializerMethodField()
     created_by_name = serializers.CharField(source="created_by.get_full_name", default="", read_only=True)
+    codes_left = serializers.SerializerMethodField(help_text="Codes nobody has used yet that can still be sold")
+    codes_used = serializers.SerializerMethodField()
 
     def get_released(self, obj):
         return obj.approved_at is not None
+
+    def get_codes_left(self, obj):
+        v = getattr(obj, "n_left", None)
+        return v if v is not None else obj.vouchers.filter(first_used_at__isnull=True, status__in=("available", "sold")).count()
+
+    def get_codes_used(self, obj):
+        v = getattr(obj, "n_used", None)
+        return v if v is not None else obj.vouchers.filter(first_used_at__isnull=False).count()
 HotspotSessionSerializer = model_serializer(HotspotSession)
 HotspotPurchaseSerializer = model_serializer(HotspotPurchase)
 

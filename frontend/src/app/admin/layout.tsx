@@ -67,6 +67,8 @@ const NAV = [
     { href: `${O}/voucher-stock`, label: "Automatic voucher stock", icon: Bot, code: "hotspot.view" },
     { href: `${O}/agents`, label: "Voucher agents", icon: Handshake, code: "hotspot.view|finance.vouchers" },
     { href: `${O}/agent-sales`, label: "Agent sales report", icon: BarChart3, code: "hotspot.view|finance.view" },
+    { href: `${O}/voucher-report`, label: "Daily voucher report", icon: FileText, code: "hotspot.view|finance.view" },
+    { href: `${O}/shared-codes`, label: "Shared codes", icon: ShieldAlert, code: "hotspot.view" },
     { href: `${O}/loyalty`, label: "Loyalty points", icon: Award, code: "hotspot.view" },
   ] },
   { title: "Hotspot", icon: Wifi, items: [

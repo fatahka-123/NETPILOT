@@ -3,7 +3,7 @@ import secrets
 from datetime import timedelta
 
 from django.shortcuts import get_object_or_404
-from django.db.models import Q
+from django.db.models import Count, Q
 from django.db import transaction
 from django.utils import timezone
 from rest_framework import decorators, permissions, response, throttling, views
@@ -113,7 +113,10 @@ class HotspotLocationViewSet(NetPilotViewSet):
 
 
 class VoucherBatchViewSet(NetPilotViewSet):
-    queryset = VoucherBatch.objects.select_related("product", "location")
+    # Codes left / used per batch are counted in the same query, so the list stays fast with many batches.
+    queryset = VoucherBatch.objects.select_related("product", "location", "created_by").annotate(
+        n_left=Count("vouchers", filter=Q(vouchers__first_used_at__isnull=True, vouchers__status__in=("available", "sold"))),
+        n_used=Count("vouchers", filter=Q(vouchers__first_used_at__isnull=False)))
     serializer_class = VoucherBatchSerializer
     module = "hotspot"
     filterset_fields = ["location", "product"]
@@ -408,6 +411,11 @@ class PortalLoginView(views.APIView):
         except services.WrongCode:
             services.record_wrong_code(loc, mac, ip)  # outside the sign-in transaction, so it's kept
             raise
+        except services.TooManyDevices as exc:
+            from .insights import note_extra_device
+
+            note_extra_device(exc.voucher, mac=exc.mac, where=loc.name)  # kept: repeated tries flag a shared code
+            raise
 
 
 class PortalFreeAccessView(views.APIView):
@@ -680,3 +688,54 @@ class VoucherStockRuleViewSet(NetPilotViewSet):
         from . import stock
 
         return response.Response(stock.run_rule(self.get_object()))
+
+
+# ------------------------------------------------------------------------------------------------ voucher insights
+class VoucherReportView(views.APIView):
+    """GET the daily voucher report (?date=YYYY-MM-DD, default yesterday); POST send it to me now.
+    settings: GET / PUT whether it goes out every morning, and on which channels."""
+
+    def _need(self, user, *codes):
+        if not any(user.has_code(c) for c in codes):
+            raise PermissionDenied("You don't have access to voucher reports.")
+
+    def get(self, request, part=""):
+        from . import insights
+
+        if part == "settings":
+            self._need(request.user, "hotspot.view", "finance.view")
+            return response.Response(insights.settings_get())
+        self._need(request.user, "hotspot.view", "finance.view")
+        raw = request.query_params.get("date")
+        try:
+            day = timezone.datetime.fromisoformat(raw).date() if raw else None
+        except ValueError:
+            raise ValidationError({"date": "Use a date like 2026-12-21."})
+        if day and day > timezone.localdate():
+            raise ValidationError({"date": "That day hasn't happened yet."})
+        r = insights.daily_report(day)
+        return response.Response({**r, "text": insights.report_text(r)})
+
+    def post(self, request, part=""):
+        from . import insights
+
+        if part == "settings":
+            self._need(request.user, "permissions.manage", "hotspot.manage")
+            return response.Response(insights.settings_set(request.data, request.user))
+        self._need(request.user, "hotspot.view", "finance.view")
+        raw = request.data.get("date")
+        try:
+            day = timezone.datetime.fromisoformat(raw).date() if raw else None
+        except ValueError:
+            raise ValidationError({"date": "Use a date like 2026-12-21."})
+        insights.send_daily(force=True, day=day, to=request.user)
+        return response.Response({"sent": True, "channels": insights.settings_get()["channels"]})
+
+
+class SharedCodesView(views.APIView):
+    def get(self, request):
+        from . import insights
+
+        if not request.user.has_code("hotspot.view"):
+            raise PermissionDenied()
+        return response.Response({"results": insights.shared_codes(to_int(request.query_params.get("days"), 7))})

@@ -285,6 +285,15 @@ class WrongCode(ValidationError):
     """A code that doesn't exist (or no longer works): counted against the device trying it."""
 
 
+class TooManyDevices(ValidationError):
+    """The code is already on as many devices as it allows. Noted outside the sign-in transaction (which is undone)
+    so codes that keep getting extra devices are spotted as shared."""
+
+    def __init__(self, detail, voucher, mac=""):
+        super().__init__(detail)
+        self.voucher, self.mac = voucher, mac
+
+
 GUESS_LIMIT = 5            # wrong codes in a row from one device…
 GUESS_LOCK_SECONDS = 900   # …locks it out for 15 minutes
 VENUE_ALERT_AT = 30        # wrong codes at one venue in an hour → staff are told someone may be guessing
@@ -361,7 +370,7 @@ def voucher_login(code, location, mac="", ip=None, phone=""):
         max_dev = 1  # free guest time can't be shared with other phones
     active = HotspotSession.objects.filter(voucher=v, status="active").exclude(mac_address=mac)
     if active.count() >= max_dev:
-        raise ValidationError({"code": f"Device limit reached ({max_dev})."})
+        raise TooManyDevices({"code": f"Device limit reached ({max_dev})."}, v, mac)
     if not v.first_used_at:
         v.first_used_at = now
         v.expires_at = now + timedelta(minutes=v.product.service_minutes)
@@ -637,7 +646,9 @@ def discover_direct_logins():
                     try:
                         mikrotik.call(router, "kick_hotspot_device", m)
                         kicked += 1
-                        audit("hotspot.device_limit_kick", target=v, metadata={"router": router.pk, "devices": max_dev})
+                        from .insights import note_extra_device
+
+                        note_extra_device(v, mac=m, where=router.name, how="kick")
                     except Exception as exc:  # noqa: BLE001 — RADIUS Simultaneous-Use still refuses new sign-ins
                         logger.info("Hotspot %s: extra device %s not signed out (%s)", v.code, m, exc)
                     continue

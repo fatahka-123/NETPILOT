@@ -25874,6 +25874,21 @@ paths:
               schema:
                 $ref: '#/components/schemas/HotspotSession'
           description: ''
+  /api/v1/hotspot/shared-codes/:
+    get:
+      operationId: v1_hotspot_shared_codes_retrieve
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
   /api/v1/hotspot/voucher-batches/:
     get:
       operationId: v1_hotspot_voucher_batches_list
@@ -26179,6 +26194,116 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/VoucherBatch'
+          description: ''
+  /api/v1/hotspot/voucher-report/:
+    get:
+      operationId: v1_hotspot_voucher_report_retrieve
+      description: |-
+        GET the daily voucher report (?date=YYYY-MM-DD, default yesterday); POST send it to me now.
+        settings: GET / PUT whether it goes out every morning, and on which channels.
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    post:
+      operationId: v1_hotspot_voucher_report_create
+      description: |-
+        GET the daily voucher report (?date=YYYY-MM-DD, default yesterday); POST send it to me now.
+        settings: GET / PUT whether it goes out every morning, and on which channels.
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/hotspot/voucher-report/{part}/:
+    get:
+      operationId: v1_hotspot_voucher_report_retrieve_2
+      description: |-
+        GET the daily voucher report (?date=YYYY-MM-DD, default yesterday); POST send it to me now.
+        settings: GET / PUT whether it goes out every morning, and on which channels.
+      parameters:
+      - in: path
+        name: part
+        schema:
+          type: string
+        required: true
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    post:
+      operationId: v1_hotspot_voucher_report_create_2
+      description: |-
+        GET the daily voucher report (?date=YYYY-MM-DD, default yesterday); POST send it to me now.
+        settings: GET / PUT whether it goes out every morning, and on which channels.
+      parameters:
+      - in: path
+        name: part
+        schema:
+          type: string
+        required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
           description: ''
   /api/v1/hotspot/voucher-stock/:
     get:
@@ -90147,6 +90272,13 @@ components:
           type: string
           readOnly: true
           default: ''
+        codes_left:
+          type: string
+          readOnly: true
+          description: Codes nobody has used yet that can still be sold
+        codes_used:
+          type: string
+          readOnly: true
         public_id:
           type: string
           format: uuid
@@ -90219,6 +90351,8 @@ components:
       - approved_at
       - approved_by
       - auto_rule
+      - codes_left
+      - codes_used
       - created_at
       - created_by
       - created_by_name

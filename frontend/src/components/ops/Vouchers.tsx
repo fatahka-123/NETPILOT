@@ -200,3 +200,116 @@ export function AgentSalesReport() {
     </div>
   );
 }
+
+/* ================================================================= Daily voucher report */
+const CHANNEL_LABELS: Record<string, string> = { in_app: "In NetPilot", email: "Email", sms: "SMS", whatsapp: "WhatsApp", telegram: "Telegram" };
+
+export function VoucherReport() {
+  const toast = useToast();
+  const { can } = useAuth();
+  const yesterday = (() => { const d = new Date(Date.now() - 864e5); return new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Nairobi" }).format(d); })();
+  const [day, setDay] = useState(yesterday);
+  const { data, loading, error } = useApi<any>(`/hotspot/voucher-report/?date=${day}`, [day]);
+  const conf = useApi<any>("/hotspot/voucher-report/settings/");
+  const [c, setC] = useState<any>(null);
+  useEffect(() => { if (conf.data) setC(conf.data); }, [conf.data]);
+  const [busy, setBusy] = useState(false);
+  const manage = can("permissions.manage") || can("hotspot.manage");
+  // Ticks change at once; the save happens behind, and is undone only if it fails.
+  const saveConf = async (body: any) => {
+    const before = c;
+    setC({ ...c, ...body });
+    try { setC(await post("/hotspot/voucher-report/settings/", body)); } catch (e: any) { setC(before); toast(e?.message || "Couldn't save", "error"); }
+  };
+  const sendNow = async () => {
+    setBusy(true);
+    try { const r = await post("/hotspot/voucher-report/", { date: day }); toast(`Sent to you (${r.channels.map((c: string) => CHANNEL_LABELS[c] || c).join(", ")})`, "success"); }
+    catch (e: any) { toast(e?.message || "Couldn't send", "error"); }
+    setBusy(false);
+  };
+  const r = data || {};
+  return (
+    <div className="space-y-4">
+      <PageHeader title="Daily voucher report" subtitle="What sold, where the money came from, what each agent did, and how much stock still works. Sent to you every morning for the day before."
+        actions={<div className="flex items-end gap-2"><div className="w-44"><Input type="date" aria-label="Day" value={day} max={new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Nairobi" }).format(new Date())} onChange={(e) => e.target.value && setDay(e.target.value)} /></div>
+          <Button variant="outline" onClick={sendNow} loading={busy} data-testid="report-send">Send to me now</Button></div>} />
+      {error ? <Alert tone="warning">{String((error as any)?.message || error)}</Alert> : loading && !data ? <Loading /> : <>
+        <div className="grid gap-4 sm:grid-cols-4" data-testid="report-stats">
+          <Stat label="Money in" value={kes(r.money_in)} tone="green" hint={`M-Pesa ${kes(r.mpesa_in)} · agents' float ${kes(r.agent_float_in)}`} />
+          <Stat label="Codes used" value={r.codes_used ?? 0} tone="blue" hint={`Worth ${kes(r.value_used)}`} />
+          <Stat label="M-Pesa Wi-Fi sales" value={r.mpesa_sales ?? 0} tone="amber" />
+          <Stat label="Batches waiting for release" value={r.batches_waiting_release ?? 0} tone={r.batches_waiting_release ? "red" : "slate"} hint={r.batches_waiting_release ? "Those codes don't work yet" : "All released"} />
+        </div>
+        <div className="grid gap-4 lg:grid-cols-2">
+          <Card title="Codes used per package">
+            {!r.packages?.length ? <p className="text-sm text-slate-500">No codes were used this day.</p> :
+              <Table rows={r.packages} noDetails columns={[{ key: "package", label: "Package" }, { key: "total", label: "Used" },
+                { key: "printed", label: "Printed" }, { key: "agent", label: "Agents" }, { key: "mpesa", label: "M-Pesa" }, { key: "free", label: "Free" },
+                { key: "value", label: "Worth", render: (p: any) => kes(p.value) }]} />}
+          </Card>
+          <Card title="Stock that still works (now)">
+            {!r.stock?.length ? <p className="text-sm text-slate-500">No unused printed codes.</p> :
+              <Table rows={r.stock} noDetails columns={[{ key: "package", label: "Package" },
+                { key: "working", label: "Working", render: (s: any) => s.working < 10 ? <span className="font-semibold text-amber-600">{s.working} · low</span> : s.working },
+                { key: "waiting_release", label: "Waiting for release", render: (s: any) => s.waiting_release ? <span className="text-amber-600">{s.waiting_release}</span> : "—" }]} />}
+          </Card>
+        </div>
+        <Card title="Agents">
+          {!r.agents?.length ? <p className="text-sm text-slate-500">No agent activity this day.</p> :
+            <Table rows={r.agents} noDetails columns={[{ key: "agent", label: "Agent" }, { key: "codes_taken", label: "Codes taken" }, { key: "codes_used", label: "Codes used" },
+              { key: "float_paid_in", label: "Float paid in", render: (a: any) => kes(a.float_paid_in) }, { key: "float_balance", label: "Float left now", render: (a: any) => kes(a.float_balance) }]} />}
+        </Card>
+      </>}
+      {c && <Card title="Every morning" subtitle="The report for the day before goes out after 7 a.m.">
+        <div className="flex flex-wrap items-center gap-4 text-sm" data-testid="report-settings">
+          <label className="flex items-center gap-2"><input type="checkbox" className="h-4 w-4" checked={!!c.enabled} disabled={!manage} onChange={(e) => saveConf({ enabled: e.target.checked })} />Send it every morning</label>
+          <span className="text-slate-500">by</span>
+          {Object.entries(CHANNEL_LABELS).map(([v, l]) => (
+            <label key={v} className="flex items-center gap-1.5"><input type="checkbox" className="h-4 w-4" disabled={!manage} checked={c.channels.includes(v)}
+              onChange={(e) => saveConf({ channels: e.target.checked ? [...c.channels, v] : c.channels.filter((x: string) => x !== v) })} />{l}</label>
+          ))}
+        </div>
+        {c.channels.includes("telegram") && <p className="mt-2 text-xs text-slate-500">Telegram reaches you once you&apos;ve connected it (Account → Notifications → Connect Telegram).</p>}
+      </Card>}
+    </div>
+  );
+}
+
+/* ================================================================= Shared codes */
+export function SharedCodes() {
+  const toast = useToast();
+  const { can } = useAuth();
+  const [days, setDays] = useState("7");
+  const [all, setAll] = useState(false);
+  const [k, setK] = useState(0);
+  const { data, loading } = useApi<any>(`/hotspot/shared-codes/?days=${days}`, [days, k]);
+  const rows = (data?.results || []).filter((r: any) => all || r.suspicious);
+  const cut = async (r: any) => {
+    const { confirmAction } = await import("@/components/Dialogs");
+    if (!(await confirmAction(`Cut off code ${r.code}? Everyone using it is signed out and it stops working. Only do this if it's being passed around.`, { danger: true }))) return;
+    try { await post(`/hotspot/vouchers/${r.id}/revoke/`, { reason: "Shared code" }); toast(`${r.code} cut off`, "success"); setK(k + 1); }
+    catch (e: any) { toast(e?.message || "Couldn't cut it off", "error"); }
+  };
+  return (
+    <div className="space-y-4">
+      <PageHeader title="Shared codes" subtitle="A code works on as many devices as its plan allows; NetPilot refuses or signs off extra ones. Codes that keep getting extra devices, or are used at more than one venue, are probably being passed around." />
+      <Card>
+        <div className="mb-3 flex flex-wrap items-center gap-3">
+          <div className="w-40"><Select aria-label="Days" value={days} onChange={(e) => setDays(e.target.value)} options={["1", "7", "30", "90"].map((d) => ({ value: d, label: d === "1" ? "Last 24 hours" : `Last ${d} days` }))} /></div>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4" checked={all} onChange={(e) => setAll(e.target.checked)} />Also show codes with only one or two extra tries</label>
+        </div>
+        {loading && !data ? <Loading /> : !rows.length ? <p className="py-8 text-center text-sm text-slate-500" data-testid="shared-empty">No shared codes spotted in this period.</p> :
+          <Table rows={rows} noDetails columns={[
+            { key: "code", label: "Code", render: (r: any) => <span className="font-mono font-semibold">{r.code}</span> },
+            { key: "plan", label: "Plan", render: (r: any) => <span>{r.plan}<span className="block text-xs text-slate-500">{r.source}{r.phone ? ` · ${r.phone}` : ""}</span></span> },
+            { key: "devices", label: "Devices", render: (r: any) => <span>{r.devices_seen} seen<span className="block text-xs text-slate-500">{r.devices_allowed} allowed</span></span> },
+            { key: "tries", label: "Extra devices", render: (r: any) => <span className={r.refused + r.kicked >= 3 ? "font-semibold text-red-600" : ""}>{r.refused + r.kicked}<span className="block text-xs font-normal text-slate-500">{r.refused} refused · {r.kicked} signed off</span></span> },
+            { key: "places", label: "Venues", render: (r: any) => r.places > 1 ? <Badge tone="red">{r.places} venues</Badge> : "1" },
+            { key: "last_at", label: "Last try", render: (r: any) => r.last_at ? dt(r.last_at) : "—" },
+            { key: "status", label: "Code", render: (r: any) => ["revoked", "expired"].includes(r.status) ? <Badge>{r.status === "revoked" ? "cut off" : "ended"}</Badge> : <Badge tone="green">working</Badge> },
+            { key: "act", label: "", render: (r: any) => can("hotspot.manage") && !["revoked", "expired"].includes(r.status) ? <Button size="sm" variant="danger" onClick={() => cut(r)} data-testid="cut-off">Cut off</Button> : null },
+          ]} />}
+      </Card>
+    </div>
+  );
+}

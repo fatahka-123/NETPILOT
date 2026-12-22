@@ -17,9 +17,18 @@ def ops_watch():
 
 @shared_task
 def daily_report():
+    from apps.hotspot.insights import send_daily
+
     from .operations import daily_report as run
 
-    return run()
+    out = run()
+    try:
+        send_daily()  # yesterday's Wi-Fi voucher report, once, after 7 a.m.
+    except Exception:  # noqa: BLE001 — never block the main report
+        import logging
+
+        logging.getLogger(__name__).exception("voucher daily report failed")
+    return out
 
 
 @shared_task
