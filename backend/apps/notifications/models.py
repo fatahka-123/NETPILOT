@@ -3,7 +3,8 @@ from django.db import models
 
 from apps.core.models import TimeStampedModel
 
-CHANNEL_CHOICES = [("in_app", "In-app"), ("email", "Email"), ("sms", "SMS"), ("whatsapp", "WhatsApp"), ("push", "Push")]
+CHANNEL_CHOICES = [("in_app", "In-app"), ("email", "Email"), ("sms", "SMS"), ("whatsapp", "WhatsApp"), ("push", "Push"),
+                   ("telegram", "Telegram")]
 
 
 class NotificationTemplate(TimeStampedModel):
@@ -32,6 +33,8 @@ class NotificationPreference(TimeStampedModel):
     quiet_hours_start = models.TimeField(null=True, blank=True)
     quiet_hours_end = models.TimeField(null=True, blank=True)
     muted_categories = models.JSONField(default=list, blank=True)
+    telegram_chat_id = models.CharField(max_length=32, blank=True, db_index=True,
+                                        help_text="Set when the person connected Telegram through their link")
 
 
 class Notification(TimeStampedModel):

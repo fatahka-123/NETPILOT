@@ -13,6 +13,7 @@ import { useAuth } from "@/lib/auth";
 import { dt, kes, num, money } from "@/lib/format";
 import { useApi, useUnsavedEdits } from "@/lib/hooks";
 import { QRCodeSVG } from "qrcode.react";
+import { TelegramSetup } from "@/components/ops/Renewals";
 
 const err = (e: any) => e?.message || "Something went wrong";
 const isOwner = (u: any) => ["super_admin", "isp_owner"].includes(u?.role || "");
@@ -65,6 +66,7 @@ export function AutoNotifications() {
 
 /* ------------------------------------------------------------------ SMS & WhatsApp setup */
 export function SmsSetup() {
+  // Telegram (bot) lives here with the other customer-message channels.
   const bal = useApi<any>("/ops/messages/balance/");
   return (
     <div className="space-y-4">
@@ -79,6 +81,7 @@ export function SmsSetup() {
         <Card title="WhatsApp"><ol className="list-decimal space-y-1 pl-5 text-sm"><li>Open <Link className="link" href="/admin/whatsapp">WhatsApp</Link> → Settings and connect your WhatsApp Business number.</li><li>Customers can then get messages and chat with support there.</li></ol></Card>
         <Card title="Tip"><p className="text-sm">After changing anything, test with one account first to see the exact message and channel.</p></Card>
       </div>
+      <TelegramSetup />
     </div>
   );
 }

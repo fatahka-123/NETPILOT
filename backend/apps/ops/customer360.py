@@ -71,8 +71,9 @@ def current_sub(customer):
 
 
 # ------------------------------------------------------------------------------------------------ duplicates
-def duplicates(phone="", email="", username=""):
-    """Existing customers with the same phone, email or login — shown before a second account is made by mistake."""
+def duplicates(phone="", email="", username="", name=""):
+    """Existing customers with the same phone, email, login or full name — shown before a second account is made by
+    mistake."""
     from apps.customers.models import Customer
     from apps.network.models import PPPoEAccount
 
@@ -80,15 +81,22 @@ def duplicates(phone="", email="", username=""):
     phone = _phone(phone)
     if phone:
         for c in Customer.objects.filter(user__phone=phone).select_related("user")[:3]:
-            out.append({"id": c.id, "name": str(c), "account": c.account_number, "matched": "phone"})
+            out.append({"id": c.id, "name": c.display_name, "account": c.account_number, "matched": "phone"})
     if email:
         for c in Customer.objects.filter(user__email__iexact=email.strip()).select_related("user")[:3]:
-            out.append({"id": c.id, "name": str(c), "account": c.account_number, "matched": "email"})
+            out.append({"id": c.id, "name": c.display_name, "account": c.account_number, "matched": "email"})
+    words = [w for w in (name or "").split() if len(w) > 1]
+    if len(words) >= 2:
+        from django.db.models import Q
+
+        for c in Customer.objects.filter(Q(user__first_name__iexact=words[0], user__last_name__iexact=" ".join(words[1:]))
+                                         | Q(business_name__iexact=" ".join(words))).select_related("user")[:3]:
+            out.append({"id": c.id, "name": c.display_name, "account": c.account_number, "matched": "name"})
     if username:
         a = PPPoEAccount.objects.filter(username__iexact=username.strip()).select_related("subscription__customer").first()
         if a:
             c = a.subscription.customer
-            out.append({"id": c.id, "name": str(c), "account": c.account_number, "matched": "username"})
+            out.append({"id": c.id, "name": c.display_name, "account": c.account_number, "matched": "username"})
     seen, uniq = set(), []
     for d in out:
         if (d["id"], d["matched"]) not in seen:
@@ -416,9 +424,17 @@ def send_message(customer, channel, text, by, code="staff_message"):
     chans = ["sms", "whatsapp"] if channel == "both" else [channel]
     out = []
     for ch in chans:
-        if ch not in ("sms", "whatsapp", "email"):
-            raise ValidationError({"channel": "Choose SMS, WhatsApp or email."})
-        dest = customer.user.email if ch == "email" else customer.user.phone
+        if ch not in ("sms", "whatsapp", "email", "telegram"):
+            raise ValidationError({"channel": "Choose SMS, WhatsApp, Telegram or email."})
+        if ch == "telegram":
+            from apps.notifications.telegram import chat_id_for
+
+            dest = chat_id_for(customer.user)
+            if not dest:
+                raise ValidationError({"channel": "This customer hasn't connected Telegram yet. Send them their Telegram "
+                                                  "link first (Send message → Telegram link)."})
+        else:
+            dest = customer.user.email if ch == "email" else customer.user.phone
         if not dest or dest.endswith(".netpilot.local"):
             raise ValidationError({"channel": f"This customer has no {'email' if ch == 'email' else 'phone number'}."})
         d = NotificationDelivery.objects.create(user=customer.user, channel=ch, code=code, destination=dest,

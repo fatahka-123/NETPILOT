@@ -24,11 +24,17 @@ class CustomerSerializer(serializers.ModelSerializer):
     phone = serializers.CharField(source="user.phone", read_only=True)
     active_subscription = serializers.SerializerMethodField()
     primary_location = ServiceLocationSerializer(read_only=True)
+    service = serializers.SerializerMethodField()
 
     class Meta:
         model = Customer
         fields = "__all__"
         read_only_fields = ["account_number", "user", "account_balance", "churn_risk", "public_id", "is_demo"]
+
+    def get_service(self, obj):
+        """Online / offline since, plan end and data this month (the customer list fills these for the whole page)."""
+        states = self.context.get("service_states")
+        return states.get(obj.pk) if states is not None else None
 
     def get_active_subscription(self, obj):
         live = getattr(obj, "_np_live_subs", None)  # prefetched by the customer list

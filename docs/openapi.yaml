@@ -16943,6 +16943,7 @@ paths:
           - sms
           - starlink
           - storage
+          - telegram
           - whatsapp
         description: |-
           * `mikrotik` - MikroTik RouterOS
@@ -16961,6 +16962,7 @@ paths:
           * `entertainment` - Entertainment provider
           * `conferencing` - Live class conferencing
           * `dns_filter` - DNS filtering
+          * `telegram` - Telegram bot
       - in: query
         name: mode
         schema:
@@ -36451,6 +36453,7 @@ paths:
           - in_app
           - push
           - sms
+          - telegram
           - whatsapp
         description: |-
           * `in_app` - In-app
@@ -36458,6 +36461,7 @@ paths:
           * `sms` - SMS
           * `whatsapp` - WhatsApp
           * `push` - Push
+          * `telegram` - Telegram
       - in: query
         name: code
         schema:
@@ -36963,6 +36967,110 @@ paths:
               schema:
                 $ref: '#/components/schemas/PushSubscription'
           description: ''
+  /api/v1/notifications/telegram/link/:
+    get:
+      operationId: v1_notifications_telegram_link_retrieve
+      description: 'A person''s connect link: their own (portal), or a customer''s
+        (staff, ?customer=<id>).'
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    delete:
+      operationId: v1_notifications_telegram_link_destroy
+      description: 'A person''s connect link: their own (portal), or a customer''s
+        (staff, ?customer=<id>).'
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/notifications/telegram/settings/:
+    get:
+      operationId: v1_notifications_telegram_settings_retrieve
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    put:
+      operationId: v1_notifications_telegram_settings_update
+      description: Save the bot token (checked with Telegram) and/or the mode. Live
+        mode points the bot at NetPilot.
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/notifications/telegram/webhook/:
+    post:
+      operationId: v1_notifications_telegram_webhook_create
+      description: Messages people send to the bot. Telegram signs each call with
+        the secret NetPilot gave it.
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
   /api/v1/notifications/templates/:
     get:
       operationId: v1_notifications_templates_list
@@ -36986,6 +37094,7 @@ paths:
           - in_app
           - push
           - sms
+          - telegram
           - whatsapp
         description: |-
           * `in_app` - In-app
@@ -36993,6 +37102,7 @@ paths:
           * `sms` - SMS
           * `whatsapp` - WhatsApp
           * `push` - Push
+          * `telegram` - Telegram
       - in: query
         name: code
         schema:
@@ -39511,6 +39621,21 @@ paths:
               schema:
                 $ref: '#/components/schemas/CompensationRun'
           description: ''
+  /api/v1/ops/customer-map/:
+    get:
+      operationId: v1_ops_customer_map_retrieve
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
   /api/v1/ops/customers/{id}/{action}/:
     get:
       operationId: v1_ops_customers_retrieve
@@ -39583,6 +39708,37 @@ paths:
   /api/v1/ops/customers/add/:
     post:
       operationId: v1_ops_customers_add_create
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/ops/customers/bulk/:
+    post:
+      operationId: v1_ops_customers_bulk_create
+      description: 'Ticked customers in the customer list: send a message, move to
+        a router, or move to a plan.'
       tags:
       - v1
       requestBody:
@@ -43781,6 +43937,65 @@ paths:
       security:
       - cookieAuth: []
       - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/ops/renewals/{kind}/:
+    get:
+      operationId: v1_ops_renewals_retrieve
+      description: GET expiring|winback lists; POST remind (WhatsApp/SMS/Telegram)
+        or renew-now (M-Pesa request to the customer).
+      parameters:
+      - in: path
+        name: kind
+        schema:
+          type: string
+        required: true
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    post:
+      operationId: v1_ops_renewals_create
+      description: GET expiring|winback lists; POST remind (WhatsApp/SMS/Telegram)
+        or renew-now (M-Pesa request to the customer).
+      parameters:
+      - in: path
+        name: kind
+        schema:
+          type: string
+        required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - cookieAuth: []
       responses:
         '200':
           content:
@@ -61252,13 +61467,14 @@ components:
       - public_id
       - updated_at
       - verification_code
-    ChannelA02Enum:
+    Channel034Enum:
       enum:
       - in_app
       - email
       - sms
       - whatsapp
       - push
+      - telegram
       type: string
       description: |-
         * `in_app` - In-app
@@ -61266,6 +61482,7 @@ components:
         * `sms` - SMS
         * `whatsapp` - WhatsApp
         * `push` - Push
+        * `telegram` - Telegram
     ChatSession:
       type: object
       properties:
@@ -63169,6 +63386,9 @@ components:
           allOf:
           - $ref: '#/components/schemas/ServiceLocation'
           readOnly: true
+        service:
+          type: string
+          readOnly: true
         public_id:
           type: string
           format: uuid
@@ -63244,6 +63464,7 @@ components:
       - phone
       - primary_location
       - public_id
+      - service
       - updated_at
       - user
     CustomerCreate:
@@ -67455,6 +67676,7 @@ components:
       - entertainment
       - conferencing
       - dns_filter
+      - telegram
       type: string
       description: |-
         * `mikrotik` - MikroTik RouterOS
@@ -67473,6 +67695,7 @@ components:
         * `entertainment` - Entertainment provider
         * `conferencing` - Live class conferencing
         * `dns_filter` - DNS filtering
+        * `telegram` - Telegram bot
     IntegrationConfigModeEnum:
       enum:
       - disabled
@@ -70618,7 +70841,7 @@ components:
           type: boolean
           readOnly: true
         channel:
-          $ref: '#/components/schemas/ChannelA02Enum'
+          $ref: '#/components/schemas/Channel034Enum'
         code:
           type: string
           maxLength: 60
@@ -70707,7 +70930,7 @@ components:
           type: string
           maxLength: 60
         channel:
-          $ref: '#/components/schemas/ChannelA02Enum'
+          $ref: '#/components/schemas/Channel034Enum'
         language:
           type: string
           default: en
@@ -70741,7 +70964,7 @@ components:
           minLength: 1
           maxLength: 60
         channel:
-          $ref: '#/components/schemas/ChannelA02Enum'
+          $ref: '#/components/schemas/Channel034Enum'
         language:
           type: string
           minLength: 1
@@ -71519,6 +71742,10 @@ components:
         applied_rate:
           type: string
           maxLength: 64
+        last_online_at:
+          type: string
+          format: date-time
+          nullable: true
         last_synced_at:
           type: string
           format: date-time
@@ -79157,7 +79384,7 @@ components:
           minLength: 1
           maxLength: 60
         channel:
-          $ref: '#/components/schemas/ChannelA02Enum'
+          $ref: '#/components/schemas/Channel034Enum'
         language:
           type: string
           minLength: 1

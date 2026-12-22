@@ -11,6 +11,7 @@ import { api, del, patch, post } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { dt } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
+import { TelegramConnect } from "@/components/ops/Renewals";
 
 function Security() {
   const { user, reload } = useAuth();
@@ -102,7 +103,7 @@ export function AccountContent() {
       )}
       {tab === "security" && <Security />}
       {tab === "appearance" && <Card title="Appearance" subtitle="Choose light, dark or follow your device, and a colour theme. Saved on this device." className="max-w-xl"><AppearancePicker /></Card>}
-      {tab === "notifications" && <div className="max-w-2xl space-y-4"><AppInstallCard /><Preferences /></div>}
+      {tab === "notifications" && <div className="max-w-2xl space-y-4"><AppInstallCard /><Card title="Telegram" subtitle="Get payment reminders and messages from us on Telegram."><TelegramConnect self /></Card><Preferences /></div>}
       {tab === "whatsapp" && <div className="max-w-2xl"><WhatsAppLink /></div>}
       {tab === "privacy" && <Privacy />}
     </>

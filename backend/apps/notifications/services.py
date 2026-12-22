@@ -56,7 +56,7 @@ def notify(user, code, context=None, channels=None):
             broadcast(f"user-{user.pk}", {"type": "notification", "title": subject, "body": body})
             continue
         enabled = {"email": prefs.email_enabled, "sms": prefs.sms_enabled, "whatsapp": prefs.whatsapp_enabled,
-                   "push": prefs.push_enabled}.get(ch, True)
+                   "push": prefs.push_enabled, "telegram": bool(prefs.telegram_chat_id)}.get(ch, True)
         if category == "marketing" and not (prefs.marketing_enabled and user.marketing_consent):
             enabled = False
         if category in prefs.muted_categories and category not in ("security", "billing"):
@@ -67,13 +67,14 @@ def notify(user, code, context=None, channels=None):
             if not dest:
                 continue  # nothing to record: this person hasn't installed the app / allowed notifications
         else:
-            dest = user.email if ch == "email" else (user.phone if ch in ("sms", "whatsapp") else str(user.pk))
+            dest = (user.email if ch == "email" else user.phone if ch in ("sms", "whatsapp")
+                    else prefs.telegram_chat_id if ch == "telegram" else str(user.pk))
         d = NotificationDelivery.objects.create(user=user, channel=ch, code=code, destination=dest or "", subject=subject,
                                                 body=body, status="queued" if (enabled and dest) else "skipped",
                                                 error="" if enabled else "Disabled by user preferences")
         if d.status == "queued":
             d.__wa_template = wa_tpl
-            if ch in ("sms", "email", "whatsapp", "push") and getattr(settings, "NETPILOT_ASYNC_DELIVERY", False):
+            if ch in ("sms", "email", "whatsapp", "push", "telegram") and getattr(settings, "NETPILOT_ASYNC_DELIVERY", False):
                 # Sent in the background right after the change is saved: nothing (an M-Pesa confirmation, a sign-up)
                 # waits for an SMS or email provider. dispatch_pending retries anything that fails.
                 transaction.on_commit(lambda pk=d.pk, tpl=wa_tpl: _send_in_background(pk, tpl))
@@ -123,6 +124,10 @@ def deliver(d):
             r = providers.send_email(d.destination, d.subject, d.body)
         elif d.channel == "push":
             r = providers.send_push(d.user, d.subject, d.body)
+        elif d.channel == "telegram":
+            from .telegram import send_telegram
+
+            r = send_telegram(d.destination, d.body)
         else:
             r = {"status": "skipped"}
         d.status = r.get("status", "sent")

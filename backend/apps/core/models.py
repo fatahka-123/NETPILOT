@@ -92,6 +92,7 @@ class IntegrationConfig(TimeStampedModel):
         ("entertainment", "Entertainment provider"),
         ("conferencing", "Live class conferencing"),
         ("dns_filter", "DNS filtering"),
+        ("telegram", "Telegram bot"),
     ]
     MODE_CHOICES = [("disabled", "Disabled"), ("demo", "Demo (simulated)"), ("sandbox", "Sandbox"), ("live", "Live")]
     STATUS_CHOICES = [("unconfigured", "Not configured"), ("ok", "Connected"), ("degraded", "Degraded"), ("error", "Error")]

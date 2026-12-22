@@ -496,6 +496,13 @@ def _bulk_subs(filters):
         qs = qs.filter(package=filters["plan"])
     if filters.get("status"):
         qs = qs.filter(status=filters["status"])
+    if filters.get("customers"):  # customers ticked in the customer list: their latest internet plan each
+        ids = [int(i) for i in filters["customers"] if str(i).isdigit()]
+        latest = {}
+        for s in Subscription.objects.filter(customer_id__in=ids, package__category="internet",
+                                             status__in=("active", "grace", "suspended", "expired")).order_by("customer_id", "-created_at"):
+            latest.setdefault(s.customer_id, s.pk)
+        qs = qs.filter(pk__in=list(latest.values()))
     return qs.select_related("customer", "package", "pppoe")
 
 

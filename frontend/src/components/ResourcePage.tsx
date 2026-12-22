@@ -51,6 +51,8 @@ type Props<T> = {
   canCreate?: boolean; canEdit?: boolean; canDelete?: boolean; actions?: RowAction<T>[];
   exportPath?: string; onRowClick?: (row: T) => void; createLabel?: string; extraHeader?: React.ReactNode; back?: string;
   defaults?: Record<string, any>; lookup?: string; createEndpoint?: string;
+  /** Tick rows to act on several at once: renders the bar shown while some are ticked. */
+  bulk?: (ids: any[], done: () => void) => React.ReactNode;
 };
 
 function FilterSelect({ f, value, onChange }: { f: NonNullable<Props<any>["filters"]>[number]; value: string; onChange: (v: string) => void }) {
@@ -192,6 +194,7 @@ export default function ResourcePage<T extends { id?: any; is_demo?: boolean }>(
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState<any>(null);
   const [prompting, setPrompting] = useState<{ action: RowAction<T>; row: T } | null>(null);
+  const [ticked, setTicked] = useState<Set<any>>(new Set());
 
   const url = useMemo(() => {
     const params = new URLSearchParams({ page: String(page) });
@@ -234,7 +237,17 @@ export default function ResourcePage<T extends { id?: any; is_demo?: boolean }>(
     } catch (e: any) { toast(e.message, "error"); }
   };
 
+  const pageIds = rows.map((r) => r.id);
+  const allTicked = pageIds.length > 0 && pageIds.every((id) => ticked.has(id));
+  const tick = (id: any, on: boolean) => setTicked((t) => { const n = new Set(t); if (on) n.add(id); else n.delete(id); return n; });
   const columns: Column<T>[] = [
+    ...(p.bulk ? [{
+      key: "_tick", label: (<input type="checkbox" aria-label="Tick all on this page" checked={allTicked} className="h-4 w-4"
+        onChange={(e) => setTicked((t) => { const n = new Set(t); pageIds.forEach((id) => (e.target.checked ? n.add(id) : n.delete(id))); return n; })} />) as any,
+      className: "w-8",
+      render: (row: T) => <input type="checkbox" aria-label="Tick" className="h-4 w-4" checked={ticked.has(row.id)}
+        onClick={(e) => e.stopPropagation()} onChange={(e) => tick(row.id, e.target.checked)} />,
+    } as Column<T>] : []),
     ...p.columns,
     ...((p.canEdit || p.canDelete || p.actions?.length) ? [{
       key: "_actions", label: "", className: "text-right whitespace-nowrap",
@@ -272,6 +285,13 @@ export default function ResourcePage<T extends { id?: any; is_demo?: boolean }>(
             <FilterSelect key={f.name} f={f} value={filters[f.name] || ""} onChange={(v) => { setPage(1); setFilters((x) => ({ ...x, [f.name]: v })); }} />
           ))}
         </div>
+        {p.bulk && ticked.size > 0 && (
+          <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-electric-200 bg-electric-50 px-3 py-2 text-sm dark:border-white/10 dark:bg-white/5" data-testid="bulk-bar">
+            <b>{ticked.size} ticked</b>
+            {p.bulk(Array.from(ticked), () => { setTicked(new Set()); load(); })}
+            <Button size="sm" variant="ghost" onClick={() => setTicked(new Set())}>Clear</Button>
+          </div>
+        )}
         {error ? <ErrorState error={error} retry={load} /> : loading && !data ? <Loading /> : (
           <>
             <Table columns={columns} rows={rows} onRowClick={p.onRowClick}

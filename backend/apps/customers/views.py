@@ -33,6 +33,20 @@ class CustomerViewSet(NetPilotViewSet):
     search_fields = ["account_number", "user__first_name", "user__last_name", "user__email", "user__phone", "business_name"]
     ordering_fields = ["created_at", "account_number", "account_balance"]
 
+    def paginate_queryset(self, queryset):
+        page = super().paginate_queryset(queryset)
+        if self.action == "list" and page is not None and self.request.user.has_code("customers.view"):
+            from apps.ops.renewals import service_states
+
+            self._service_states = service_states([c.pk for c in page])
+        return page
+
+    def get_serializer_context(self):
+        ctx = super().get_serializer_context()
+        if getattr(self, "_service_states", None) is not None:
+            ctx["service_states"] = self._service_states
+        return ctx
+
     def get_serializer_class(self):
         if self.action == "create":
             return CustomerCreateSerializer

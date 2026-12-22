@@ -280,6 +280,8 @@ class PPPoEAccount(TimeStampedModel):
     # The speed the router/RADIUS last confirmed. If it differs from what the plan should have (package speed edited,
     # fair-usage change, router offline at the time), the 2-minute network check sends it again.
     applied_rate = models.CharField(max_length=64, blank=True)
+    # When the 5-minute session check last saw this login online (for "Online" / "Offline since" in the lists).
+    last_online_at = models.DateTimeField(null=True, blank=True)
     last_synced_at = models.DateTimeField(null=True, blank=True)
     last_sync_error = models.CharField(max_length=255, blank=True)
 

@@ -1348,7 +1348,7 @@ class CustomerDuplicatesView(views.APIView):
     def get(self, request):
         need(request.user, "customers.view", "customers.create")
         q = request.query_params
-        return response.Response({"results": c360.duplicates(q.get("phone", ""), q.get("email", ""), q.get("username", ""))})
+        return response.Response({"results": c360.duplicates(q.get("phone", ""), q.get("email", ""), q.get("username", ""), q.get("name", ""))})
 
 
 class RouterFreeIpsView(views.APIView):
@@ -1634,3 +1634,71 @@ class OLTViewSet(NetPilotViewSet):
 
         o = self.get_object()
         return response.Response({"forward_command": forward_command(o), "olt_command": olt_snmp_command(o)})
+
+
+# ------------------------------------------------------------------------------------------------ renewals & customer tools
+from . import renewals  # noqa: E402
+
+
+class RenewalsView(views.APIView):
+    """GET expiring|winback lists; POST remind (WhatsApp/SMS/Telegram) or renew-now (M-Pesa request to the customer)."""
+
+    def get(self, request, kind):
+        need(request.user, "customers.view", "subscriptions.view")
+        days = to_int(request.query_params.get("days"), 3 if kind == "expiring" else 30)
+        if kind == "expiring":
+            return response.Response({"results": renewals.expiring(days)})
+        if kind == "winback":
+            return response.Response({"results": renewals.winback(days)})
+        raise ValidationError("Unknown list.")
+
+    def post(self, request, kind):
+        d = request.data
+        if kind == "remind":
+            return response.Response(renewals.remind(d.get("ids") or [], d.get("channel", ""), d.get("text", ""), request.user,
+                                                     d.get("kind") or "expiring"))
+        if kind == "renew-now":
+            return response.Response(renewals.renew_now(d.get("subscription"), request.user))
+        raise ValidationError("Unknown action.")
+
+
+class CustomerMapView(views.APIView):
+    def get(self, request):
+        need(request.user, "customers.view")
+        return response.Response({"results": renewals.map_points()})
+
+
+class CustomerBulkView(views.APIView):
+    """Ticked customers in the customer list: send a message, move to a router, or move to a plan."""
+
+    def post(self, request):
+        d = request.data
+        ids = [int(i) for i in (d.get("customers") or []) if str(i).isdigit()][:2000]
+        if not ids:
+            raise ValidationError("Tick at least one customer.")
+        action = d.get("action")
+        if action == "message":
+            from apps.customers.models import Customer
+
+            need(request.user, "customers.manage", "notifications.manage")
+            out = {"sent": 0, "failed": 0, "problems": []}
+            for c in Customer.objects.filter(pk__in=ids).select_related("user"):
+                try:
+                    res = c360.send_message(c, d.get("channel", "sms"), d.get("text", ""), request.user)
+                    ok = all(r["status"] in ("sent", "simulated", "delivered") for r in res)
+                    out["sent" if ok else "failed"] += 1
+                    if not ok:
+                        out["problems"].append(f"{c.display_name}: {res[0].get('error') or res[0]['status']}"[:160])
+                except ValidationError as exc:
+                    out["failed"] += 1
+                    det = exc.detail
+                    msg = next(iter(det.values())) if isinstance(det, dict) else det
+                    out["problems"].append(f"{c.display_name}: {msg[0] if isinstance(msg, list) else msg}"[:160])
+            out["problems"] = out["problems"][:20]
+            return response.Response(out)
+        if action in ("router", "plan"):
+            need(request.user, "subscriptions.manage", "network.manage")
+            params = {"router": d.get("router")} if action == "router" else {"plan": d.get("plan")}
+            bc = services.bulk_apply(action, {"customers": ids}, params, d.get("reason", ""), request.user)
+            return response.Response({"affected": bc.affected, "id": bc.id})
+        raise ValidationError("Choose what to do.")

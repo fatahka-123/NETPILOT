@@ -14,6 +14,7 @@ import { Alert, Badge, Button, Card, Field, Input, Loading, Modal, PageHeader, S
 import { ApiError, api, post } from "@/lib/api";
 import { clock, dt, kes, money } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
+import { TelegramConnect } from "@/components/ops/Renewals";
 
 const LocationPicker = dynamic(() => import("@/components/LocationPicker"), { ssr: false, loading: () => <div className="h-72 animate-pulse rounded-xl bg-slate-100 dark:bg-white/5" /> });
 const GroupBars = dynamic(() => import("@/components/Charts").then((m) => m.GroupBars), { ssr: false });
@@ -97,12 +98,12 @@ function AddUserInner() {
   // Duplicates while typing (phone / email / username).
   useEffect(() => {
     const t = setTimeout(() => {
-      if (!f.phone && !f.email && !f.username) return setDups([]);
-      api(`/ops/customers/duplicates/?phone=${encodeURIComponent(f.phone || "")}&email=${encodeURIComponent(f.email || "")}&username=${encodeURIComponent(f.username || "")}`)
+      if (!f.phone && !f.email && !f.username && !(f.full_name || "").trim().includes(" ")) return setDups([]);
+      api(`/ops/customers/duplicates/?phone=${encodeURIComponent(f.phone || "")}&email=${encodeURIComponent(f.email || "")}&username=${encodeURIComponent(f.username || "")}&name=${encodeURIComponent(f.full_name || "")}`)
         .then((d: any) => setDups(d.results)).catch(() => {});
     }, 500);
     return () => clearTimeout(t);
-  }, [f.phone, f.email, f.username]);
+  }, [f.phone, f.email, f.username, f.full_name]);
   useEffect(() => {
     if (f.service_type !== "static" || !f.router) return setIps([]);
     api(`/ops/router-free-ips/${f.router}/${f.plan ? `?plan=${f.plan}` : ""}`).then((d: any) => setIps(d.results)).catch(() => setIps([]));
@@ -331,7 +332,8 @@ function MessageModal({ c, open, onClose, onDone }: any) {
   return (
     <Modal open={open} onClose={onClose} title={`Send message to ${c?.name}`}>
       <div className="space-y-3">
-        <Field label="Send by"><Select value={ch} onChange={(e) => setCh(e.target.value)} options={[{ value: "sms", label: "SMS" }, { value: "whatsapp", label: "WhatsApp" }, { value: "both", label: "SMS and WhatsApp" }, ...(c?.email ? [{ value: "email", label: "Email" }] : [])]} /></Field>
+        <Field label="Send by"><Select value={ch} onChange={(e) => setCh(e.target.value)} options={[{ value: "sms", label: "SMS" }, { value: "whatsapp", label: "WhatsApp" }, { value: "telegram", label: "Telegram" }, { value: "both", label: "SMS and WhatsApp" }, ...(c?.email ? [{ value: "email", label: "Email" }] : [])]} /></Field>
+        {ch === "telegram" && c?.id && <TelegramConnect customerId={c.id} />}
         <div className="flex flex-wrap gap-1.5">{TEMPLATES.map(([l, t]) => <button key={l} type="button" className="rounded-full bg-slate-100 px-2.5 py-1 text-xs dark:bg-white/10" onClick={() => setText(t)}>{l}</button>)}</div>
         <Field label="Message" hint={`${text.length} characters · {name} and {account} are filled in for you`}><Textarea rows={4} value={text} onChange={(e) => setText(e.target.value)} /></Field>
         <Button disabled={text.trim().length < 2} onClick={async () => {

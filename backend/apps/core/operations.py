@@ -39,15 +39,25 @@ def audit_router_sessions():
     from apps.network import mikrotik
     from apps.network.models import PPPoEAccount, Router
 
+    from apps.ops.renewals import mark_presence_checked, record_presence
+
     now = timezone.now()
     kicked = unknown = 0
-    for router in Router.objects.filter(is_managed=True).filter(Q(management="agent") | ~Q(provisioning_method="radius")):
+    audited = set(Router.objects.filter(is_managed=True).filter(Q(management="agent") | ~Q(provisioning_method="radius"))
+                  .values_list("pk", flat=True))
+    for router in Router.objects.filter(is_managed=True):
         try:
             ppp = mikrotik.call(router, "active_ppp")
         except Exception as exc:  # noqa: BLE001 — offline routers are reported by watch()
             logger.info("session audit skipped for %s: %s", router, exc)
             continue
         names = [r.get("name") for r in ppp if r.get("name")]
+        try:
+            record_presence(router, names)  # "Online" / "Offline since" in the customer list
+        except Exception:  # noqa: BLE001
+            logger.exception("presence update failed for %s", router)
+        if router.pk not in audited:
+            continue  # RADIUS-run routers enforce payment themselves: only who's online is noted
         accts = {a.username: a for a in PPPoEAccount.objects.filter(username__in=names).select_related("subscription")}
         for name in names:
             acct = accts.get(name)
@@ -75,6 +85,7 @@ def audit_router_sessions():
                        "They were signed out and their login blocked again.", target=acct.subscription)
                 acct.is_enabled = True  # make enforce_cutoffs re-apply the block
                 acct.save(update_fields=["is_enabled"])
+    mark_presence_checked()
     wifi = audit_hotspot_routers()
     try:
         audit_hotspot_setup()

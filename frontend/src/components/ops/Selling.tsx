@@ -56,13 +56,27 @@ function DataUsageInner() {
 }
 
 /* ------------------------------------------------------------------ customers' map */
+const PIN_LABEL: Record<string, string> = { online: "Online", offline: "Offline", expired: "Plan ended", noplan: "No plan yet", unknown: "Not checked" };
+const PIN_COLOR: Record<string, string> = { online: "#10B981", offline: "#F59E0B", expired: "#EF4444", noplan: "#94A3B8", unknown: "#0B1F4D" };
+
 export function CustomerMap() {
-  const { data, loading } = useApi<any>("/customers/locations/?page_size=1000");
-  const pts = (data?.results || []).filter((l: any) => l.latitude).map((l: any) => ({ lat: Number(l.latitude), lng: Number(l.longitude), label: `${l.customer_name || l.customer} — ${l.address_line || ""}`, status: "online" }));
+  const { data, loading } = useApi<any>("/ops/customer-map/");
+  const [show, setShow] = useState<Record<string, boolean>>({});
+  const all = (data?.results || []) as any[];
+  const counts: Record<string, number> = all.reduce((m: Record<string, number>, p: any) => ({ ...m, [p.status]: (m[p.status] || 0) + 1 }), {} as Record<string, number>);
+  const pts = all.filter((p) => show[p.status] !== false).map((p) => ({ lat: p.lat, lng: p.lng, status: `pin-${p.status}`,
+    label: `${p.name} (${p.account}) — ${PIN_LABEL[p.status] || p.status}${p.plan ? ` · ${p.plan}` : ""}${p.address ? ` · ${p.address}` : ""}` }));
   return (
     <div>
-      <PageHeader title="Customers' locations" subtitle="Service addresses with GPS (only where the customer agreed)." />
-      {loading ? <Loading /> : <><CoverageMap points={pts} height={560} /><p className="mt-2 text-sm text-slate-500">{pts.length} customers on the map.</p></>}
+      <PageHeader title="Customers' locations" subtitle="Service addresses with GPS (only where the customer agreed), coloured by how each customer is doing right now. Many orange pins together point to an outage in that area." />
+      <div className="mb-3 flex flex-wrap gap-2" data-testid="map-legend">
+        {Object.keys(PIN_LABEL).filter((k) => counts[k]).map((k) => (
+          <button key={k} type="button" onClick={() => setShow((s) => ({ ...s, [k]: s[k] === false }))} aria-pressed={show[k] !== false}
+            className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-sm ${show[k] === false ? "opacity-40" : ""} border-slate-200 dark:border-white/10`}>
+            <span className="h-3 w-3 rounded-full" style={{ background: PIN_COLOR[k] }} />{PIN_LABEL[k]} <b>{counts[k]}</b></button>
+        ))}
+      </div>
+      {loading ? <Loading /> : <><CoverageMap points={pts} height={560} /><p className="mt-2 text-sm text-slate-500">{all.length} customers on the map. Tap a colour above to hide or show it.</p></>}
     </div>
   );
 }
