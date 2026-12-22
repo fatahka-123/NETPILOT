@@ -163,3 +163,42 @@ def test_voucher_customers_and_agent_sales(seeded):
     assert float(t["sold_value"]) == price and float(t["commission"]) == round(3 * price * 0.1, 2)
     sold = owner.get(f"/api/v1/ops/agent-sales/?agent={agent.id}&status=sold").json()["results"]
     assert len(sold) == 1 and sold[0]["customer"] == "254711222444" and sold[0]["batch"]
+
+
+# ------------------------------------------------------------------ Dec 22 voucher review
+def test_one_rule_per_package_and_place_in_plain_words(seeded):
+    loc = _venue()
+    owner = login("owner@demo.netpilot.co.ke")
+    base = {"product": _pkg(loc).id, "location": loc.id, "min_stock": 5, "max_stock": 50, "code_format": "upper", "length": 10}
+    first = owner.post(f"{H}/voucher-stock/", base, format="json")
+    assert first.status_code == 201
+    again = owner.post(f"{H}/voucher-stock/", base, format="json")
+    assert again.status_code == 400 and "already a stock rule" in str(again.json())
+    # editing the existing rule is still fine
+    assert owner.patch(f"{H}/voucher-stock/{first.json()['id']}/", {"min_stock": 8}, format="json").status_code == 200
+
+
+def test_agent_needs_a_real_phone_and_sane_commission(seeded):
+    owner = login("owner@demo.netpilot.co.ke")
+    O = "/api/v1/ops"
+    assert owner.post(f"{O}/agents/", {"name": "Shop", "phone": "Mama Mboga Shop"}, format="json").status_code == 400
+    assert owner.post(f"{O}/agents/", {"name": "Shop", "phone": "0712000333", "commission_percent": "90"}, format="json").status_code == 400
+    a = owner.post(f"{O}/agents/", {"name": "Shop", "phone": "0712 000 333", "commission_percent": "10"}, format="json")
+    assert a.status_code == 201 and a.json()["phone"] == "254712000333"
+    assert owner.patch(f"{O}/agents/{a.json()['id']}/", {"phone": "abc"}, format="json").status_code == 400
+
+
+def test_export_shows_kenya_time_and_print_marks_only_the_printed_batch(seeded):
+    loc = _venue()
+    owner = login("owner@demo.netpilot.co.ke")
+    b1 = services.generate_batch(_pkg(loc), 2, None, loc, name="Same name")
+    b2 = services.generate_batch(_pkg(loc), 2, None, loc, name="Same name")
+    ids = list(b1.vouchers.values_list("pk", flat=True))
+    csv_text = owner.post("/api/v1/ops/voucher-bulk/", {"ids": ids, "action": "export"}, format="json").content.decode()
+    v = b1.vouchers.first()
+    assert timezone.localtime(v.valid_until).strftime("%Y-%m-%d %H:%M") in csv_text and "+00:00" not in csv_text
+    rows = owner.get(f"/api/v1/ops/print-vouchers/?batch={b1.pk}").json()["rows"]
+    assert {r["batch_id"] for r in rows} == {b1.pk}
+    owner.post("/api/v1/ops/print-vouchers/", {"batches": [b1.pk]}, format="json")
+    b1.refresh_from_db(); b2.refresh_from_db()
+    assert b1.printed_at and not b2.printed_at

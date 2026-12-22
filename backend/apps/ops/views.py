@@ -85,9 +85,29 @@ class VoucherAgentViewSet(NetPilotViewSet):
             return VoucherAgent.objects.filter(user=self.request.user)
         return super().get_queryset()
 
+    @staticmethod
+    def _clean(serializer):
+        """A real phone (codes and float receipts go to it by SMS) and a sensible commission."""
+        from apps.accounts.validators import KE_PHONE_RE, normalize_ke_phone
+
+        d, extra = serializer.validated_data, {}
+        if "phone" in d:
+            phone = normalize_ke_phone(d.get("phone") or "")
+            if not KE_PHONE_RE.match(phone or ""):
+                raise ValidationError({"phone": "Enter the agent's phone number, e.g. 0712345678."})
+            extra["phone"] = phone
+        pct = d.get("commission_percent")
+        if pct is not None and not (0 <= pct <= 50):
+            raise ValidationError({"commission_percent": "Commission must be between 0% and 50%."})
+        return extra
+
     def perform_create(self, serializer):
-        obj = self._save_safely(serializer, created_by=self.request.user)
+        obj = self._save_safely(serializer, created_by=self.request.user, **self._clean(serializer))
         audit("ops.agent_created", category="payment", target=obj)
+
+    def perform_update(self, serializer):
+        serializer.validated_data.update(self._clean(serializer))
+        super().perform_update(serializer)
 
     @decorators.action(detail=True, methods=["post"])
     def topup(self, request, pk=None):

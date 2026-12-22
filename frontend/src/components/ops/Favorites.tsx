@@ -10,7 +10,7 @@ import { confirmAction } from "@/components/Dialogs";
 import { Alert, Badge, Button, Card, ErrorState, Field, Input, Loading, Modal, PageHeader, Pagination, SecretScript, Select, Stat, Table, Textarea, useToast } from "@/components/ui";
 import { API_BASE, api, download, post, tokens, upload } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { dt, kes, num, money } from "@/lib/format";
+import { date, dt, kes, num, money } from "@/lib/format";
 import { useApi, useUnsavedEdits } from "@/lib/hooks";
 import { QRCodeSVG } from "qrcode.react";
 import { TelegramSetup } from "@/components/ops/Renewals";
@@ -310,8 +310,13 @@ export function VoucherCodes({ mode = "all" }: { mode?: "all" | "unused" | "used
   const bulk = async (action: string) => {
     if (!ids.length) return toast("Tick some codes first", "error");
     if (action === "export") {
-      const res = await fetch(`${API_BASE}/api/v1/ops/voucher-bulk/`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${tokens.get()?.access}` }, body: JSON.stringify({ ids, action }) });
-      const a = document.createElement("a"); a.href = URL.createObjectURL(await res.blob()); a.download = "vouchers.csv"; a.click(); return;
+      try {
+        const res = await fetch(`${API_BASE}/api/v1/ops/voucher-bulk/`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${tokens.get()?.access}` }, body: JSON.stringify({ ids, action }) });
+        if (!res.ok) { const d = await res.json().catch(() => ({})); return toast(d.detail || "Couldn't export these codes.", "error"); }
+        const a = document.createElement("a"); a.href = URL.createObjectURL(await res.blob()); a.download = `vouchers-${new Date().toISOString().slice(0, 10)}.csv`; a.click();
+        toast(`${ids.length} codes exported`, "success");
+      } catch (e) { toast(err(e), "error"); }
+      return;
     }
     if (action === "print") { window.open(`/admin/ops/print-vouchers?ids=${ids.join(",")}`, "_blank"); return; }
     if (!(await confirmAction(`Delete ${ids.length} codes? Only codes nobody has used are deleted.`, { danger: true }))) return;
@@ -325,15 +330,15 @@ export function VoucherCodes({ mode = "all" }: { mode?: "all" | "unused" | "used
     <PageHeader title={TITLES[mode][0]} subtitle={TITLES[mode][1]} actions={<div className="flex gap-2">
       {mode === "unused" && can("hotspot.manage") && <Button variant="danger" onClick={() => wipe("delete_all_unused", "Delete ALL unused printed codes? Agents' paid codes and anything already used are kept.")}>Delete all unused</Button>}
       {mode === "used" && isOwner(user) && <Button variant="danger" onClick={() => wipe("delete_old_used", "Clear used codes whose time ended more than 90 days ago? Anything paid online or used recently is kept for your records.")}>Clear old used</Button>}
-      <Button variant="outline" href="/admin/ops/add-vouchers">Add vouchers</Button><Button variant="outline" href="/admin/ops/print-vouchers">Print vouchers</Button>{can("hotspot.manage") && <Button href="/admin/hotspot/vouchers">Add vouchers</Button>}</div>} />
+      <Button variant="outline" href="/admin/hotspot/vouchers">Voucher batches</Button><Button variant="outline" href="/admin/ops/print-vouchers">Print vouchers</Button>{can("hotspot.manage") && <Button href="/admin/ops/add-vouchers">Add vouchers</Button>}</div>} />
     <div className="flex flex-wrap items-center gap-2">
       <div className="w-40"><Select aria-label="Router" value={router} onChange={(e) => { setRouter(e.target.value); setPage(1); }} options={[{ value: "", label: "All routers" }, ...routersList.map((r) => ({ value: String(r.id), label: r.name }))]} /></div>
-      {mode === "all" && <div className="w-40"><Select value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }} options={[{ value: "", label: "All statuses" }, ...["available", "sold", "active", "expired", "revoked"].map((s) => ({ value: s, label: s }))]} /></div>}
+      {mode === "all" && <div className="w-40"><Select value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }} options={[{ value: "", label: "All statuses" }, ...[["available", "Not sold yet"], ["sold", "Sold"], ["active", "In use"], ["expired", "Time ended"], ["revoked", "Cancelled"]].map(([v, l]) => ({ value: v, label: l }))]} /></div>}
       <div className="w-28"><Select value={String(size)} onChange={(e) => { setSize(+e.target.value); setPage(1); }} options={["10", "25", "50", "100", "250", "500", "1000"].map((n) => ({ value: n, label: `Show ${n}` }))} /></div>
       <span className="text-sm text-slate-500">{ids.length} selected</span>
-      <Button size="sm" variant="outline" onClick={() => bulk("export")}>Export selected (CSV)</Button>
-      <Button size="sm" variant="outline" onClick={() => bulk("print")}>Print selected</Button>
-      {can("hotspot.manage") && <Button size="sm" variant="danger" onClick={() => bulk("delete")}>Delete selected</Button>}
+      <Button size="sm" variant="outline" disabled={!ids.length} onClick={() => bulk("export")}>Export selected (CSV)</Button>
+      <Button size="sm" variant="outline" disabled={!ids.length} onClick={() => bulk("print")}>Print selected</Button>
+      {can("hotspot.manage") && <Button size="sm" variant="danger" disabled={!ids.length} onClick={() => bulk("delete")}>Delete selected</Button>}
       <div className="ml-auto w-64"><Input placeholder="Search by code…" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} /></div>
     </div>
     {loading && !data ? <Loading /> : <Card>
@@ -342,7 +347,6 @@ export function VoucherCodes({ mode = "all" }: { mode?: "all" | "unused" | "used
         { key: "id", label: "ID" }, { key: "location_name", label: "Location" }, { key: "product_name", label: "Plan" }, { key: "code", label: "Code", render: (r: any) => <span className="font-mono">{r.code}</span> },
         statusCol(), { key: "phone", label: "Customer" }, ...(mode === "used" ? [dateCol("first_used_at", "Used on")] : []), { key: "generated_by", label: "Generated by" }, dateCol(mode === "unused" ? "valid_until" : "expires_at", mode === "unused" ? "Sell by" : "Ends")]} />
       <Pagination page={page} count={data?.count || 0} pageSize={size} onPage={setPage} /></Card>}
-    {isOwner(user) && null}
   </div>);
 }
 
@@ -364,7 +368,7 @@ function PrintInner() {
   return (<div className="space-y-4">
     <div className="print:hidden"><PageHeader title="Print vouchers" subtitle="Pick the batch you just made so old codes aren't mixed in. Keep your company name short (8 characters fits best)." />
     <Card><div className="grid gap-3 sm:grid-cols-4">
-      <Field label="Batch"><Select value={f.batch} onChange={(e) => setF({ ...f, batch: e.target.value })} placeholder="— all unused —" options={(batches.data?.results || []).map((b: any) => ({ value: b.id, label: `${b.name}${b.printed_at ? " (printed)" : ""}` }))} /></Field>
+      <Field label="Batch"><Select value={f.batch} onChange={(e) => setF({ ...f, batch: e.target.value })} placeholder="— all unused —" options={(batches.data?.results || []).filter((b: any) => !(f.hide_printed && b.printed_at)).map((b: any) => ({ value: b.id, label: `${b.name} · ${b.quantity} codes · ${date(b.created_at)}${b.printed_at ? " (printed)" : ""}` }))} /></Field>
       <Field label="Plan"><Select value={f.plan} onChange={(e) => setF({ ...f, plan: e.target.value })} placeholder="— all —" options={(plans.data?.results || []).map((p: any) => ({ value: p.id, label: p.name }))} /></Field>
       <Field label="Location"><Select value={f.location} onChange={(e) => setF({ ...f, location: e.target.value })} placeholder="— all —" options={(locs.data?.results || []).map((p: any) => ({ value: p.id, label: p.name }))} /></Field>
       <Field label="Vouchers per line"><Select value={f.per_line} onChange={(e) => setF({ ...f, per_line: e.target.value })} options={["3", "4", "5"]} /></Field>
@@ -372,8 +376,9 @@ function PrintInner() {
       <Field label="How many"><Input value={f.limit} onChange={(e) => setF({ ...f, limit: e.target.value })} /></Field>
       <label className="flex items-end gap-2 pb-2 text-sm"><input type="checkbox" checked={!!f.hide_printed} onChange={(e) => setF({ ...f, hide_printed: e.target.checked ? "1" : "" })} />Hide batches already printed</label>
       <div className="flex items-end gap-2"><Button variant="outline" onClick={() => setGo(go + 1)}>Preview</Button>
-        <Button disabled={!rows.length} onClick={async () => { const b = Array.from(new Set(rows.map((r: any) => r.batch))); window.print();
-          try { await post("/ops/print-vouchers/", { batches: (batches.data?.results || []).filter((x: any) => b.includes(x.name)).map((x: any) => x.id) }); } catch { /* */ } toast("Marked as printed", "success"); }}>Print</Button></div>
+        <Button disabled={!rows.length} onClick={async () => { const ids = Array.from(new Set(rows.map((r: any) => r.batch_id).filter(Boolean))); window.print();
+          if (!ids.length) return;
+          try { await post("/ops/print-vouchers/", { batches: ids }); toast("Marked as printed", "success"); } catch (e) { toast(err(e), "error"); } }}>Print</Button></div>
     </div>{rows.some((r: any) => !r.released) && <Alert tone="warning" className="mt-3">Some codes are from batches not yet released — they won't work until the owner or finance releases them.</Alert>}
     <p className="mt-2 text-xs text-slate-500">Card wording: edit the "voucher-card" page in <Link className="link" href="/admin/ops/pages">Site pages</Link> using [[company_name]] [[price]] [[voucher_code]] [[plan]] [[password]].</p></Card></div>
     {loading ? <Loading /> : <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${f.per_line}, minmax(0, 1fr))` }}>

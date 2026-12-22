@@ -2,7 +2,7 @@
 /** Hotspot vouchers: Add vouchers (format, prefix, length, strength), automatic voucher stock that follows demand,
  *  and the detailed agent sales report. */
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Bot, Play, ShieldCheck, Sparkles } from "lucide-react";
 import ResourcePage from "@/components/ResourcePage";
 import { Alert, Badge, Button, Card, Field, Input, Loading, PageHeader, Select, Stat, Table, useToast } from "@/components/ui";
@@ -107,9 +107,17 @@ export function VoucherStock() {
   const [k, setK] = useState(0);
   const rules = useApi<any>("/hotspot/voucher-stock/?page_size=200", [k]);
   const [fc, setFc] = useState<Record<number, any>>({});
-  useEffect(() => {
-    (rules.data?.results || []).forEach((r: any) => api(`/hotspot/voucher-stock/${r.id}/preview/`).then((d: any) => setFc((x) => ({ ...x, [r.id]: d }))).catch(() => {}));
-  }, [rules.data]);
+  // Each rule's live numbers load on their own, so a rule added or edited on this page fills in straight away
+  // (they used to stay "…" until the page was reloaded).
+  const asked = useRef<Set<number>>(new Set());
+  const want = (id: number) => {
+    if (asked.current.has(id)) return;
+    asked.current.add(id);
+    api(`/hotspot/voucher-stock/${id}/preview/`).then((d: any) => setFc((x) => ({ ...x, [id]: d })))
+      .catch(() => setFc((x) => ({ ...x, [id]: { failed: true } })));
+  };
+  const nums = (r: any) => { const v = fc[r.id]; if (!v) { setTimeout(() => want(r.id)); return null; } return v.failed ? undefined : v; };
+  useEffect(() => { asked.current = new Set(); setFc({}); }, [rules.data]);
   return (
     <div className="space-y-6">
       <PageHeader title="Automatic voucher stock" subtitle="NetPilot keeps enough unused printed codes for each package, all the time. Used codes and unsold codes past their sell-by date are replaced with brand-new random codes — more when sales are busy, fewer when they're slow." />
@@ -120,9 +128,9 @@ export function VoucherStock() {
       </div>
       <ResourcePage key={k} title="Stock rules" endpoint="/hotspot/voucher-stock/" canCreate={can("hotspot.manage")} canEdit={can("hotspot.manage")} createLabel="Add stock rule"
         columns={[{ key: "product_name", label: "Package" }, { key: "location_name", label: "Location" },
-          { key: "stock", label: "Unused now", render: (r: any) => fc[r.id] ? <span title={`${fc[r.id].ready} ready · ${fc[r.id].waiting_release} waiting for release`}>{fc[r.id].ready}{fc[r.id].waiting_release ? <span className="text-amber-600"> +{fc[r.id].waiting_release} to release</span> : ""}</span> : "…" },
-          { key: "demand", label: "Sold / day", render: (r: any) => fc[r.id]?.sold_per_day ?? "…" },
-          { key: "wanted", label: "Keeps", render: (r: any) => fc[r.id] ? <span>{fc[r.id].wanted} <span className="text-xs text-slate-500">({r.min_stock}–{r.max_stock})</span></span> : "…" },
+          { key: "stock", label: "Unused now", render: (r: any) => { const v = nums(r); return v === null ? "…" : !v ? "—" : <span title={`${v.ready} ready · ${v.waiting_release} waiting for release`}>{v.ready}{v.waiting_release ? <span className="text-amber-600"> +{v.waiting_release} to release</span> : ""}</span>; } },
+          { key: "demand", label: "Sold / day", render: (r: any) => { const v = nums(r); return v === null ? "…" : !v ? "—" : v.sold_per_day; } },
+          { key: "wanted", label: "Keeps", render: (r: any) => { const v = nums(r); return v === null ? "…" : !v ? "—" : <span>{v.wanted} <span className="text-xs text-slate-500">({r.min_stock}–{r.max_stock})</span></span>; } },
           { key: "code_format", label: "Codes", render: (r: any) => `${FORMATS.find((f) => f.value === r.code_format)?.label} · ${r.prefix || ""}${r.length}` },
           { key: "auto_release", label: "Release", render: (r: any) => r.auto_release ? <Badge tone="amber">automatic</Badge> : <Badge>finance</Badge> },
           { key: "last", label: "Last check", render: (r: any) => r.last_run_at ? <span title={JSON.stringify(r.last_result)}>{dt(r.last_run_at)}{r.last_result?.made ? ` · made ${r.last_result.made}` : ""}{r.last_result?.retired ? ` · retired ${r.last_result.retired}` : ""}</span> : "Not yet" },

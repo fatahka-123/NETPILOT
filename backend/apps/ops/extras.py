@@ -281,7 +281,8 @@ def voucher_bulk(ids, action, by, filters=None):
         w = csv.writer(buf)
         w.writerow(["Code", "Password", "Package", "Price", "Status", "Location", "Valid until"])
         for v in qs:
-            w.writerow([v.code, v.password, v.product.name, v.product.price, v.status, getattr(v.location, "name", "Any"), v.valid_until])
+            w.writerow([v.code, v.password, v.product.name, f"{v.product.price:.0f}", v.get_status_display(), getattr(v.location, "name", "Any"),
+                        timezone.localtime(v.valid_until).strftime("%Y-%m-%d %H:%M") if v.valid_until else ""])
         audit("hotspot.vouchers_exported", category="hotspot", actor=by, metadata={"count": qs.count()})
         return buf.getvalue()
     if action in ("delete", "delete_all_unused"):
@@ -353,7 +354,7 @@ def printable(params):
     co = CompanyProfile.objects.first()
     return {"company": getattr(co, "name", "NetPilot"), "rows": [
         {"id": v.pk, "code": v.code, "password": v.password, "plan": v.product.name, "price": v.product.price,
-         "batch": v.batch.name if v.batch else "", "released": bool(v.batch and v.batch.approved_at),
+         "batch": v.batch.name if v.batch else "", "batch_id": v.batch_id, "released": bool(v.batch and v.batch.approved_at),
          "location": getattr(v.location, "name", "Any location"), "valid_until": v.valid_until} for v in qs.order_by("pk")[:limit]]}
 
 

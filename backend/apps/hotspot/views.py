@@ -157,7 +157,9 @@ class VoucherBatchViewSet(NetPilotViewSet):
     def export(self, request, pk=None):
         b = self.get_object()
         return export(request, f"vouchers-{b.pk}", f"Vouchers — {b.name}", ["Code", "Password", "Package", "Valid until", "Status"],
-                      ((v.code, v.password, b.product.name, v.valid_until, v.status) for v in b.vouchers.all()))
+                      ((v.code, v.password, b.product.name,
+                        timezone.localtime(v.valid_until).strftime("%Y-%m-%d %H:%M") if v.valid_until else "", v.get_status_display())
+                       for v in b.vouchers.all()))
 
 
 class VoucherViewSet(NetPilotViewSet):
@@ -625,6 +627,7 @@ class VoucherStockRuleViewSet(NetPilotViewSet):
                 model = VoucherStockRule
                 fields = "__all__"
                 read_only_fields = ("created_by", "last_run_at", "last_result")
+                validators = []  # the one-rule-per-package-and-place check is below, in plain words
 
             def get_location_name(self, o):
                 return o.location.name if o.location_id else "Any location"
@@ -645,6 +648,13 @@ class VoucherStockRuleViewSet(NetPilotViewSet):
                 hi = d.get("max_stock", getattr(self.instance, "max_stock", 500))
                 if hi < lo or hi > 5000:
                     raise ValidationError({"max_stock": "Maximum must be at least the minimum (and at most 5000)."})
+                location = d["location"] if "location" in d else getattr(self.instance, "location", None)
+                same = VoucherStockRule.objects.filter(product=product, location=location)
+                if self.instance:
+                    same = same.exclude(pk=self.instance.pk)
+                if product is not None and same.exists():
+                    raise ValidationError({"product": f"There's already a stock rule for {product.name} at "
+                                                      f"{location.name if location else 'any location'}. Edit that one instead."})
                 user = self.context["request"].user
                 was = getattr(self.instance, "auto_release", False)
                 if d.get("auto_release", was) and not was and getattr(user, "role", "") not in ("super_admin", "isp_owner"):

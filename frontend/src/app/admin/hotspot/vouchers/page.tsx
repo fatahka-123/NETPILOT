@@ -10,7 +10,7 @@ export default function Page() {
   const manage = can("hotspot.manage");
   const release = can("finance.vouchers");
   const seeCodes = can("hotspot.view");
-  return <TabbedPage title="Vouchers" subtitle="Prepaid Wi-Fi codes to sell for cash. Codes only work once the owner or finance releases the batch — never by the person who made it." tabs={[
+  return <TabbedPage title="Vouchers" subtitle="Prepaid Wi-Fi codes to sell for cash. Batches made by staff only work once the owner or finance releases them — never by the person who made them. Batches the owner makes work straight away." tabs={[
     { value: "batches", label: "Batches", render: () => <ResourcePage title="Voucher batches" endpoint="/hotspot/voucher-batches/" canCreate={manage} createLabel="Generate vouchers"
       columns={[{ key: "name", label: "Batch" }, { key: "quantity", label: "Qty" }, { key: "created_by_name", label: "Made by" },
         { key: "released", label: "Codes work?", render: (b: any) => b.released ? <Badge tone="green">Released</Badge> : <Badge tone="amber">Waiting for release</Badge> },
