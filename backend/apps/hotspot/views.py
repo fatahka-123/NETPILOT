@@ -37,8 +37,55 @@ from .serializers import (
 logger = logging.getLogger(__name__)
 
 
-class PortalThrottle(throttling.AnonRateThrottle):
+class PortalThrottle(throttling.SimpleRateThrottle):
+    """Wi-Fi sign-in page limits, counted per device rather than per internet address.
+
+    Every customer at a venue reaches NetPilot through the venue's one Starlink address, so a plain per-address limit
+    let two or three people buying at the same time lock everyone else at that venue out ("Request was throttled").
+    Each phone (its MAC, or its sign-in/purchase token) gets its own 20 a minute; the whole venue address still has a
+    ceiling of 900 a minute so nobody can flood the page. OTP texts keep their own per-phone limit (issue_otp)."""
+
+    scope = "portal"
     rate = "20/min"
+    venue_rate = "900/min"
+
+    def _device(self, request):
+        data = getattr(request, "data", None) or {}
+        q = request.query_params
+        for key in ("mac", "guest_token", "token"):
+            try:
+                v = str(data.get(key) or q.get(key) or "").strip()
+            except AttributeError:
+                v = str(q.get(key) or "").strip()
+            if v:
+                return f"{key}:{v.upper()[:64]}"
+        return ""
+
+    def get_cache_key(self, request, view):
+        ident = self.get_ident(request)
+        device = self._device(request)
+        return self.cache_format % {"scope": self.scope, "ident": f"{ident}|{device}"}
+
+    def allow_request(self, request, view):
+        if not super().allow_request(request, view):
+            return False
+        # The venue-wide ceiling, kept in its own counter.
+        venue = throttling.SimpleRateThrottle.__new__(throttling.SimpleRateThrottle)
+        venue.rate = self.venue_rate
+        venue.num_requests, venue.duration = self.parse_rate(self.venue_rate)
+        venue.timer = self.timer
+        venue.cache = self.cache
+        venue.key = self.cache_format % {"scope": "portal_venue", "ident": self.get_ident(request)}
+        venue.history = venue.cache.get(venue.key, [])
+        venue.now = venue.timer()
+        while venue.history and venue.history[-1] <= venue.now - venue.duration:
+            venue.history.pop()
+        if len(venue.history) >= venue.num_requests:
+            self.wait = lambda: venue.duration - (venue.now - venue.history[-1])
+            return False
+        venue.history.insert(0, venue.now)
+        venue.cache.set(venue.key, venue.history, venue.duration)
+        return True
 
 
 class HotspotLocationViewSet(NetPilotViewSet):
