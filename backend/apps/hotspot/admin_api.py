@@ -89,9 +89,11 @@ class _Base(views.APIView):
     permission_classes = [permissions.IsAuthenticated]
     view_code, manage_code = "hotspot.view", "hotspot.manage"
 
+    also_for = ()  # other roles that may read this page (finance sees the money pages)
+
     def initial(self, request, *args, **kwargs):
         super().initial(request, *args, **kwargs)
-        if not request.user.has_code(self.view_code):
+        if not (request.user.has_code(self.view_code) or any(request.user.has_code(c) for c in self.also_for)):
             raise PermissionDenied("Public hotspot management isn't part of your role.")
 
     def need_manage(self):
@@ -101,6 +103,13 @@ class _Base(views.APIView):
     def loc_filter(self, qs, field="location"):
         loc = self.request.query_params.get("location")
         return qs.filter(**{f"{field}_id": loc}) if loc else qs
+
+
+def _phone_part(text):
+    """Digits to look for in stored numbers (2547…): "0712" → "712", "+254 712 000" → "712000"."""
+    from apps.accounts.validators import phone_search_part
+
+    return phone_search_part(text)
 
 
 def _paid(qs=None):
@@ -151,6 +160,8 @@ class OverviewView(_Base):
 
 # ------------------------------------------------------------------------------------------------ revenue
 class RevenueView(_Base):
+    also_for = ("finance.view",)
+
     def get(self, request):
         period = request.query_params.get("period", "daily")
         spans = {"daily": (TruncDate, 30), "weekly": (TruncWeek, 7 * 12), "monthly": (TruncMonth, 365)}
@@ -181,14 +192,19 @@ class RevenueView(_Base):
 
 # ------------------------------------------------------------------------------------------------ M-Pesa payments
 class PaymentsView(_Base):
+    also_for = ("finance.view",)
+
     def get(self, request):
+        see_codes = request.user.has_code("hotspot.view")  # finance sees the money, not customers' working Wi-Fi codes
         qs = self.loc_filter(HotspotPurchase.objects.select_related("product", "location", "voucher"))
         p = request.query_params
         if p.get("status"):
             qs = qs.filter(status=p["status"])
         if p.get("search"):
-            digits = "".join(ch for ch in p["search"] if ch.isdigit())
-            qs = qs.filter(Q(phone__icontains=digits[-9:] if digits else p["search"]) | Q(payments__mpesa_receipt__iexact=p["search"].strip()))
+            term = p["search"].strip()
+            part = _phone_part(term)
+            match = Q(payments__mpesa_receipt__icontains=term) if len(term) >= 4 else Q(payments__mpesa_receipt__iexact=term)
+            qs = qs.filter((Q(phone__icontains=part) if part else Q(pk__in=[])) | match).distinct()
         if p.get("days"):
             qs = qs.filter(created_at__gte=timezone.now() - timedelta(days=_int(p["days"], 7, 1, 366, "days")))
         counts = {r["status"]: r["n"] for r in qs.values("status").annotate(n=Count("id"))}
@@ -200,7 +216,7 @@ class PaymentsView(_Base):
                          "mpesa_receipt": getattr(pay, "mpesa_receipt", "") or "",
                          "payment_status": getattr(pay, "status", ""), "payment_id": getattr(pay, "id", None),
                          "reason": getattr(pay, "result_description", "") or "",
-                         "environment": getattr(pay, "environment", ""), "voucher": h.voucher.code if h.voucher else ""})
+                         "environment": getattr(pay, "environment", ""), "voucher": (h.voucher.code if h.voucher else "") if see_codes else ("issued" if h.voucher else "")})
         return response.Response({"counts": {"paid": counts.get("paid", 0), "pending": counts.get("pending", 0),
                                              "failed": counts.get("failed", 0)}, "results": rows})
 
@@ -208,8 +224,11 @@ class PaymentsView(_Base):
 class PaymentRecheckView(_Base):
     """Ask Safaricom again about a pending payment (for callbacks that never arrived)."""
 
+    also_for = ("finance.view",)
+
     def post(self, request, pk):
-        self.need_manage()
+        if not (request.user.has_code(self.manage_code) or request.user.has_code("finance.manage")):
+            raise PermissionDenied("You can view payments but not recheck them.")
         h = get_object_or_404(HotspotPurchase, pk=pk)
         pay = h.payments.order_by("-created_at").first()
         if not pay:
@@ -228,7 +247,7 @@ class SubscribersView(_Base):
         qs = self.loc_filter(HotspotPurchase.objects.exclude(phone=""))
         search = request.query_params.get("search", "").strip()
         if search:
-            qs = qs.filter(phone__icontains="".join(ch for ch in search if ch.isdigit())[-9:] or search)
+            qs = qs.filter(phone__icontains=_phone_part(search) or search)
         agg = (qs.values("phone").annotate(purchases=Count("id", filter=Q(status="paid")),
                                            spent=Sum("amount", filter=Q(status="paid")), first=Min("created_at"),
                                            last=Max("created_at")).order_by("-last"))

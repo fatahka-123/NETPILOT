@@ -1291,7 +1291,9 @@ class UsersDirectoryView(views.APIView):
         if router:
             qs = qs.filter(subscriptions__pppoe__router=router)
         if text:
-            qs = qs.filter(Q(user__first_name__icontains=text) | Q(user__last_name__icontains=text) | Q(user__phone__icontains=text)
+            from apps.accounts.validators import phone_search_part
+
+            qs = qs.filter(Q(user__first_name__icontains=text) | Q(user__last_name__icontains=text) | Q(user__phone__icontains=phone_search_part(text) or text)
                            | Q(user__email__icontains=text) | Q(account_number__icontains=text) | Q(subscriptions__pppoe__username__icontains=text))
         qs = qs.distinct().order_by("-created_at")
         page, size = max(1, to_int(q.get("page"), 1)), min(100, to_int(q.get("page_size"), 25))

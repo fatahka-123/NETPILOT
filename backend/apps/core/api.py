@@ -237,6 +237,31 @@ class UserByContactField(serializers.PrimaryKeyRelatedField):
         return value.pk
 
 
+class BlankNotNullSerializer(serializers.ModelSerializer):
+    """Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+    "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...)."""
+
+    def to_internal_value(self, data):
+        if hasattr(data, "items"):
+            from django.db import models as dj
+
+            fixed = None
+            for name, value in data.items():
+                if value is not None:
+                    continue
+                try:
+                    mf = self.Meta.model._meta.get_field(name)
+                except Exception:  # noqa: BLE001 — not a model field
+                    continue
+                if isinstance(mf, (dj.CharField, dj.TextField)) and not mf.null and mf.blank:
+                    if fixed is None:
+                        fixed = data.copy() if hasattr(data, "copy") else dict(data)
+                    fixed[name] = ""
+            if fixed is not None:
+                data = fixed
+        return super().to_internal_value(data)
+
+
 def model_serializer(model_cls, fields="__all__", read_only=(), exclude=None, extra=None):
     """Build a ModelSerializer for simple models. Base audit fields are always read-only."""
     base_ro = [f for f in ("public_id", "created_at", "updated_at", "is_demo") if hasattr(model_cls, f)]
@@ -247,7 +272,7 @@ def model_serializer(model_cls, fields="__all__", read_only=(), exclude=None, ex
         meta_attrs["fields"] = fields
     attrs = {"Meta": type("Meta", (), meta_attrs)}
     attrs.update(extra or {})
-    return type(f"{model_cls.__name__}Serializer", (serializers.ModelSerializer,), attrs)
+    return type(f"{model_cls.__name__}Serializer", (BlankNotNullSerializer,), attrs)
 
 
 class ApiDocsPermission(permissions.BasePermission):

@@ -87,8 +87,8 @@ export default function AccessPointsBoard() {
     <div className="space-y-6">
       <PageHeader title="Access points" subtitle="Checked automatically every 2 minutes. You can add them before choosing the brand — they're watched through their MikroTik router until you do."
         actions={<div className="flex gap-2">
-          <Button variant="outline" onClick={() => act(() => post("/network/access-points/check-now/", {}), "Checked")}><RefreshCw className="h-4 w-4" />Check now</Button>
-          <Button variant="outline" onClick={() => act(() => post("/ops/access-points/refresh-ips/", {}), "Addresses refreshed from the routers")}>Refresh IPs</Button>
+          {manage && <Button variant="outline" onClick={() => act(() => post("/network/access-points/check-now/", {}), "Checked")}><RefreshCw className="h-4 w-4" />Check now</Button>}
+          {manage && <Button variant="outline" onClick={() => act(() => post("/ops/access-points/refresh-ips/", {}), "Addresses refreshed from the routers")}>Refresh IPs</Button>}
           {manage && <Button onClick={() => open()}><Plus className="h-4 w-4" />Add access point</Button>}
         </div>} />
 

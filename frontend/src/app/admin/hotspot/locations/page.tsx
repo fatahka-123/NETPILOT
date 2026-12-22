@@ -23,7 +23,7 @@ export default function Page() {
         columns={[{ key: "name", label: "Location", render: (l: any) => <a className="link" href={`/wifi/${l.slug}`} target="_blank" rel="noreferrer">{l.name}</a> },
           { key: "venue_type", label: "Venue" }, statusCol(), { key: "router_name", label: "Router", render: (l: any) => l.router_name || l.router || "—" },
           { key: "packages", label: "Packages", render: (l: any) => (l.packages?.length ?? 0) }, { key: "free_minutes", label: "Free min/day" }, { key: "commission_percent", label: "Owner %" }]}
-        actions={[{ label: "Router setup", onClick: (l: any) => setConfig(l) }]}
+        actions={manage ? [{ label: "Router setup", onClick: (l: any) => setConfig(l) }] : []}
         fields={[{ name: "name", required: true }, { name: "venue_type", type: "select", options: ["mall", "restaurant", "campus", "transport", "estate", "public", "event", "other"] },
           { name: "router", type: "select", optionsFrom: { endpoint: "/network/router-choices/", label: "name" } }, { name: "address", required: true }, { name: "latitude" }, { name: "longitude" },
           { name: "status", type: "select", options: ["online", "offline", "maintenance", "unknown"] }, { name: "is_public", type: "checkbox", label: "Show in nearby-hotspot search" },

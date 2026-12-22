@@ -58704,6 +58704,9 @@ components:
       - user
     AIMessage:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -58760,6 +58763,9 @@ components:
         * `tool` - Tool
     AIToolExecution:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -59292,6 +59298,9 @@ components:
         * `other` - Other brand
     Advertisement:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -59364,6 +59373,9 @@ components:
       - vendor_name
     AdvertisementRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         placement:
           $ref: '#/components/schemas/PlacementEnum'
@@ -59521,6 +59533,9 @@ components:
       - name
     Announcement:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -59586,6 +59601,9 @@ components:
         * `partners` - Partners
     AnnouncementRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         title:
           type: string
@@ -59611,6 +59629,9 @@ components:
       - title
     Asset:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -59679,6 +59700,9 @@ components:
       - value_now
     AssetRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -59733,6 +59757,9 @@ components:
         * `disposed` - Disposed
     Assignment:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -59779,6 +59806,9 @@ components:
       - updated_at
     AssignmentRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         title:
           type: string
@@ -59964,6 +59994,9 @@ components:
         * `general` - General
     Automation:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -60024,6 +60057,9 @@ components:
       - updated_at
     AutomationRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -60056,6 +60092,9 @@ components:
       - trigger_type
     BackupJob:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -60113,6 +60152,9 @@ components:
       - updated_at
     BackupJobRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         device_name:
           type: string
@@ -60194,6 +60236,9 @@ components:
       - ''
     BlockedBuyer:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -60253,6 +60298,9 @@ components:
         * `mac` - Device (MAC address)
     BlockedBuyerRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         kind:
           $ref: '#/components/schemas/BlockedBuyerKindEnum'
@@ -60273,6 +60321,9 @@ components:
       - value
     Branch:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -60319,6 +60370,9 @@ components:
       - updated_at
     BranchRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -60359,6 +60413,9 @@ components:
         * `generic` - Generic
     Broadcast:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -60429,6 +60486,9 @@ components:
       - updated_at
     BroadcastRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         title:
           type: string
@@ -60469,6 +60529,9 @@ components:
         * `rejected` - Rejected
     Budget:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -60517,6 +60580,9 @@ components:
       - updated_at
     BudgetRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         month:
           type: string
@@ -60539,6 +60605,9 @@ components:
       - month
     BulkChange:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -60701,6 +60770,9 @@ components:
       - products
     BusinessAccount:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -60765,6 +60837,9 @@ components:
       - updated_at
     BusinessAccountRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         company_name:
           type: string
@@ -60807,6 +60882,9 @@ components:
       - customer
     BusinessAdmin:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -60852,6 +60930,9 @@ components:
       - user_email
     BusinessAdminRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         role:
           $ref: '#/components/schemas/BusinessAdminRoleEnum'
@@ -60883,6 +60964,9 @@ components:
         * `security` - Security administrator
     BusinessReviewSer:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -60933,6 +61017,9 @@ components:
       - updated_at
     BusinessReviewSerRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         rating:
           type: integer
@@ -60947,6 +61034,9 @@ components:
       - rating
     BusinessServiceRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -60999,6 +61089,9 @@ components:
       - updated_at
     BusinessServiceRequestRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         request_type:
           type: string
@@ -61088,6 +61181,9 @@ components:
       - updated_at
     CameraAccessGrant:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -61152,6 +61248,9 @@ components:
         * `admin` - Administrator
     CameraAccessGrantRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         user:
           type: integer
@@ -61239,6 +61338,9 @@ components:
         * `unknown` - Unknown
     Campaign:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -61291,6 +61393,9 @@ components:
       - updated_at
     CampaignRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -61321,6 +61426,9 @@ components:
       - starts_at
     CancellationRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -61376,6 +61484,9 @@ components:
       - updated_at
     CancellationRequestRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         reason:
           $ref: '#/components/schemas/ReasonDd7Enum'
@@ -61549,6 +61660,9 @@ components:
       - title
     Certificate:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -61610,6 +61724,9 @@ components:
         * `telegram` - Telegram
     ChatSession:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -61660,6 +61777,9 @@ components:
       - updated_at
     ChatSessionRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         topic:
           type: string
@@ -61690,6 +61810,9 @@ components:
         * `ssh` - SSH
     ClientInquiry:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -61737,6 +61860,9 @@ components:
       - updated_at
     ClientInquiryRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         message:
           type: string
@@ -61763,6 +61889,9 @@ components:
         * `closed` - Closed
     CloudAccessLog:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -61847,6 +61976,9 @@ components:
         * `mixed` - RaNdoM
     CommentSer:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -61899,6 +62031,9 @@ components:
       - updated_at
     CommentSerRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         body:
           type: string
@@ -61916,6 +62051,9 @@ components:
       - body
     Commission:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -61984,6 +62122,9 @@ components:
         * `reversed` - Reversed
     CommunityFeedback:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -62026,6 +62167,9 @@ components:
       - updated_at
     CommunityFeedbackRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         topic:
           type: string
@@ -62042,6 +62186,9 @@ components:
       - topic
     CommunityListingSer:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -62137,6 +62284,9 @@ components:
         * `offer` - Community offer
     CommunityListingSerRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         kind:
           $ref: '#/components/schemas/CommunityListingSerKindEnum'
@@ -62172,6 +62322,9 @@ components:
       - title
     CompanyProfile:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -62246,6 +62399,9 @@ components:
       - updated_at
     CompanyProfileRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -62300,6 +62456,9 @@ components:
           nullable: true
     CompensationRun:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -62386,6 +62545,9 @@ components:
       - updated_at
     CompensationRunRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         outage_start:
           type: string
@@ -62444,6 +62606,9 @@ components:
         * `applied` - Applied
     ConfigChange:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -62514,6 +62679,9 @@ components:
       - updated_at
     ConfigChangeRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         change_type:
           type: string
@@ -62551,6 +62719,9 @@ components:
         * `rolled_back` - Rolled back
     ConfigTemplate:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -62594,6 +62765,9 @@ components:
       - updated_at
     ConfigTemplateRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -62611,6 +62785,9 @@ components:
       - name
     ConnectionEvent:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -62652,6 +62829,9 @@ components:
         * `email` - Email
     ContentCategory:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -62713,6 +62893,9 @@ components:
         * `family` - Family
     ContentCategoryRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -62735,6 +62918,9 @@ components:
       - slug
     ContentFilterProfile:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -62777,6 +62963,9 @@ components:
       - updated_at
     ContentFilterProfileRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -62793,6 +62982,9 @@ components:
       - name
     ContentFlag:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -62864,6 +63056,9 @@ components:
         * `other` - Other
     ContentFlagRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         content_type:
           $ref: '#/components/schemas/ContentTypeEnum'
@@ -62881,6 +63076,9 @@ components:
       - reason
     ContentPartner:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -62961,6 +63159,9 @@ components:
         * `sports` - Sports rights holder
     ContentPartnerRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -63007,6 +63208,9 @@ components:
       - website
     ContentReport:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -63077,6 +63281,9 @@ components:
         * `other` - Other
     ContentReportRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         reason:
           $ref: '#/components/schemas/ContentReportReasonEnum'
@@ -63350,6 +63557,9 @@ components:
       - updated_at
     CourseCategory:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -63389,6 +63599,9 @@ components:
       - updated_at
     CourseCategoryRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -63702,6 +63915,9 @@ components:
         * `hotspot` - Public hotspot
     CustomerEquipment:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -63764,6 +63980,9 @@ components:
       - updated_at
     CustomerEquipmentRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         equipment_type:
           $ref: '#/components/schemas/EquipmentTypeEnum'
@@ -63803,6 +64022,9 @@ components:
       - equipment_type
     CustomerNote:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -63859,6 +64081,9 @@ components:
         * `whatsapp` - WhatsApp
     CustomerNoteRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         kind:
           $ref: '#/components/schemas/CustomerNoteKindEnum'
@@ -64199,6 +64424,9 @@ components:
         * `closed` - Closed
     DataRetentionPolicy:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -64240,6 +64468,9 @@ components:
       - updated_at
     DataRetentionPolicyRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         data_type:
           type: string
@@ -64259,6 +64490,9 @@ components:
       - retention_days
     DeletedRecord:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -64319,6 +64553,9 @@ components:
       - updated_at
     Department:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -64353,6 +64590,9 @@ components:
       - updated_at
     DepartmentRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -64365,6 +64605,9 @@ components:
       - name
     DeviceBinding:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -64452,6 +64695,9 @@ components:
       - updated_at
     DeviceBindingRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         mac_address:
           type: string
@@ -64486,6 +64732,9 @@ components:
         * `removed` - Removed
     DeviceGroup:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -64525,6 +64774,9 @@ components:
       - updated_at
     DeviceGroupRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -64542,6 +64794,9 @@ components:
       - property
     DiagnosticReport:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -64591,6 +64846,9 @@ components:
         * `free_upgrade` - Free upgrade
     DiscussionPost:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -64632,6 +64890,9 @@ components:
       - updated_at
     DiscussionPostRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         body:
           type: string
@@ -64643,6 +64904,9 @@ components:
       - thread
     DiscussionThread:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -64688,6 +64952,9 @@ components:
       - updated_at
     DiscussionThreadRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         title:
           type: string
@@ -64704,6 +64971,9 @@ components:
       - title
     Dispute:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -64772,6 +65042,9 @@ components:
         * `other` - Other
     DisputeRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         reason:
           $ref: '#/components/schemas/DisputeReasonEnum'
@@ -64802,6 +65075,9 @@ components:
         * `closed` - Closed
     DistributionNode:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -64868,6 +65144,9 @@ components:
       - updated_at
     DistributionNodeRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -64939,6 +65218,9 @@ components:
         * `kra_pin` - KRA PIN certificate
     EmployeeAccess:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -64985,6 +65267,9 @@ components:
       - updated_at
     EmployeeAccessRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         employee_name:
           type: string
@@ -65098,6 +65383,9 @@ components:
       - user
     Employer:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -65186,6 +65474,9 @@ components:
         * `enterprise` - Enterprise
     EmployerRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         company_name:
           type: string
@@ -65361,6 +65652,9 @@ components:
         * `campaign` - Campaign action
     EventSer:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -65435,6 +65729,9 @@ components:
       - venue
     EventSerRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         title:
           type: string
@@ -65472,6 +65769,9 @@ components:
       - venue
     Expense:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -65563,6 +65863,9 @@ components:
         * `other` - Other
     ExpenseRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         category:
           $ref: '#/components/schemas/ExpenseCategoryEnum'
@@ -65600,6 +65903,9 @@ components:
       - expense_date
     FamilyMember:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -65652,6 +65958,9 @@ components:
       - updated_at
     FamilyMemberRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -65690,6 +65999,9 @@ components:
         * `guest` - Guest
     Favorite:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -65729,6 +66041,9 @@ components:
       - user
     FavoriteRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         listing:
           type: integer
@@ -65736,6 +66051,9 @@ components:
       - listing
     FiberNode:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -65810,6 +66128,9 @@ components:
         * `customer` - Customer drop
     FiberNodeRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         kind:
           $ref: '#/components/schemas/FiberNodeKindEnum'
@@ -65844,6 +66165,9 @@ components:
       - name
     FiberRoute:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -65906,6 +66230,9 @@ components:
         * `drop` - Drop to customer
     FiberRouteRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -65991,6 +66318,9 @@ components:
       - reason
     Folder:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -66036,6 +66366,9 @@ components:
       - updated_at
     FolderRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -66050,6 +66383,9 @@ components:
       - name
     Forecast:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -66114,6 +66450,9 @@ components:
         * `growth_areas` - Growth areas
     FreelanceService:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -66172,6 +66511,9 @@ components:
       - updated_at
     FreelanceServiceRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         title:
           type: string
@@ -66211,6 +66553,9 @@ components:
         * `removed` - Removed
     FupProfile:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -66282,6 +66627,9 @@ components:
         * `30d` - Per 30 days
     FupProfileRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -66327,6 +66675,9 @@ components:
         * `static` - Static
     GuestNetwork:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -66371,6 +66722,9 @@ components:
       - updated_at
     GuestNetworkRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         ssid:
           type: string
@@ -66504,6 +66858,9 @@ components:
       - valid_until
     HotspotLocation:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -66648,6 +67005,9 @@ components:
       - updated_at
     HotspotLocationRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -66775,6 +67135,9 @@ components:
         * `unknown` - Unknown
     HotspotSession:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -67066,6 +67429,9 @@ components:
       - file
     IncidentUpdate:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -67109,6 +67475,9 @@ components:
       - updated_at
     IncidentUpdateRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         status:
           $ref: '#/components/schemas/Status968Enum'
@@ -67125,6 +67494,9 @@ components:
       - status
     InfrastructureProject:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -67193,6 +67565,9 @@ components:
       - updated_at
     InfrastructureProjectRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -67300,6 +67675,9 @@ components:
       - vendor
     InquiryMessage:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -67339,6 +67717,9 @@ components:
       - updated_at
     InquiryMessageRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         body:
           type: string
@@ -67493,6 +67874,9 @@ components:
         * `cancelled` - Cancelled
     InstitutionalLicense:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -67555,6 +67939,9 @@ components:
       - valid_until
     InstitutionalLicenseRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         organisation:
           type: string
@@ -67591,6 +67978,9 @@ components:
       - valid_until
     InstructorEarning:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -67641,6 +68031,9 @@ components:
       - updated_at
     InstructorProfile:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -67692,6 +68085,9 @@ components:
       - user
     InstructorProfileRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         bio:
           type: string
@@ -67871,6 +68267,9 @@ components:
         * `error` - Error
     IntegrationLog:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -67908,6 +68307,9 @@ components:
       - kind
     InternetPackage:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -68074,6 +68476,9 @@ components:
       - upload_mbps
     InternetPackageRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         service_type:
           $ref: '#/components/schemas/InternetPackageServiceTypeEnum'
@@ -68225,6 +68630,9 @@ components:
         * `dhcp` - DHCP/IPoE
     InternetSchedule:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -68305,6 +68713,9 @@ components:
         * `custom` - Custom
     InternetScheduleRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -68337,6 +68748,9 @@ components:
       - start_time
     InventoryItem:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -68402,6 +68816,9 @@ components:
       - updated_at
     InventoryItemRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         sku:
           type: string
@@ -68557,6 +68974,9 @@ components:
       - updated_at
     InvoiceLine:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -68588,6 +69008,9 @@ components:
       - unit_price
     InvoiceLineRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         description:
           type: string
@@ -68690,6 +69113,9 @@ components:
         * `channel` - Channel
     JobAlert:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -68738,6 +69164,9 @@ components:
       - user
     JobAlertRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         keywords:
           type: string
@@ -69004,6 +69433,9 @@ components:
         * `removed` - Removed
     JobReport:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -69063,6 +69495,9 @@ components:
         * `other` - Other
     JobReportRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         reason:
           $ref: '#/components/schemas/JobReportReasonEnum'
@@ -69115,6 +69550,9 @@ components:
         * `suspicious` - Suspicious activity
     KnowledgeDocument:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -69209,6 +69647,9 @@ components:
         * `policy` - Policy
     KnowledgeDocumentRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         title:
           type: string
@@ -69248,6 +69689,9 @@ components:
       - title
     LBSer:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -69332,6 +69776,9 @@ components:
       - verified_at
     LBSerRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -69384,6 +69831,9 @@ components:
         * `failed` - Failed
     Lead:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -69481,6 +69931,9 @@ components:
       - updated_at
     LeadRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -69562,6 +70015,9 @@ components:
         * `phone` - Phone
     LearningPath:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -69609,6 +70065,9 @@ components:
       - updated_at
     LearningPathRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         title:
           type: string
@@ -69951,6 +70410,9 @@ components:
         * `digital` - Digital product / subscription
     LiveClass:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -70019,6 +70481,9 @@ components:
         * `meet` - Google Meet
     LiveClassRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         title:
           type: string
@@ -70055,6 +70520,9 @@ components:
       - title
     LoginEvent:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -70084,6 +70552,9 @@ components:
       - id
     MaintenanceSchedule:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -70139,6 +70610,9 @@ components:
       - updated_at
     MaintenanceScheduleRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -70182,6 +70656,9 @@ components:
         * `none` - Watch only
     ManagedDevice:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -70257,6 +70734,9 @@ components:
       - updated_at
     ManagedDeviceRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         serial:
           type: string
@@ -70310,6 +70790,9 @@ components:
         * `agent` - Through the on-site agent (router behind Starlink/CGNAT)
     MarketCategory:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -70366,6 +70849,9 @@ components:
         * `digital` - Digital
     MarketCategoryRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -70391,6 +70877,9 @@ components:
       - slug
     MessageJob:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -70471,6 +70960,9 @@ components:
         * `whatsapp` - WhatsApp
     MessageJobRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         target:
           $ref: '#/components/schemas/TargetEnum'
@@ -70537,6 +71029,9 @@ components:
         * `suspicious` - Suspicious activity
     NetworkAlert:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -70602,6 +71097,9 @@ components:
       - updated_at
     NetworkAlertRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         kind:
           $ref: '#/components/schemas/KindCe4Enum'
@@ -70800,6 +71298,9 @@ components:
         * `critical` - Critical
     NetworkInterface:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -70891,6 +71392,9 @@ components:
         * `building` - Building / MDU
     Notification:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -70946,6 +71450,9 @@ components:
       - user
     NotificationDelivery:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -71025,6 +71532,9 @@ components:
         * `skipped` - Skipped (preferences)
     NotificationRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         read_at:
           type: string
@@ -71032,6 +71542,9 @@ components:
           nullable: true
     NotificationTemplate:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -71083,6 +71596,9 @@ components:
       - updated_at
     NotificationTemplateRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         code:
           type: string
@@ -71435,6 +71951,9 @@ components:
         * `offline` - Not answering
     OpticalUnit:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -71558,6 +72077,9 @@ components:
         * `router` - Router (ONU does PPPoE)
     OpticalUnitRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         serial:
           type: string
@@ -71742,6 +72264,9 @@ components:
       - vendor_name
     OrderItem:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -71769,6 +72294,9 @@ components:
       - unit_price
     OrderItemRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -76838,6 +77366,9 @@ components:
             $ref: '#/components/schemas/WorkOrder'
     PartnerAccountLink:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -76883,6 +77414,9 @@ components:
       - user
     PartnerAccountLinkRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         partner:
           type: integer
@@ -77181,6 +77715,9 @@ components:
           nullable: true
     PatchedAdvertisementRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         placement:
           $ref: '#/components/schemas/PlacementEnum'
@@ -77244,6 +77781,9 @@ components:
           type: boolean
     PatchedAnnouncementRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         title:
           type: string
@@ -77266,6 +77806,9 @@ components:
           nullable: true
     PatchedAssetRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -77306,6 +77849,9 @@ components:
           nullable: true
     PatchedAssignmentRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         title:
           type: string
@@ -77336,6 +77882,9 @@ components:
           maxLength: 50
     PatchedAutomationRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -77364,6 +77913,9 @@ components:
           nullable: true
     PatchedBackupJobRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         device_name:
           type: string
@@ -77397,6 +77949,9 @@ components:
           type: integer
     PatchedBlockedBuyerRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         kind:
           $ref: '#/components/schemas/BlockedBuyerKindEnum'
@@ -77413,6 +77968,9 @@ components:
           maxLength: 255
     PatchedBranchRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -77434,6 +77992,9 @@ components:
           nullable: true
     PatchedBroadcastRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         title:
           type: string
@@ -77454,6 +78015,9 @@ components:
           nullable: true
     PatchedBudgetRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         month:
           type: string
@@ -77500,6 +78064,9 @@ components:
             type: integer
     PatchedBusinessAccountRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         company_name:
           type: string
@@ -77539,6 +78106,9 @@ components:
           nullable: true
     PatchedBusinessAdminRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         role:
           $ref: '#/components/schemas/BusinessAdminRoleEnum'
@@ -77553,6 +78123,9 @@ components:
           description: Empty = all branches
     PatchedBusinessReviewSerRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         rating:
           type: integer
@@ -77564,6 +78137,9 @@ components:
           type: integer
     PatchedBusinessServiceRequestRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         request_type:
           type: string
@@ -77582,6 +78158,9 @@ components:
           nullable: true
     PatchedCameraAccessGrantRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         user:
           type: integer
@@ -77639,6 +78218,9 @@ components:
           nullable: true
     PatchedCampaignRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -77665,6 +78247,9 @@ components:
           nullable: true
     PatchedCancellationRequestRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         reason:
           $ref: '#/components/schemas/ReasonDd7Enum'
@@ -77732,6 +78317,9 @@ components:
             type: integer
     PatchedChatSessionRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         topic:
           type: string
@@ -77744,6 +78332,9 @@ components:
           nullable: true
     PatchedClientInquiryRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         message:
           type: string
@@ -77757,6 +78348,9 @@ components:
           type: integer
     PatchedCommentSerRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         body:
           type: string
@@ -77772,6 +78366,9 @@ components:
           nullable: true
     PatchedCommunityFeedbackRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         topic:
           type: string
@@ -77785,6 +78382,9 @@ components:
           nullable: true
     PatchedCommunityListingSerRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         kind:
           $ref: '#/components/schemas/CommunityListingSerKindEnum'
@@ -77816,6 +78416,9 @@ components:
           nullable: true
     PatchedCompanyProfileRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -77870,6 +78473,9 @@ components:
           nullable: true
     PatchedConfigChangeRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         change_type:
           type: string
@@ -77887,6 +78493,9 @@ components:
           type: integer
     PatchedConfigTemplateRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -77901,6 +78510,9 @@ components:
           description: RouterOS commands, one per line (as typed in Winbox → New Terminal)
     PatchedContentCategoryRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -77919,6 +78531,9 @@ components:
           minimum: 0
     PatchedContentFilterProfileRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -77933,6 +78548,9 @@ components:
           type: boolean
     PatchedContentFlagRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         content_type:
           $ref: '#/components/schemas/ContentTypeEnum'
@@ -77946,6 +78564,9 @@ components:
           type: string
     PatchedContentPartnerRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -77986,6 +78607,9 @@ components:
           nullable: true
     PatchedContentReportRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         reason:
           $ref: '#/components/schemas/ContentReportReasonEnum'
@@ -78002,6 +78626,9 @@ components:
           nullable: true
     PatchedCourseCategoryRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -78071,6 +78698,9 @@ components:
           type: integer
     PatchedCustomerEquipmentRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         equipment_type:
           $ref: '#/components/schemas/EquipmentTypeEnum'
@@ -78107,6 +78737,9 @@ components:
           description: If this CPE is a managed MikroTik
     PatchedCustomerNoteRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         kind:
           $ref: '#/components/schemas/CustomerNoteKindEnum'
@@ -78151,6 +78784,9 @@ components:
           nullable: true
     PatchedDataRetentionPolicyRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         data_type:
           type: string
@@ -78167,6 +78803,9 @@ components:
           type: string
     PatchedDepartmentRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -78177,6 +78816,9 @@ components:
           nullable: true
     PatchedDeviceGroupRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -78190,6 +78832,9 @@ components:
             type: integer
     PatchedDiscussionPostRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         body:
           type: string
@@ -78198,6 +78843,9 @@ components:
           type: integer
     PatchedDiscussionThreadRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         title:
           type: string
@@ -78210,6 +78858,9 @@ components:
           type: integer
     PatchedDisputeRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         reason:
           $ref: '#/components/schemas/DisputeReasonEnum'
@@ -78220,6 +78871,9 @@ components:
           type: integer
     PatchedDistributionNodeRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -78262,6 +78916,9 @@ components:
           nullable: true
     PatchedEmployeeAccessRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         employee_name:
           type: string
@@ -78309,6 +78966,9 @@ components:
             type: integer
     PatchedEmployerRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         company_name:
           type: string
@@ -78342,6 +79002,9 @@ components:
           $ref: '#/components/schemas/EmployerPlanEnum'
     PatchedEventSerRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         title:
           type: string
@@ -78374,6 +79037,9 @@ components:
           nullable: true
     PatchedExpenseRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         category:
           $ref: '#/components/schemas/ExpenseCategoryEnum'
@@ -78406,6 +79072,9 @@ components:
           nullable: true
     PatchedFamilyMemberRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -78430,11 +79099,17 @@ components:
           nullable: true
     PatchedFavoriteRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         listing:
           type: integer
     PatchedFiberNodeRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         kind:
           $ref: '#/components/schemas/FiberNodeKindEnum'
@@ -78464,6 +79139,9 @@ components:
           maxLength: 255
     PatchedFiberRouteRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -78492,6 +79170,9 @@ components:
           nullable: true
     PatchedFolderRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -78504,6 +79185,9 @@ components:
           nullable: true
     PatchedFreelanceServiceRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         title:
           type: string
@@ -78529,6 +79213,9 @@ components:
         portfolio_links: {}
     PatchedFupProfileRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -78560,6 +79247,9 @@ components:
           nullable: true
     PatchedGuestNetworkRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         ssid:
           type: string
@@ -78612,6 +79302,9 @@ components:
           nullable: true
     PatchedHotspotLocationRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -78752,6 +79445,9 @@ components:
           type: integer
     PatchedInfrastructureProjectRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -78827,6 +79523,9 @@ components:
           nullable: true
     PatchedInstitutionalLicenseRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         organisation:
           type: string
@@ -78858,6 +79557,9 @@ components:
           description: Empty = all premium courses
     PatchedInstructorProfileRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         bio:
           type: string
@@ -78891,6 +79593,9 @@ components:
           description: ISP this configuration belongs to; empty = the platform default
     PatchedInternetScheduleRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -78919,6 +79624,9 @@ components:
             type: integer
     PatchedInventoryItemRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         sku:
           type: string
@@ -78996,6 +79704,9 @@ components:
           nullable: true
     PatchedJobAlertRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         keywords:
           type: string
@@ -79065,6 +79776,9 @@ components:
           nullable: true
     PatchedJobReportRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         reason:
           $ref: '#/components/schemas/JobReportReasonEnum'
@@ -79074,6 +79788,9 @@ components:
           type: integer
     PatchedKnowledgeDocumentRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         title:
           type: string
@@ -79108,6 +79825,9 @@ components:
           maxLength: 5
     PatchedLBSerRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -79135,6 +79855,9 @@ components:
           nullable: true
     PatchedLeadRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -79195,6 +79918,9 @@ components:
           nullable: true
     PatchedLearningPathRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         title:
           type: string
@@ -79296,6 +80022,9 @@ components:
           type: integer
     PatchedLiveClassRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         title:
           type: string
@@ -79328,6 +80057,9 @@ components:
           type: integer
     PatchedMaintenanceScheduleRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -79358,6 +80090,9 @@ components:
           nullable: true
     PatchedManagedDeviceRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         serial:
           type: string
@@ -79401,6 +80136,9 @@ components:
           nullable: true
     PatchedMarketCategoryRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -79423,6 +80161,9 @@ components:
           nullable: true
     PatchedNetworkAlertRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         kind:
           $ref: '#/components/schemas/KindCe4Enum'
@@ -79503,6 +80244,9 @@ components:
             type: integer
     PatchedNotificationTemplateRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         code:
           type: string
@@ -79632,6 +80376,9 @@ components:
           description: Branch / site
     PatchedOpticalUnitRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         serial:
           type: string
@@ -79697,6 +80444,9 @@ components:
           maxLength: 15
     PatchedPartnerAccountLinkRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         partner:
           type: integer
@@ -79755,6 +80505,9 @@ components:
           nullable: true
     PatchedPostSerRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         kind:
           $ref: '#/components/schemas/PostSerKindEnum'
@@ -79780,6 +80533,9 @@ components:
           type: string
     PatchedProductivityServiceRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -79809,6 +80565,9 @@ components:
           nullable: true
     PatchedPromotionRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         code:
           type: string
@@ -79855,6 +80614,9 @@ components:
           description: Empty = all products
     PatchedPromotionalPackageRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -79879,6 +80641,9 @@ components:
             type: integer
     PatchedPropertyMemberRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         user:
           type: integer
@@ -80049,6 +80814,9 @@ components:
           maxLength: 255
     PatchedPurchaseOrderRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         status:
           $ref: '#/components/schemas/PurchaseOrderStatusEnum'
@@ -80108,6 +80876,9 @@ components:
           nullable: true
     PatchedQuoteRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         client_name:
           type: string
@@ -80138,6 +80909,9 @@ components:
           nullable: true
     PatchedQuoteRequestRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         details:
           type: string
@@ -80153,6 +80927,9 @@ components:
           nullable: true
     PatchedRecurringExpenseRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         title:
           type: string
@@ -80178,6 +80955,9 @@ components:
           nullable: true
     PatchedRefundRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         amount:
           type: string
@@ -80194,6 +80974,9 @@ components:
           type: integer
     PatchedResellerTierRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -80230,6 +81013,9 @@ components:
           nullable: true
     PatchedRewardItemRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -80263,6 +81049,9 @@ components:
           nullable: true
     PatchedRewardRuleRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -80314,6 +81103,9 @@ components:
         permissions: {}
     PatchedRoomRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -80414,6 +81206,9 @@ components:
           nullable: true
     PatchedSLAPolicyRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         priority:
           $ref: '#/components/schemas/PriorityEnum'
@@ -80431,11 +81226,17 @@ components:
           description: Multiply targets for business priority support
     PatchedSavedJobRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         job:
           type: integer
     PatchedScheduledChangeRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         effective_at:
           type: string
@@ -80449,6 +81250,9 @@ components:
           type: integer
     PatchedSecurityDeviceRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         device_type:
           $ref: '#/components/schemas/SecurityDeviceDeviceTypeEnum'
@@ -80479,6 +81283,9 @@ components:
           type: integer
     PatchedSecurityIncidentReportRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         category:
           $ref: '#/components/schemas/SecurityIncidentReportCategoryEnum'
@@ -80487,6 +81294,9 @@ components:
           minLength: 1
     PatchedSecuritySiteRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -80516,6 +81326,9 @@ components:
           nullable: true
     PatchedSeekerProfileRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         headline:
           type: string
@@ -80595,6 +81408,9 @@ components:
           description: Blank = any location
     PatchedServiceDemandRequestRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -80642,6 +81458,9 @@ components:
           nullable: true
     PatchedServiceLocationRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         label:
           type: string
@@ -80710,6 +81529,9 @@ components:
           description: Blank = link share
     PatchedShiftRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         starts_at:
           type: string
@@ -80724,6 +81546,9 @@ components:
           type: integer
     PatchedSitePageRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         slug:
           type: string
@@ -80741,6 +81566,9 @@ components:
           type: boolean
     PatchedSiteSurveyRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         latitude:
           type: string
@@ -80787,6 +81615,9 @@ components:
             type: integer
     PatchedSmartDeviceRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -80818,6 +81649,9 @@ components:
           nullable: true
     PatchedSmsForwarderRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -80832,6 +81666,9 @@ components:
           type: boolean
     PatchedSmsGroupRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -80896,6 +81733,9 @@ components:
           description: Router it hangs off (optional)
     PatchedStaffNoteRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         title:
           type: string
@@ -80907,6 +81747,9 @@ components:
           type: boolean
     PatchedStaffPayProfileRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -80973,6 +81816,9 @@ components:
         extra_permissions: {}
     PatchedStarlinkTerminalRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -81013,6 +81859,9 @@ components:
           nullable: true
     PatchedStoragePlanRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -81050,6 +81899,9 @@ components:
           nullable: true
     PatchedSubmissionRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         text:
           type: string
@@ -81060,6 +81912,9 @@ components:
           type: integer
     PatchedSubnetRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         cidr:
           type: string
@@ -81108,6 +81963,9 @@ components:
           nullable: true
     PatchedSupplierRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -81138,6 +81996,9 @@ components:
           maxLength: 100
     PatchedSystemSettingRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         category:
           $ref: '#/components/schemas/SystemSettingCategoryEnum'
@@ -81151,6 +82012,9 @@ components:
           maxLength: 255
     PatchedTeamMemberRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         role:
           $ref: '#/components/schemas/TeamMemberRoleEnum'
@@ -81158,6 +82022,9 @@ components:
           type: integer
     PatchedTestServerRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -81181,6 +82048,9 @@ components:
           type: boolean
     PatchedTestimonialRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         display_name:
           type: string
@@ -81252,6 +82122,9 @@ components:
             type: integer
     PatchedTrainingMaterialRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         title:
           type: string
@@ -81285,6 +82158,9 @@ components:
           type: boolean
     PatchedVLANRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         vlan_id:
           type: integer
@@ -81305,6 +82181,9 @@ components:
           type: integer
     PatchedVoucherAgentRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -81328,6 +82207,9 @@ components:
           nullable: true
     PatchedVoucherBatchRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -81368,6 +82250,9 @@ components:
           nullable: true
     PatchedWatchlistEntryRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         is_favorite:
           type: boolean
@@ -81375,6 +82260,9 @@ components:
           type: integer
     PatchedWiFiSurveyRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         readings:
           description: '[{"room":"Bedroom","rssi_dbm":-72,"speed_mbps":18}]'
@@ -81691,6 +82579,9 @@ components:
       - verified_at
     PaymentCallback:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -81828,6 +82719,9 @@ components:
         * `portal` - Customer portal banner
     PointsTransaction:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -81879,6 +82773,9 @@ components:
       - updated_at
     PointsTransactionRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         points:
           type: integer
@@ -81991,6 +82888,9 @@ components:
       - updated_at
     PollOption:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -82007,6 +82907,9 @@ components:
       - text
     PollOptionRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         text:
           type: string
@@ -82042,6 +82945,9 @@ components:
       - question
     PostSer:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -82121,6 +83027,9 @@ components:
         * `discussion` - Discussion
     PostSerRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         kind:
           $ref: '#/components/schemas/PostSerKindEnum'
@@ -82237,6 +83146,9 @@ components:
         * `rejected` - Rejected
     ProductivityService:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -82313,6 +83225,9 @@ components:
         * `communication` - Business communication
     ProductivityServiceRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -82364,6 +83279,9 @@ components:
         * `generic` - Any SNMP device
     Promotion:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -82442,6 +83360,9 @@ components:
       - value
     PromotionRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         code:
           type: string
@@ -82495,6 +83416,9 @@ components:
       - value
     PromotionalPackage:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -82546,6 +83470,9 @@ components:
       - updated_at
     PromotionalPackageRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -82631,6 +83558,9 @@ components:
       - updated_at
     PropertyMember:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -82676,6 +83606,9 @@ components:
       - user_name
     PropertyMemberRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         user:
           type: integer
@@ -82761,6 +83694,9 @@ components:
         * `thread` - Thread
     ProvisioningJob:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -82823,6 +83759,9 @@ components:
         * `fup` - Apply FUP
     ProvisioningJobRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         action:
           $ref: '#/components/schemas/ProvisioningJobActionEnum'
@@ -83241,6 +84180,9 @@ components:
         * `survey` - Under survey
     PurchaseOrder:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -83304,6 +84246,9 @@ components:
       - updated_at
     PurchaseOrderRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         status:
           $ref: '#/components/schemas/PurchaseOrderStatusEnum'
@@ -83329,6 +84274,9 @@ components:
         * `cancelled` - Cancelled
     PushSubscription:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -83376,6 +84324,9 @@ components:
       - user
     PushSubscriptionRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         endpoint:
           type: string
@@ -83532,6 +84483,9 @@ components:
       - title
     Quote:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -83601,6 +84555,9 @@ components:
       - updated_at
     QuoteRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -83667,6 +84624,9 @@ components:
       - vendor_notes
     QuoteRequestRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         details:
           type: string
@@ -83699,6 +84659,9 @@ components:
         * `expired` - Expired
     RadiusAccount:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -83771,6 +84734,9 @@ components:
         * `other` - Other
     Receipt:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -83825,6 +84791,9 @@ components:
       - updated_at
     ReconciliationRun:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -83885,6 +84854,9 @@ components:
       - updated_at
     ReconciliationRunRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         period_start:
           type: string
@@ -83921,6 +84893,9 @@ components:
       - period_start
     Recording:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -83981,6 +84956,9 @@ components:
         * `year` - Yearly
     RecurringExpense:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -84045,6 +85023,9 @@ components:
         * `yearly` - Yearly
     RecurringExpenseRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         title:
           type: string
@@ -84074,6 +85055,9 @@ components:
       - title
     Redemption:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -84128,6 +85112,9 @@ components:
         * `cancelled` - Cancelled
     Referral:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -84179,6 +85166,9 @@ components:
       - updated_at
     ReferralRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         code:
           type: string
@@ -84222,6 +85212,9 @@ components:
         * `expired` - Expired
     Refund:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -84301,6 +85294,9 @@ components:
         * `manual` - Manual (cash/bank)
     RefundRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         amount:
           type: string
@@ -84349,6 +85345,9 @@ components:
         * `objection` - Objection
     ResellerTier:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -84390,6 +85389,9 @@ components:
       - updated_at
     ResellerTierRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -84509,6 +85511,9 @@ components:
         * `hidden` - Hidden
     RewardItem:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -84569,6 +85574,9 @@ components:
       - value
     RewardItemRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -84623,6 +85631,9 @@ components:
         * `days` - Free days
     RewardRule:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -84692,6 +85703,9 @@ components:
       - value
     RewardRuleRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -84816,6 +85830,9 @@ components:
         * `academy_student` - Academy Student
     Room:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -84853,6 +85870,9 @@ components:
       - updated_at
     RoomRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -85031,6 +86051,9 @@ components:
       - uptime_seconds
     RouterConfigBackup:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -85075,6 +86098,9 @@ components:
       - updated_at
     RouterConfigBackupRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         ok:
           type: boolean
@@ -85197,6 +86223,9 @@ components:
         * `cpe` - Customer premises
     SLAPolicy:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -85241,6 +86270,9 @@ components:
       - updated_at
     SLAPolicyRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         priority:
           $ref: '#/components/schemas/PriorityEnum'
@@ -85262,6 +86294,9 @@ components:
       - resolution_minutes
     SalaryPayment:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -85337,6 +86372,9 @@ components:
       - updated_at
     SalaryPaymentRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         amount:
           type: string
@@ -85370,6 +86408,9 @@ components:
         * `rejected` - Rejected
     SavedJob:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -85404,6 +86445,9 @@ components:
       - user
     SavedJobRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         job:
           type: integer
@@ -85411,6 +86455,9 @@ components:
       - job
     ScheduledChange:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -85461,6 +86508,9 @@ components:
       - updated_at
     ScheduledChangeRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         effective_at:
           type: string
@@ -85627,6 +86677,9 @@ components:
         * `critical` - Act now
     SecurityDevice:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -85700,6 +86753,9 @@ components:
         * `smoke` - Smoke detector
     SecurityDeviceRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         device_type:
           $ref: '#/components/schemas/SecurityDeviceDeviceTypeEnum'
@@ -85734,6 +86790,9 @@ components:
       - site
     SecurityEvent:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -85804,6 +86863,9 @@ components:
         * `low_battery` - Low battery
     SecurityEventRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         kind:
           $ref: '#/components/schemas/SecurityEventKindEnum'
@@ -85833,6 +86895,9 @@ components:
       - site
     SecurityIncidentReport:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -85896,6 +86961,9 @@ components:
         * `other` - Other
     SecurityIncidentReportRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         category:
           $ref: '#/components/schemas/SecurityIncidentReportCategoryEnum'
@@ -85917,6 +86985,9 @@ components:
         * `closed` - Closed
     SecuritySite:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -85971,6 +87042,9 @@ components:
       - updated_at
     SecuritySiteRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -86003,6 +87077,9 @@ components:
       - name
     SeekerProfile:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -86064,6 +87141,9 @@ components:
       - user
     SeekerProfileRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         headline:
           type: string
@@ -86253,6 +87333,9 @@ components:
       - product
     ServiceDemandRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -86349,6 +87432,9 @@ components:
       - user
     ServiceDemandRequestRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -86424,6 +87510,9 @@ components:
         * `hotspot` - Hotspot
     ServiceLocation:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -86494,6 +87583,9 @@ components:
       - updated_at
     ServiceLocationRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         label:
           type: string
@@ -86543,6 +87635,9 @@ components:
       - customer
     Settlement:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -86606,6 +87701,9 @@ components:
       - updated_at
     SettlementRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         period_start:
           type: string
@@ -86730,6 +87828,9 @@ components:
           description: Blank = link share
     Shift:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -86771,6 +87872,9 @@ components:
       - updated_at
     ShiftRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         starts_at:
           type: string
@@ -86789,6 +87893,9 @@ components:
       - starts_at
     ShopSale:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -86880,6 +87987,9 @@ components:
         * `split` - Cash + M-Pesa
     ShopSaleRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         customer_name:
           type: string
@@ -86905,6 +88015,9 @@ components:
         * `void` - Cancelled
     SiteCommand:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -86988,6 +88101,9 @@ components:
         * `superseded` - Replaced by a newer instruction
     SitePage:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -87029,6 +88145,9 @@ components:
       - updated_at
     SitePageRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         slug:
           type: string
@@ -87049,6 +88168,9 @@ components:
       - title
     SiteSurvey:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -87124,6 +88246,9 @@ components:
       - updated_at
     SiteSurveyRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         latitude:
           type: string
@@ -87170,6 +88295,9 @@ components:
             type: integer
     SmartDevice:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -87262,6 +88390,9 @@ components:
         * `lock` - Smart lock
     SmartDeviceRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -87297,6 +88428,9 @@ components:
       - property
     SmsForwarder:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -87346,6 +88480,9 @@ components:
       - updated_at
     SmsForwarderRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -87363,6 +88500,9 @@ components:
       - till_or_number
     SmsGroup:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -87404,6 +88544,9 @@ components:
       - updated_at
     SmsGroupRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -87765,6 +88908,9 @@ components:
         * `ookla` - Speedtest by Ookla
     StaffActivity:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -87788,6 +88934,9 @@ components:
       - id
     StaffNote:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -87827,6 +88976,9 @@ components:
       - user
     StaffNoteRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         title:
           type: string
@@ -87840,6 +88992,9 @@ components:
       - title
     StaffPayProfile:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -87888,6 +89043,9 @@ components:
       - updated_at
     StaffPayProfileRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -88053,6 +89211,9 @@ components:
         * `lost` - Lost
     StarlinkTerminal:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -88134,6 +89295,9 @@ components:
       - updated_at
     StarlinkTerminalRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -88250,6 +89414,9 @@ components:
         * `dismissed` - Dismissed
     StockMovement:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -88322,6 +89489,9 @@ components:
         * `transfer` - Moved to another place
     StockMovementRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         kind:
           $ref: '#/components/schemas/StockMovementKindEnum'
@@ -88352,6 +89522,9 @@ components:
         * `cloud` - NetPilot cloud
     StoragePlan:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -88404,6 +89577,9 @@ components:
       - updated_at
     StoragePlanRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -88511,6 +89687,9 @@ components:
       - name
     Submission:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -88571,6 +89750,9 @@ components:
       - updated_at
     SubmissionRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         text:
           type: string
@@ -88583,6 +89765,9 @@ components:
       - assignment
     Subnet:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -88632,6 +89817,9 @@ components:
       - updated_at
     SubnetRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         cidr:
           type: string
@@ -88852,6 +90040,9 @@ components:
         * `premium` - Premium
     Supplier:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -88906,6 +90097,9 @@ components:
       - updated_at
     SupplierRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -88960,6 +90154,9 @@ components:
         * `demo` - Demo (not on device)
     SystemSetting:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -89017,6 +90214,9 @@ components:
         * `ai` - Ai
     SystemSettingRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         category:
           $ref: '#/components/schemas/SystemSettingCategoryEnum'
@@ -89052,6 +90252,9 @@ components:
         * `phones` - Typed phone numbers
     TeamMember:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -89088,6 +90291,9 @@ components:
       - user
     TeamMemberRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         role:
           $ref: '#/components/schemas/TeamMemberRoleEnum'
@@ -89107,6 +90313,9 @@ components:
         * `viewer` - Viewer
     TestServer:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -89154,6 +90363,9 @@ components:
       - updated_at
     TestServerRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -89181,6 +90393,9 @@ components:
       - name
     Testimonial:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -89232,6 +90447,9 @@ components:
       - updated_at
     TestimonialRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         display_name:
           type: string
@@ -89536,6 +90754,9 @@ components:
         * `closed` - Closed
     TrainingMaterial:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -89594,6 +90815,9 @@ components:
       - updated_at
     TrainingMaterialRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         title:
           type: string
@@ -89655,6 +90879,9 @@ components:
         * `TB` - TB
     UsageRecord:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -89806,6 +91033,9 @@ components:
       - email
     UserSession:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -89837,6 +91067,9 @@ components:
       - user
     UserSessionRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         ip_address:
           type: string
@@ -89855,6 +91088,9 @@ components:
       - user
     VLAN:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -89917,6 +91153,9 @@ components:
         * `guest` - Guest
     VLANRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         vlan_id:
           type: integer
@@ -89941,6 +91180,9 @@ components:
       - vlan_id
     VendorPayout:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -89996,6 +91238,9 @@ components:
       - vendor
     VendorPayoutRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         gross:
           type: string
@@ -90172,6 +91417,9 @@ components:
       - updated_at
     VoucherAgent:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -90235,6 +91483,9 @@ components:
       - updated_at
     VoucherAgentRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -90261,6 +91512,9 @@ components:
       - phone
     VoucherBatch:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -90366,6 +91620,9 @@ components:
       - updated_at
     VoucherBatchRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         name:
           type: string
@@ -90484,6 +91741,9 @@ components:
         * `revoked` - Revoked
     WalletTransaction:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -90542,6 +91802,9 @@ components:
       - updated_at
     WalletTransactionRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         source:
           $ref: '#/components/schemas/WalletTransactionSourceEnum'
@@ -90598,6 +91861,9 @@ components:
         * `expiry` - Expired
     WatchlistEntry:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -90639,6 +91905,9 @@ components:
       - user
     WatchlistEntryRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         is_favorite:
           type: boolean
@@ -90731,6 +92000,9 @@ components:
         * `failed` - Failed
     WiFiSurvey:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -90767,6 +92039,9 @@ components:
       - updated_at
     WiFiSurveyRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         readings:
           description: '[{"room":"Bedroom","rssi_dbm":-72,"speed_mbps":18}]'
@@ -90918,6 +92193,9 @@ components:
       - work_type
     WorkOrderPhoto:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         id:
           type: integer
@@ -90960,6 +92238,9 @@ components:
       - work_order
     WorkOrderPhotoRequest:
       type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
       properties:
         image:
           type: string

@@ -103,7 +103,7 @@ export function SetupWizard({ open, onClose, onDone }: { open: boolean; onClose:
           <h3 className="font-semibold">2. MikroTik router</h3>
           <div className="flex flex-wrap gap-2">{[["existing", "Use a registered router"], ["new", "Register a new router"], ["none", "Add router later"]].map(([v, l]) => (
             <Button key={v} type="button" size="sm" variant={f.router_mode === v ? "primary" : "outline"} onClick={() => set("router_mode", v)}>{l}</Button>))}</div>
-          {f.router_mode === "existing" && <Field label="Router"><Select value={f.router ?? ""} onChange={(e) => set("router", e.target.value)} placeholder="Choose a router" options={routers.map((r: any) => ({ value: String(r.id), label: `${r.name} (${r.host}) · ${r.status}` }))} /></Field>}
+          {f.router_mode === "existing" && <Field label="Router"><Select value={f.router ?? ""} onChange={(e) => set("router", e.target.value)} placeholder="Choose a router" options={routers.map((r: any) => ({ value: String(r.id), label: `${r.name} · ${r.role} router · ${r.status}` }))} /></Field>}
           {f.router_mode === "new" && <div className="grid gap-3 md:grid-cols-2">
             <Field label="Router name"><Input value={f.new_router.name ?? ""} onChange={(e) => setR("name", e.target.value)} placeholder="e.g. JAVA-THIKA-hAP" /></Field>
             <Field label="IP address / hostname" hint="Reachable from NetPilot, ideally over your management VPN"><Input value={f.new_router.host ?? ""} onChange={(e) => setR("host", e.target.value)} /></Field>
@@ -316,7 +316,7 @@ export function Payments() {
           { key: "status", label: "Status", render: (r: any) => <Badge tone={PAY_TONE[r.status]}>{r.status === "paid" ? "Paid" : r.status === "pending" ? "Pending" : "Failed"}</Badge> },
           { key: "mpesa_receipt", label: "M-Pesa receipt", render: (r: any) => <span className="font-mono text-xs">{r.mpesa_receipt || "—"}</span> },
           { key: "reason", label: "Details", render: (r: any) => <span className="text-xs text-slate-500">{r.status === "failed" ? r.reason : r.voucher ? `Code ${r.voucher}` : r.environment === "demo" ? "demo" : ""}</span> },
-          ...(can("hotspot.manage") ? [{ key: "x", label: "", render: (r: any) => r.status === "pending" && r.payment_id ? <Button size="sm" variant="outline" onClick={() => recheck(r)}>Ask Safaricom</Button> : null }] : [])]} />}
+          ...(can("hotspot.manage") || can("finance.manage") ? [{ key: "x", label: "", render: (r: any) => r.status === "pending" && r.payment_id ? <Button size="sm" variant="outline" onClick={() => recheck(r)}>Ask Safaricom</Button> : null }] : [])]} />}
       </Card>
     </div>
   );
@@ -395,27 +395,37 @@ export function Monitoring() {
       <Card title="Hotspot routers" subtitle="Checked automatically every few minutes" action={can("hotspot.manage") && <Button size="sm" loading={busy} onClick={check}><RefreshCw className="h-4 w-4" />Check now</Button>}>
         <Table rows={data.routers} empty="No hotspot routers registered yet." columns={[
           { key: "name", label: "Router", render: (r: any) => <span className="font-medium">{r.name}<span className="block text-xs text-slate-500">{r.host} · {r.method === "radius" ? "RADIUS" : "Router API"}</span></span> },
-          { key: "status", label: "Status", render: (r: any) => <Badge tone={NET_TONE[r.status] ?? "slate"}>{r.status}</Badge> },
-          { key: "seen", label: "Last seen", render: (r: any) => r.last_seen_at ? `${r.minutes_since_seen} min ago` : "never" },
+          { key: "status", label: "Status", render: (r: any) => r.status === "online" && r.minutes_since_seen > 10
+            ? <span><Badge tone="amber">Not heard from</Badge><span className="block text-xs text-slate-500">was online</span></span>
+            : <Badge tone={NET_TONE[r.status] ?? "slate"}>{r.status}</Badge> },
+          { key: "seen", label: "Last seen", render: (r: any) => !r.last_seen_at ? "never" : sinceText(r.minutes_since_seen) },
           { key: "load", label: "CPU / memory", render: (r: any) => r.cpu == null ? "—" : `${Math.round(r.cpu)}% / ${Math.round(r.memory ?? 0)}%` },
           { key: "uptime_hours", label: "Uptime (h)" }, { key: "active_sessions", label: "Users" },
           { key: "locations", label: "Location", render: (r: any) => r.locations.join(", ") || "—" },
           { key: "error", label: "Problem", render: (r: any) => <span className="text-xs text-red-600">{r.error}</span> }]} />
       </Card>
       <Card title="Access points">
-        <Table rows={data.access_points} empty="No access points registered. Add them under Access points." columns={[
+        <Table rows={data.access_points} empty="No access points on your hotspot routers. Access points serving home customers are under Access points." columns={[
           { key: "name", label: "Access point" }, { key: "router", label: "Router" }, { key: "ssid", label: "Wi-Fi name" },
           { key: "status", label: "Status", render: (r: any) => <Badge tone={NET_TONE[r.status] ?? "slate"}>{r.status || "unknown"}</Badge> },
           { key: "clients", label: "Clients", render: (r: any) => `${r.clients} / ${r.max_clients}` },
           { key: "load_percent", label: "Load", render: (r: any) => <span className={r.load_percent >= 85 ? "font-semibold text-red-600" : ""}>{r.load_percent}%</span> }]} />
       </Card>
       <Card title="Locations">
-        <Table rows={data.locations} columns={[{ key: "name", label: "Location" }, { key: "status", label: "Location", render: (r: any) => <Badge tone={NET_TONE[r.status] ?? "slate"}>{r.status}</Badge> },
+        <Table rows={data.locations} columns={[{ key: "name", label: "Location" }, { key: "status", label: "Status", render: (r: any) => <Badge tone={NET_TONE[r.status] ?? "slate"}>{r.status}</Badge> },
           { key: "router", label: "Router", render: (r: any) => r.router || <span className="text-amber-600">No router yet</span> },
           { key: "router_status", label: "Router status", render: (r: any) => <Badge tone={NET_TONE[r.router_status] ?? "slate"}>{r.router_status}</Badge> }, { key: "live", label: "Online now" }]} />
       </Card>
     </div>
   );
+}
+
+/** "just now", "12 min ago", "3 h ago", "7 days ago". */
+function sinceText(m: number) {
+  if (m < 2) return "just now";
+  if (m < 90) return `${m} min ago`;
+  if (m < 2160) return `${Math.round(m / 60)} h ago`;
+  return `${Math.round(m / 1440)} days ago`;
 }
 
 // ------------------------------------------------------------------ technical setup

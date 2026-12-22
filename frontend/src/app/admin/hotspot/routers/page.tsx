@@ -24,7 +24,7 @@ export default function Page() {
           statusCol(), { key: "provisioning_method", label: "Login method", render: (r: any) => r.provisioning_method === "radius" ? "RADIUS" : "Router API" },
           { key: "model", label: "Model" }, { key: "routeros_version", label: "RouterOS" }, { key: "active_sessions", label: "Users" },
           { key: "has_credentials", label: "API access", render: (r: any) => r.has_credentials ? "Set" : <span className="text-amber-600">Not set</span> }]}
-        actions={[{ label: "Check now", endpoint: (r: any) => `/network/routers/${r.id}/poll/` },
+        actions={[{ label: "Check now", endpoint: (r: any) => `/network/routers/${r.id}/poll/`, show: () => can("network.manage") },
           { label: "Delete", show: () => canDelete, onClick: (r: any) => setDeleting(r) }]}
         fields={[{ name: "name", required: true }, { name: "role", type: "select", options: ["hotspot", "distribution", "core", "cpe"] },
           { name: "host", required: true, hint: "IP or hostname reachable from NetPilot (management VPN recommended)" },

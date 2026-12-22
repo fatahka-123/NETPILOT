@@ -288,6 +288,8 @@ export function RouterTable({ title, paths }: { title: string; paths: [string, s
   </div>);
 }
 
+const MAC_RE = /^[0-9A-Fa-f]{2}([:-][0-9A-Fa-f]{2}){5}$/;
+
 /* ------------------------------------------------------------------ all vouchers with bulk actions */
 export function VoucherCodes({ mode = "all" }: { mode?: "all" | "unused" | "used" }) {
   const toast = useToast();
@@ -444,7 +446,10 @@ export function BindingTools() {
     <div className="grid gap-3 sm:grid-cols-3">
       <Field label="Bound to the wrong device?" hint="Paste the M-Pesa code (or the wrong MAC)"><Input value={f.code_or_mac || ""} onChange={(e) => setF({ ...f, code_or_mac: e.target.value })} /></Field>
       <Field label="Correct MAC address"><Input value={f.new_mac || ""} onChange={(e) => setF({ ...f, new_mac: e.target.value })} placeholder="AA:BB:CC:11:22:33" /></Field>
-      <div className="flex items-end"><Button onClick={async () => { try { await post("/ops/device-pass-tools/correct/", f); toast("Moved to the right device", "success"); } catch (e) { toast(err(e), "error"); } }}>Correct MAC</Button></div>
+      <div className="flex items-end gap-2"><Button disabled={!(f.code_or_mac || "").trim() || !MAC_RE.test((f.new_mac || "").trim())}
+        title={!MAC_RE.test((f.new_mac || "").trim()) ? "Enter the code and the right MAC address (like AA:BB:CC:11:22:33)" : ""}
+        onClick={async () => { try { await post("/ops/device-pass-tools/correct/", { ...f, new_mac: f.new_mac.trim().toUpperCase().replace(/-/g, ":") }); toast("Moved to the right device", "success"); setF({ router: f.router }); } catch (e) { toast(err(e), "error"); } }}>Correct MAC</Button>
+        {(f.new_mac || "").trim() && !MAC_RE.test(f.new_mac.trim()) && <span className="pb-2 text-xs text-red-600">Not a MAC address</span>}</div>
     </div>
     <div className="mt-3 flex flex-wrap gap-2"><Button variant="outline" onClick={async () => { try { const r = await post("/ops/device-pass-tools/sync/"); toast(`${r.added} put back on routers`, "success"); } catch (e) { toast(err(e), "error"); } }}>Sync all passes</Button>
       <div className="w-48"><Select value={f.router || ""} onChange={(e) => setF({ ...f, router: e.target.value })} placeholder="Sync by router…" options={routers.map((r) => ({ value: String(r.id), label: r.name }))} /></div>
