@@ -5,7 +5,7 @@ import { useParams } from "next/navigation";
 import { useState } from "react";
 import { Alert, Button, Field, Input, Loading, Spinner } from "@/components/ui";
 import { get, post } from "@/lib/api";
-import { kes } from "@/lib/format";
+import { dt, kes } from "@/lib/format";
 import { useApi, usePoll } from "@/lib/hooks";
 
 export default function Renew() {
@@ -20,7 +20,7 @@ export default function Renew() {
     if (!pay) return true;
     const s = await get(`/ops/renew/${token}/payments/${pay.payment_id}/`).catch(() => null);
     if (!s) return false;
-    if (s.status === "completed") { setState("done"); setMsg(s.expires_at ? `Your plan now runs until ${new Date(s.expires_at).toLocaleString("en-KE")}.` : ""); return true; }
+    if (s.status === "completed") { setState("done"); setMsg(s.expires_at ? `Your plan now runs until ${dt(s.expires_at)}.` : ""); return true; }
     if (["failed", "cancelled", "timeout"].includes(s.status)) { setState("form"); setMsg(`${s.reason || "Payment not completed."} No money was taken — try again.`); return true; }
     return false;
   }, 3000, state === "wait");

@@ -5,7 +5,7 @@ import { useState } from "react";
 import ResourcePage, { ResourceForm } from "@/components/ResourcePage";
 import { Alert, Badge, Button, Card, DemoBadge, Modal, PageHeader, Table, Tabs, useToast } from "@/components/ui";
 import { patch, post } from "@/lib/api";
-import { dt } from "@/lib/format";
+import { dt, toInput } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 
 function Devices() {
@@ -41,7 +41,7 @@ function GuestPasses() {
         { key: "valid_until", label: "Valid until", render: (g: any) => dt(g.valid_until) }, { key: "is_revoked", label: "Status", render: (g: any) => <Badge>{g.is_revoked ? "revoked" : new Date(g.valid_until) < new Date() ? "expired" : "active"}</Badge> },
         { key: "x", label: "", render: (g: any) => <div className="flex gap-1">{g.wifi_qr_payload && <Button size="sm" variant="outline" onClick={() => setQr(g)}>QR</Button>}{!g.is_revoked && <Button size="sm" variant="ghost" onClick={async () => { await post(`/home/guest-passes/${g.id}/revoke/`); passes.reload(); }}>Revoke</Button>}</div> }]} />
       <Modal open={open} onClose={() => setOpen(false)} title="Create guest pass">
-        <ResourceForm initial={{ valid_from: new Date().toISOString().slice(0, 16), valid_until: new Date(Date.now() + 864e5).toISOString().slice(0, 16), max_devices: 1 }} fields={[
+        <ResourceForm initial={{ valid_from: toInput(), valid_until: toInput(Date.now() + 864e5), max_devices: 1 }} fields={[
           { name: "label", required: true }, { name: "ssid", label: "Guest network name (SSID)" }, { name: "password", label: "Guest Wi-Fi password" },
           { name: "valid_from", type: "datetime-local", required: true }, { name: "valid_until", type: "datetime-local", required: true },
           { name: "data_limit_mb", type: "number", label: "Data limit (MB, optional)" }, { name: "max_devices", type: "number" }]}

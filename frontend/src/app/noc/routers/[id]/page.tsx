@@ -6,7 +6,7 @@ import { Lines } from "@/components/Charts";
 import { Alert, Badge, Button, Card, DemoBadge, ErrorState, Field, Input, Loading, PageHeader, Stat, Table, useToast } from "@/components/ui";
 import { download, post } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { dt, mbps } from "@/lib/format";
+import { BIZ_TZ, dt, mbps } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 import { Cpu, MemoryStick, Timer, Users } from "lucide-react";
 
@@ -29,7 +29,7 @@ export default function RouterDetail() {
   // Built once per download (a day of per-minute readings is ~1,400 points per graph): rebuilding a series for every
   // point froze the page on routers with a full day of history.
   const { merged, traffic } = useMemo(() => {
-    const fmt = new Intl.DateTimeFormat([], { hour: "2-digit", minute: "2-digit" });
+    const fmt = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: BIZ_TZ });
     const series = (k: string) => (m.data?.series?.[k] ?? []).map((p: any) => ({ t: fmt.format(new Date(p.t)), v: Number(p.v) || 0 }));
     const cpu = series("cpu"), mem = series("memory"), rx = series("rx_bps");
     return {

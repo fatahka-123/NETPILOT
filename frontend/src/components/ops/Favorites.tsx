@@ -165,7 +165,7 @@ export function UsersDirectory() {
             if (!(await confirmAction(`Delete ${r.name}? Only customers without a running plan, money on account or payments can be deleted.`, { danger: true }))) return;
             try { await post(`/ops/customers/${r.id}/delete/`); toast("Deleted", "success"); reload(); } catch (e) { toast(err(e), "error"); } }}>Delete</Button>}</>} />
       <Pagination page={page} count={data?.count || 0} pageSize={size} onPage={setPage} /></Card>}
-    <Modal open={!!bal} onClose={() => setBal(null)} title={`Balance — ${bal?.name}`}>
+    <Modal open={!!bal} onClose={() => setBal(null)} title={`Balance — ${bal?.account ? `${bal.account} — ` : ""}${bal?.name}`}>
       <div className="space-y-3"><p className="text-sm">Now: <b>{money(bal?.balance)}</b>. Add credit (positive) or take some back (negative). Recorded with your reason.</p>
         <Field label="Amount (KES)"><Input type="number" value={bal?.amount || ""} onChange={(e) => setBal({ ...bal, amount: e.target.value })} /></Field>
         <Field label="Reason"><Input value={bal?.reason || ""} onChange={(e) => setBal({ ...bal, reason: e.target.value })} /></Field>

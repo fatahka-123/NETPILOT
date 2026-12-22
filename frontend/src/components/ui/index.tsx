@@ -3,7 +3,7 @@ import clsx from "clsx";
 import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, Copy, Eye, EyeOff, Info, Loader2, X } from "lucide-react";
 import Link from "next/link";
 import { createContext, isValidElement, useCallback, useContext, useEffect, useState } from "react";
-import { MoneyText, title as titleCase } from "@/lib/format";
+import { MoneyText, date, dt, title as titleCase } from "@/lib/format";
 import { useHideMoney } from "@/lib/hideMoney";
 import { useSecretsShown } from "@/lib/secrets";
 
@@ -272,7 +272,7 @@ function plainValue(key: string, v: any): React.ReactNode {
   if (typeof v === "boolean") return v ? "Yes" : "No";
   if (typeof v === "string" && DATE_KEY.test(key) && /^\d{4}-\d{2}-\d{2}/.test(v)) {
     const d = new Date(v);
-    if (!isNaN(d.getTime())) return d.toLocaleString("en-KE", v.length > 10 ? { dateStyle: "medium", timeStyle: "short" } : { dateStyle: "medium" });
+    if (!isNaN(d.getTime())) return v.length > 10 ? dt(v) : date(v);
   }
   if (Array.isArray(v)) return v.length ? v.map((x) => (typeof x === "object" ? (x?.name ?? x?.label ?? JSON.stringify(x)) : String(x))).join(", ") : <span className="text-slate-400">none</span>;
   if (typeof v === "object") {

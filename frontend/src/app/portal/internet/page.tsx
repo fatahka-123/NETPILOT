@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Gauge, Lines } from "@/components/Charts";
 import { Alert, Badge, Button, Card, DemoBadge, Field, Loading, PageHeader, Select, Table, useToast } from "@/components/ui";
 import { api, post } from "@/lib/api";
-import { dt } from "@/lib/format";
+import { date, dt } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 import OoklaSpeedtest from "@/components/OoklaSpeedtest";
 import NetPilotSpeedtest from "@/components/NetPilotSpeedtest";
@@ -59,7 +59,7 @@ export default function InternetPage() {
 
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
         <Card title="Speed history">
-          <Lines data={(history.data?.tests ?? []).map((t: any) => ({ ...t, at: new Date(t.at).toLocaleDateString() }))} x="at" ys={[{ key: "down", color: "#1E7BFF", name: "Download" }, { key: "up", color: "#10B981", name: "Upload" }]} format={(v) => `${v}`} />
+          <Lines data={(history.data?.tests ?? []).map((t: any) => ({ ...t, at: date(t.at) }))} x="at" ys={[{ key: "down", color: "#1E7BFF", name: "Download" }, { key: "up", color: "#10B981", name: "Upload" }]} format={(v) => `${v}`} />
           <Button size="sm" variant="outline" className="mt-2" onClick={() => api("/quality/speed-tests/report/?format_type=pdf", { raw: true }).then(async (r: Response) => { const b = await r.blob(); window.open(URL.createObjectURL(b)); })}>Download report (PDF)</Button>
         </Card>
         <Card title="Connection interruptions (30 days)">

@@ -270,6 +270,7 @@ class Command(BaseCommand):
         # one expired customer for churn analytics
         exp_sub = customers[4].subscriptions.first()
         Subscription.objects.filter(pk=exp_sub.pk).update(status="expired", expires_at=now - timedelta(days=6))
+        type(customers[4]).objects.filter(pk=customers[4].pk).update(status="expired")  # as a real expiry leaves it
 
         # finance
         sup_sl, _ = Supplier.objects.get_or_create(name="Starlink (demo supplier)", defaults={"category": "upstream", **D})

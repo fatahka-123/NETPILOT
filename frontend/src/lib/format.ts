@@ -18,8 +18,22 @@ export function MoneyText({ v }: { v: any }) {
 }
 export const money = (v: any) => createElement(MoneyText, { v });
 export const num = (v: any, d = 0) => (v === null || v === undefined ? "—" : Number(v).toLocaleString("en-KE", { maximumFractionDigits: d }));
-export const dt = (v: any) => (v ? new Date(v).toLocaleString("en-KE", { dateStyle: "medium", timeStyle: "short" }) : "—");
-export const date = (v: any) => (v ? new Date(v).toLocaleDateString("en-KE", { dateStyle: "medium" }) : "—");
+/** The business's own time zone. Every time in NetPilot is shown in it, whatever zone the viewer's computer or phone
+ * is set to, so the screen always agrees with the SMS customers get and with the router. */
+export const BIZ_TZ = process.env.NEXT_PUBLIC_TIME_ZONE || "Africa/Nairobi";
+export const dt = (v: any) => (v ? new Date(v).toLocaleString("en-KE", { dateStyle: "medium", timeStyle: "short", timeZone: BIZ_TZ }) : "—");
+export const date = (v: any) => (v ? new Date(v).toLocaleDateString("en-KE", { dateStyle: "medium", timeZone: BIZ_TZ }) : "—");
+export const clock = (v: any = new Date(), seconds = false) =>
+  new Date(v).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", ...(seconds ? { second: "2-digit" } : {}), timeZone: BIZ_TZ });
+/** A time as the "YYYY-MM-DDTHH:mm" a date-and-time box shows, in the business's time zone. The box's value is sent
+ * as it is, and the server reads it in the same zone. */
+export function toInput(v: any = new Date()): string {
+  const d = new Date(v);
+  if (!v || isNaN(d.getTime())) return "";
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: BIZ_TZ, year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(d).map((x) => [x.type, x.value]));
+  return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
+}
 export const mbps = (bps: any) => (bps ? `${(Number(bps) / 1e6).toFixed(1)} Mbps` : "—");
 export const title = (s: string) => (s || "").replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 export function remaining(seconds: number) {

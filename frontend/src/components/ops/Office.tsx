@@ -9,7 +9,7 @@ import { ask, confirmAction } from "@/components/Dialogs";
 import { Alert, Badge, Button, Card, ErrorState, Field, Input, Loading, Modal, PageHeader, Select, Stat, Table, Textarea, useToast, Secret } from "@/components/ui";
 import { api, download, post, tokens } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { dt, kes, num, money, moneyText } from "@/lib/format";
+import { dt, kes, num, money, moneyText, toInput } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 
 const CoverageMap = dynamic(() => import("@/components/CoverageMap"), { ssr: false, loading: () => <div className="h-[420px] animate-pulse rounded-2xl bg-slate-100 dark:bg-white/5" /> });
@@ -32,7 +32,7 @@ function Income() {
   </div>);
 }
 function Period() {
-  const iso = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
+  const iso = (d: Date) => toInput(d);
   const [f, setF] = useState({ from: iso(new Date(Date.now() - 7 * 864e5)), to: iso(new Date()), service: "" });
   const [q, setQ] = useState(f);
   const { data, loading } = useApi<any>(`/ops/reports/period/?from=${encodeURIComponent(q.from)}&to=${encodeURIComponent(q.to)}${q.service ? `&service=${q.service}` : ""}`, [q]);

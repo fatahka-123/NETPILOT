@@ -27,7 +27,7 @@ function Expansion() {
 function LeadStats() {
   const { data } = useApi<any>("/coverage/leads/stats/");
   if (!data) return null;
-  return <Card className="mb-4" title="Pipeline"><div className="flex flex-wrap gap-6 text-sm"><span>Total leads <b>{data.total}</b></span><span>Won <b>{data.won}</b></span><span>Conversion <b>{data.conversion_rate ?? "—"}%</b></span>{data.by_stage.map((s: any) => <span key={s.stage}>{s.stage} <b>{s.n}</b></span>)}</div></Card>;
+  return <Card className="mb-4" title="Pipeline"><div className="flex flex-wrap gap-6 text-sm"><span>Total leads <b>{data.total}</b></span><span>Won <b>{data.won}</b></span><span>Conversion <b>{data.conversion_rate ?? "—"}%</b></span>{data.by_stage.filter((s: any) => s.stage !== "won").map((s: any) => <span key={s.stage}>{({ new: "New", contacted: "Contacted", survey: "Survey", quoted: "Quoted", lost: "Lost" } as any)[s.stage] || s.stage} <b>{s.n}</b></span>)}</div></Card>;
 }
 
 export default function Sales() {

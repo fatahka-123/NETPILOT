@@ -7,6 +7,7 @@ import { confirmAction } from "@/components/Dialogs";
 import { post } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useApi } from "@/lib/hooks";
+import { BIZ_TZ, dt } from "@/lib/format";
 
 const ACTIONS: [string, string, string][] = [["reboot", "Restart dish", "Restart the dish? Internet at this site stops for 2–5 minutes."],
   ["stow", "Stow (lay flat)", "Stow the dish? It lies flat and internet at this site STOPS until you unstow it. Use it before moving the dish or in a storm."],
@@ -18,7 +19,7 @@ function History({ t }: { t: any }) {
   const toast = useToast();
   if (error) return <ErrorState error={error} />;
   if (!data) return <div className="h-[560px] animate-pulse rounded-2xl bg-slate-100 dark:bg-white/5" aria-busy="true" />;
-  const map = (k: string, f = 1) => (data.series[k] ?? []).map((p: any) => ({ t: new Date(p.t).toLocaleString([], { day: "2-digit", hour: "2-digit" }), v: +(p.v / f).toFixed(2) }));
+  const map = (k: string, f = 1) => (data.series[k] ?? []).map((p: any) => ({ t: new Date(p.t).toLocaleString("en-GB", { day: "2-digit", hour: "2-digit", timeZone: BIZ_TZ }), v: +(p.v / f).toFixed(2) }));
   const m = t.latest_metrics || {};
   const act = async (what: string, ask: string) => {
     if (!(await confirmAction(ask))) return;
@@ -34,7 +35,7 @@ function History({ t }: { t: any }) {
           ["Obstructed", m.obstruction_percent != null && `${m.obstruction_percent}%`], ["State", m.state]] as const).map(([k, v]) => (
           <div key={k} className="rounded-lg bg-slate-50 p-2 dark:bg-white/5"><p className="text-slate-500">{k}</p><p className={`font-semibold ${k === "Obstructed" && m.obstruction_percent > t.obstruction_alert_percent ? "text-amber-600" : ""}`}>{v || "—"}</p></div>))}
       </div>
-      {last && <Alert tone={last.ok ? "success" : "error"} className="mb-3">Last action: {last.what} — {last.detail} ({new Date(last.at).toLocaleString()})</Alert>}
+      {last && <Alert tone={last.ok ? "success" : "error"} className="mb-3">Last action: {last.what} — {last.detail} ({dt(last.at)})</Alert>}
       <Lines data={map("latency_ms")} x="t" ys={[{ key: "v", color: "var(--chart-1)", name: "Latency ms" }]} height={180} />
       {data.series.downlink_throughput_bps && <Lines data={map("downlink_throughput_bps", 1e6)} x="t" ys={[{ key: "v", color: "#10B981", name: "Downlink Mbps" }]} height={160} />}
       {data.series.obstruction_percent && <Lines data={map("obstruction_percent")} x="t" ys={[{ key: "v", color: "#F59E0B", name: "Obstructed %" }]} height={140} />}

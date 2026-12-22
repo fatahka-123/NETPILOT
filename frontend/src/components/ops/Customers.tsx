@@ -12,7 +12,7 @@ import { confirmAction } from "@/components/Dialogs";
 import ResourcePage from "@/components/ResourcePage";
 import { Alert, Badge, Button, Card, Field, Input, Loading, Modal, PageHeader, Select, Table, Tabs, Textarea, useToast, Secret } from "@/components/ui";
 import { ApiError, api, post } from "@/lib/api";
-import { dt, kes, money } from "@/lib/format";
+import { clock, dt, kes, money } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 
 const LocationPicker = dynamic(() => import("@/components/LocationPicker"), { ssr: false, loading: () => <div className="h-72 animate-pulse rounded-xl bg-slate-100 dark:bg-white/5" /> });
@@ -364,7 +364,7 @@ function Traffic({ id }: { id: string }) {
         const s = (Date.now() - p.t) / 1000;
         up = Math.max(0, ((d.rx_bytes - p.rx) * 8) / s); down = Math.max(0, ((d.tx_bytes - p.tx) * 8) / s);
       }
-      setPts((x) => [...x.slice(-39), { t: new Date().toLocaleTimeString().slice(0, 8), download: +(down / 1e6).toFixed(2), upload: +(up / 1e6).toFixed(2) }]);
+      setPts((x) => [...x.slice(-39), { t: clock(new Date(), true), download: +(down / 1e6).toFixed(2), upload: +(up / 1e6).toFixed(2) }]);
     };
     tick();
     const t = setInterval(tick, 3000);
@@ -424,7 +424,7 @@ function FupTab({ c, onDone }: { c: any; onDone: () => void }) {
 
 export function FupProfiles() {
   return <ResourcePage title="FUP profiles" endpoint="/ops/fup-profiles/" canCreate canEdit createLabel="Add FUP profile"
-    extraHeader={<p className="mb-3 text-sm text-slate-500">Reusable fair-usage rules. Choose one for a customer on their FUP tab. After the limit, the customer runs at the slower plan's speed until the period starts afresh.</p>}
+    subtitle="Reusable fair-usage rules. Choose one for a customer on their FUP tab. After the limit, the customer runs at the slower plan's speed until the period starts afresh."
     columns={[{ key: "name", label: "Name" }, { key: "limit_value", label: "Limit", render: (p: any) => `${Number(p.limit_value)} ${p.unit}` },
       { key: "period", label: "Period", render: (p: any) => ({ day: "Per day", "7d": "Per 7 days", "30d": "Per 30 days" } as any)[p.period] }, { key: "switch_plan_name", label: "Then switch to" }]}
     fields={[{ name: "name", required: true }, { name: "limit_value", type: "number", required: true, label: "Limit" }, { name: "unit", type: "select", options: ["MB", "GB", "TB"] },

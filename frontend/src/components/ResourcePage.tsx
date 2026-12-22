@@ -8,7 +8,7 @@ import { confirmAction } from "@/components/Dialogs";
 import { Download, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, api, del, download, patch, post } from "@/lib/api";
-import { dt, title as titleCase } from "@/lib/format";
+import { dt, title as titleCase, toInput } from "@/lib/format";
 import { REFRESH_EVENT } from "@/lib/hooks";
 import { Alert, Badge, Button, Card, Column, DemoBadge, ErrorState, Field, Input, Loading, Modal, PageHeader, Pagination, Select, Table, Textarea, useToast } from "./ui";
 
@@ -22,7 +22,7 @@ export type RowAction<T> = { label: string; endpoint?: (row: T) => string; metho
 /** The small form a row action asks for: free text, or a pick-list loaded from the API, plus an optional date & time. */
 function ActionPrompt({ prompt, onSubmit }: { prompt: NonNullable<RowAction<any>["prompt"]>; onSubmit: (values: Record<string, string>) => void }) {
   const [value, setValue] = useState("");
-  const [when, setWhen] = useState(() => { const d = new Date(Date.now() + 864e5); d.setHours(9, 0, 0, 0); return new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16); });
+  const [when, setWhen] = useState(() => `${toInput(Date.now() + 864e5).slice(0, 10)}T09:00`);
   const [opts, setOpts] = useState<{ value: any; label: string }[] | null>(prompt.optionsFrom ? null : []);
   useEffect(() => {
     const src = prompt.optionsFrom;
@@ -31,7 +31,7 @@ function ActionPrompt({ prompt, onSubmit }: { prompt: NonNullable<RowAction<any>
       .catch(() => setOpts([]));
   }, [prompt.optionsFrom]);
   return (
-    <form onSubmit={(e) => { e.preventDefault(); onSubmit({ [prompt.field]: value, ...(prompt.when ? { [prompt.when.field]: new Date(when).toISOString() } : {}) }); }} className="space-y-4">
+    <form onSubmit={(e) => { e.preventDefault(); onSubmit({ [prompt.field]: value, ...(prompt.when ? { [prompt.when.field]: when } : {}) }); }} className="space-y-4">
       <Field label={prompt.label}>
         {prompt.optionsFrom
           ? (opts === null ? <Loading /> : opts.length
@@ -61,7 +61,7 @@ function FilterSelect({ f, value, onChange }: { f: NonNullable<Props<any>["filte
       .then((d: any) => setOpts((d.results ?? d).map((o: any) => ({ value: o[f.optionsFrom!.value || "id"], label: String(o[f.optionsFrom!.label] ?? o.id) }))))
       .catch(() => setOpts([]));
   }, [f.optionsFrom?.endpoint]);  // eslint-disable-line react-hooks/exhaustive-deps
-  return <Select aria-label={f.label} className="md:w-48" value={value} placeholder={`All ${f.label.toLowerCase()}`} options={f.options ?? opts} onChange={(e) => onChange(e.target.value)} />;
+  return <Select aria-label={f.label} className="md:w-48" value={value} placeholder={`All ${/^[A-Z0-9]{2,5}$/.test(f.label) ? f.label : f.label.toLowerCase()}`} options={f.options ?? opts} onChange={(e) => onChange(e.target.value)} />;
 }
 
 function OptionsSelect({ def, value, onChange }: { def: FieldDef; value: any; onChange: (v: any) => void }) {
@@ -109,7 +109,13 @@ function CustomerPicker({ value, onChange, required }: { value: any; onChange: (
 }
 
 export function ResourceForm({ fields, initial, onSubmit, submitLabel = "Save" }: { fields: FieldDef[]; initial?: any; onSubmit: (data: any) => Promise<void>; submitLabel?: string }) {
-  const [data, setData] = useState<any>(() => ({ ...(initial || {}) }));
+  // Date-and-time boxes can't show a stored time with its zone ("…+03:00"): turn it into the business's local time,
+  // otherwise the box opens empty and saving would wipe the date.
+  const [data, setData] = useState<any>(() => {
+    const d = { ...(initial || {}) };
+    for (const f of fields) if (f.type === "datetime-local" && d[f.name] && !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(String(d[f.name]))) d[f.name] = toInput(d[f.name]);
+    return d;
+  });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [general, setGeneral] = useState("");
   const [busy, setBusy] = useState(false);

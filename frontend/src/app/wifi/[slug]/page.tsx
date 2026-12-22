@@ -14,7 +14,7 @@ import { ArrowLeft, CheckCircle2, Clock, Gift, LayoutGrid, Loader2, MonitorSmart
 import { useParams, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { get, post } from "@/lib/api";
-import { kes, validKePhone } from "@/lib/format";
+import { dt, kes, validKePhone } from "@/lib/format";
 import { usePoll } from "@/lib/hooks";
 
 /** "30 Minutes", "1 Hour 30 Minutes", "1 Day", "7 Days", "1 Month" — from the package's purchased time. */
@@ -93,7 +93,7 @@ function Connected({ creds, loginUrl, dst, network, color }: { creds: Creds; log
         Code: <b className="tracking-wider">{creds.username}</b><br />
         Password: <b className="tracking-wider">{shown ? creds.password : "••••••"}</b> <button type="button" className="ml-1 text-xs font-bold underline" style={{ color }} onClick={() => setShown(!shown)}>{shown ? "Hide" : "Show"}</button>
       </div>
-      {creds.expires_at && <p className="text-[13px] text-slate-500">Valid until {new Date(creds.expires_at).toLocaleString("en-KE")}</p>}
+      {creds.expires_at && <p className="text-[13px] text-slate-500">Valid until {dt(creds.expires_at)}</p>}
       <p className="text-xs text-slate-500">Save this code — you can use it to reconnect on this hotspot until it expires.</p>
       {url ? <form ref={form} method="post" action={url}><input type="hidden" name="username" value={creds.username} /><input type="hidden" name="password" value={creds.password} /><input type="hidden" name="dst" value={dst || (typeof window !== "undefined" ? window.location.origin : "")} /><Pill type="submit" color={color}>Continue to the internet</Pill></form>
         : <Note tone="info">To get online: join the <b>{network || "NetPilot Wi-Fi"}</b> network. When the sign-in page opens (or after you type <b>wifi.login</b> in your browser), open the <b>Voucher</b> tab and enter the code above. It was also sent to you by SMS.</Note>}
@@ -447,7 +447,7 @@ function TvDialog({ loc, slug, color, guest, me, onGuest, onClose, refresh }: an
       </div>}
       {view === "waiting" && <div className="space-y-3 py-2 text-center"><Loader2 className="mx-auto h-9 w-9 animate-spin text-sky-400" /><p className="font-bold text-white">Check your phone</p><p className="text-[13px] text-slate-400">Enter your M-Pesa PIN. The TV connects as soon as the payment is confirmed.</p></div>}
       {view === "done" && pass && <div className="space-y-2 text-center"><CheckCircle2 className="mx-auto h-12 w-12 text-emerald-400" />
-        {pass.expires_at && <p className="text-[13px] text-slate-300">Until {new Date(pass.expires_at).toLocaleString("en-KE")}. Restart the TV&apos;s Wi-Fi if it doesn&apos;t connect within a minute.</p>}
+        {pass.expires_at && <p className="text-[13px] text-slate-300">Until {dt(pass.expires_at)}. Restart the TV&apos;s Wi-Fi if it doesn&apos;t connect within a minute.</p>}
         <Pill variant="dark" color={color} onClick={onClose}>Done</Pill></div>}
     </Dialog>
   );

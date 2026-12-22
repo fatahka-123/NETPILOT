@@ -1281,7 +1281,7 @@ class UsersDirectoryView(views.APIView):
         for c in qs[(page - 1) * size: page * size]:
             sub = next(iter(sorted(c.subscriptions.all(), key=lambda s: (s.status not in ("active", "grace"), -s.pk))), None)
             acct = getattr(sub, "pppoe", None) if sub else None
-            rows.append({"id": c.id, "username": acct.username if acct else c.account_number, "name": str(c), "balance": c.account_balance,
+            rows.append({"id": c.id, "username": acct.username if acct else c.account_number, "name": c.display_name, "account": c.account_number, "balance": c.account_balance,
                          "phone": c.user.phone, "email": c.user.email, "package": sub.package.name if sub else "",
                          "service_type": getattr(getattr(sub.package, "internet", None), "service_type", "") if sub else "",
                          "status": sub.status if sub else "no plan", "created_at": c.created_at,

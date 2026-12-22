@@ -2,6 +2,7 @@
 import ResourcePage, { dateCol, statusCol } from "@/components/ResourcePage";
 import { Badge, Button } from "@/components/ui";
 import { download } from "@/lib/api";
+import { toInput } from "@/lib/format";
 
 export default function Incidents() {
   return <ResourcePage title="Incidents & planned maintenance" subtitle="Smart outage communication: affected subscribers are identified and notified automatically." endpoint="/network/incidents/" canCreate canEdit
@@ -14,5 +15,5 @@ export default function Incidents() {
       { label: "Notify", endpoint: (i: any) => `/network/incidents/${i.id}/notify/` }]}
     fields={[{ name: "title", required: true }, { name: "description", type: "textarea" }, { name: "severity", type: "select", options: ["minor", "major", "critical"] }, { name: "status", type: "select", options: ["investigating", "identified", "monitoring", "resolved"] }, { name: "is_planned", type: "checkbox", label: "Planned maintenance" }, { name: "is_public", type: "checkbox", label: "Show on status page" },
       { name: "started_at", type: "datetime-local", required: true }, { name: "expected_resolution_at", type: "datetime-local" }, { name: "affected_zones", type: "json", hint: "Zone IDs" }, { name: "affected_routers", type: "json", hint: "Router IDs" }, { name: "affected_nodes", type: "json", hint: "Node IDs" }, { name: "root_cause", type: "textarea" }]}
-    defaults={{ is_public: true, status: "investigating", severity: "minor", started_at: new Date().toISOString().slice(0, 16) }} />;
+    defaults={{ is_public: true, status: "investigating", severity: "minor", started_at: toInput() }} />;
 }

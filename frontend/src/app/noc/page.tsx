@@ -5,7 +5,7 @@ import { useState } from "react";
 import { Lines } from "@/components/Charts";
 import { Badge, Card, DemoBadge, Loading, PageHeader, Stat, Table, useToast } from "@/components/ui";
 import { post } from "@/lib/api";
-import { dt, mbps } from "@/lib/format";
+import { clock, dt, mbps } from "@/lib/format";
 import { useApi, useLiveSocket } from "@/lib/hooks";
 import { useNocHref } from "@/lib/portalLinks";
 import { useRouter } from "next/navigation";
@@ -35,7 +35,7 @@ export default function NOC() {
   // Refreshed by the portal-wide 15-second auto-refresh (and live socket events).
   if (ov.loading) return <Loading />;
   const o = ov.data;
-  const latency = (sl.data?.series?.latency_ms ?? []).map((p: any) => ({ t: new Date(p.t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }), latency: +p.v.toFixed(1) }));
+  const latency = (sl.data?.series?.latency_ms ?? []).map((p: any) => ({ t: clock(p.t), latency: +p.v.toFixed(1) }));
   return (
     <div>
       <PageHeader title="Network overview" subtitle="Auto-refreshes every 30 s; live events stream over WebSocket." actions={<><DemoBadge show={o.simulated} label="Includes simulated metrics" /><button className="link text-sm disabled:opacity-50" disabled={polling} onClick={pollAll}>{polling ? "Polling routers…" : "Poll all routers now"}</button></>} />

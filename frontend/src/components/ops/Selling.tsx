@@ -12,7 +12,7 @@ import { api, post } from "@/lib/api";
 import { BindingTools, ImportCsv } from "./Favorites";
 import { AgentSalesReport } from "./Vouchers";
 import { useAuth } from "@/lib/auth";
-import { dt, kes, num, money, moneyText } from "@/lib/format";
+import { dt, kes, num, money, moneyText, toInput } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 
 const CoverageMap = dynamic(() => import("@/components/CoverageMap"), { ssr: false, loading: () => <div className="h-[420px] animate-pulse rounded-2xl bg-slate-100 dark:bg-white/5" /> });
@@ -209,7 +209,7 @@ export function Compensate() {
   const [run, setRun] = useState<any>(null);
   const [k, setK] = useState(0);
   const preview = async () => { try { setRun(await post("/ops/compensations/", { ...f, router: f.router || null })); } catch (e) { toast(err(e), "error"); } };
-  const quick = (h: number) => { const end = new Date(); const start = new Date(end.getTime() - h * 3600e3); const iso = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16); setF({ ...f, outage_start: iso(start), outage_end: iso(end), minutes: h * 60 }); };
+  const quick = (h: number) => { const end = new Date(); const start = new Date(end.getTime() - h * 3600e3); const iso = (d: Date) => toInput(d); setF({ ...f, outage_start: iso(start), outage_end: iso(end), minutes: h * 60 }); };
   return (
     <div className="space-y-6">
       <PageHeader title="Compensate users" subtitle="After an outage, add the lost time to everyone it affected. Limited to the outage length (+1 hour, max 3 days) and recorded with your reason." />
