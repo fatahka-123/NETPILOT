@@ -156,13 +156,21 @@ def validate(links, mode, main, ports=None):
         raise ValueError("Choose how to use the links: share the load or backup only.")
     if not 2 <= len(links) <= MAX_LINKS:
         raise ValueError(f"Tick at least two ports that have an internet link plugged in (at most {MAX_LINKS}).")
-    seen = set()
+    seen, gateways = set(), {}
     known = {p["name"]: p for p in (ports or [])}
     for l in links:
         port, gw = str(l.get("port") or "").strip(), str(l.get("gateway") or "").strip()
         if not port or port in seen:
             raise ValueError("Each port can be used once.")
         seen.add(port)
+        # Two identical modems (e.g. two Starlink kits on factory settings) both use 192.168.1.1: the router can't tell
+        # them apart, so all traffic would leave through one of them and switching over would not work.
+        if gw and gw.split("%")[0] in gateways:
+            raise ValueError(f"{gateways[gw.split('%')[0]]} and {port} both use the gateway {gw.split('%')[0]}, so the "
+                             f"router can't tell the two lines apart. Give one modem a different network (for Starlink: "
+                             f"turn on Bypass mode in the Starlink app, or put a small router between the kit and this "
+                             f"port), then click Refresh ports.")
+        gateways[gw.split("%")[0]] = port
         if not re.fullmatch(r"[A-Za-z0-9_.@<>-]{1,60}", port):
             raise ValueError(f"'{port}' isn't a port name.")
         if not gw or not re.fullmatch(r"[A-Za-z0-9_.:%-]{1,60}", gw):

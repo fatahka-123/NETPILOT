@@ -447,3 +447,9 @@ def test_older_site_agents_get_no_timer_and_new_ones_do(seeded):
     report(3)
     c.post(_url(r, "on"), {"mode": "share", "links": links}, format="json")
     assert "system/scheduler" in sent_paths()
+
+
+def test_two_identical_modems_are_refused_with_a_clear_way_out():
+    same = [{"port": "ether1", "gateway": "192.168.1.1"}, {"port": "ether2", "gateway": "192.168.1.1"}]
+    with pytest.raises(ValueError, match="both use the gateway 192.168.1.1.*Bypass mode"):
+        lb.validate(same, "share", None)
