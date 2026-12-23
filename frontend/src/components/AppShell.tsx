@@ -350,8 +350,10 @@ export default function AppShell({ nav, children, portal, allow, favourites = []
   // A page this account's role doesn't cover (typed address, old bookmark): say so clearly instead of showing errors.
   const all = nav.flatMap((g) => g.items);
   const root = all.reduce((r, i) => (i.href.length < r.length ? i.href : r), all[0]?.href ?? "/");
-  const page = all.filter((i) => path === i.href || (i.href !== root && path.startsWith(i.href + "/")))
-    .sort((a, b) => b.href.length - a.href.length)[0];
+  // Menu links can carry ?period=… etc.: compare the page part only (otherwise a broader page's rule applied).
+  const bare = (h: string) => h.split("?")[0];
+  const page = all.filter((i) => path === bare(i.href) || (i.href !== root && path.startsWith(bare(i.href) + "/")))
+    .sort((a, b) => bare(b.href).length - bare(a.href).length)[0];
   const blocked = !!page?.code && !allowed(page.code);
   const firstAllowed = visible[0]?.items[0];
   const collapsible = all.length > COLLAPSE_AT;

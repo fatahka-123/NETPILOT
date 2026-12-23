@@ -184,7 +184,14 @@ def dashboard(router_id=None):
 
 
 def data_usage(period="daily", router=None, service=None, order="highest", q=""):
-    """Per-user data use for today / this week / this month."""
+    """Per-user data use for today / this week (since Monday) / this month.
+
+    Home customers: the usage readings taken in the period. Wi-Fi: every sign-in that was active during the period
+    (one row per code). Routers report a Wi-Fi sign-in's running total, so a sign-in that began before the period
+    counts all of its data."""
+    from django.db.models import Q
+
+    from apps.accounts.validators import phone_search_part
     from apps.hotspot.models import HotspotSession
     from apps.network.models import UsageRecord
 
@@ -201,33 +208,51 @@ def data_usage(period="daily", router=None, service=None, order="highest", q="")
             u = u.filter(subscription__pppoe__router=router)
         if service:
             u = u.filter(subscription__package__internet__service_type=service)
-        for r in (u.values("subscription", "subscription__pppoe__username", "subscription__customer__user__first_name",
-                           "subscription__customer__user__last_name", "subscription__pppoe__router__name",
+        for r in (u.values("subscription", "subscription__customer_id", "subscription__pppoe__username", "subscription__customer__user__first_name",
+                           "subscription__customer__user__last_name", "subscription__customer__user__phone", "subscription__pppoe__router__name",
                            "subscription__package__name", "subscription__package__internet__service_type", "subscription__status")
                   .annotate(dl=Sum("bytes_in"), ul=Sum("bytes_out"))):
-            rows.append({"username": r["subscription__pppoe__username"] or f"plan {r['subscription']}",
+            rows.append({"username": r["subscription__pppoe__username"] or f"plan {r['subscription']}", "kind": "plan",
+                         "customer_id": r["subscription__customer_id"],
                          "name": f"{r['subscription__customer__user__first_name'] or ''} {r['subscription__customer__user__last_name'] or ''}".strip(),
+                         "phone": r["subscription__customer__user__phone"] or "",
                          "router": r["subscription__pppoe__router__name"] or "", "type": r["subscription__package__internet__service_type"] or "pppoe",
                          "plan": r["subscription__package__name"], "status": r["subscription__status"],
                          "download": int(r["dl"] or 0), "upload": int(r["ul"] or 0)})
     if service in (None, "", "hotspot"):
-        h = HotspotSession.objects.filter(started_at__gte=start)
+        # Active at any time in the period (a code that started yesterday and is used today counts today).
+        h = HotspotSession.objects.filter(Q(started_at__gte=start) | Q(ended_at__gte=start) | Q(status="active", expires_at__gte=start))
         if router:
             h = h.filter(location__router=router)
-        for r in (h.values("voucher__code", "phone", "location__router__name", "voucher__product__name")
-                  .annotate(a=Sum("bytes_in"), b=Sum("bytes_out"))):
-            rows.append({"username": r["voucher__code"] or "free time", "name": r["phone"] or "", "router": r["location__router__name"] or "",
-                         "type": "hotspot", "plan": r["voucher__product__name"] or "", "status": "",
-                         "download": int(r["b"] or 0), "upload": int(r["a"] or 0)})
+        groups = {}
+        for x in h.select_related("voucher__product", "location__router"):
+            key = x.voucher_id or f"free:{x.phone or x.mac_address}"
+            g = groups.setdefault(key, {"username": x.voucher.code if x.voucher else "free time", "kind": "wifi", "customer_id": None,
+                                        "name": "", "phone": x.phone or (x.voucher.phone if x.voucher else "") or "",
+                                        "router": getattr(x.location.router, "name", "") or x.location.name, "type": "hotspot",
+                                        "plan": x.voucher.product.name if x.voucher else "Free time", "status": "",
+                                        "download": 0, "upload": 0, "devices": set()})
+            g["download"] += int(x.bytes_out or 0)  # MikroTik counts from the router's side: bytes-out = sent to the phone
+            g["upload"] += int(x.bytes_in or 0)
+            if x.mac_address:
+                g["devices"].add(x.mac_address)
+            if x.status == "active":
+                g["status"] = "online"
+        for g in groups.values():
+            g["devices"] = len(g["devices"])
+            g["status"] = g["status"] or "offline"
+            rows.append(g)
     for r in rows:
         r["total"] = r["download"] + r["upload"]
     if q:
-        rows = [r for r in rows if q.lower() in (r["username"] + r["name"]).lower()]
+        needle, ph = q.lower().strip(), phone_search_part(q)
+        rows = [r for r in rows if needle in f"{r['username']} {r['name']} {r['phone']} {r['plan']}".lower() or (ph and ph in (r["phone"] or ""))]
     key = {"highest": lambda r: -r["total"], "lowest": lambda r: r["total"], "downloaders": lambda r: -r["download"],
            "uploaders": lambda r: -r["upload"], "username": lambda r: r["username"]}.get(order, lambda r: -r["total"])
     rows.sort(key=key)
-    return {"period": period, "since": start, "results": rows[:1000],
-            "totals": {"download": sum(r["download"] for r in rows), "upload": sum(r["upload"] for r in rows)}}
+    return {"period": period, "since": start, "until": now, "results": rows[:2000], "count": len(rows),
+            "totals": {"download": sum(r["download"] for r in rows), "upload": sum(r["upload"] for r in rows),
+                       "users": len(rows), "home": sum(1 for r in rows if r["kind"] == "plan"), "wifi": sum(1 for r in rows if r["kind"] == "wifi")}}
 
 
 def income_overview(granularity="daily", service=None, router=None):

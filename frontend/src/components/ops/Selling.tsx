@@ -7,10 +7,11 @@ import { Suspense, useEffect, useState } from "react";
 import ResourcePage, { dateCol, statusCol } from "@/components/ResourcePage";
 import TabbedPage from "@/components/TabbedPage";
 import { confirmAction } from "@/components/Dialogs";
-import { Alert, Badge, Button, Card, ErrorState, Field, Input, Loading, Modal, PageHeader, Select, Stat, Table, Textarea, useToast } from "@/components/ui";
+import { Alert, Badge, Button, Card, ErrorState, Field, Input, Loading, Modal, PageHeader, Pagination, Select, Stat, Table, Textarea, useToast } from "@/components/ui";
 import { api, post } from "@/lib/api";
 import { BindingTools, ImportCsv } from "./Favorites";
 import { AgentSalesReport } from "./Vouchers";
+import { CodeHistory } from "./Activation";
 import { useAuth } from "@/lib/auth";
 import { dt, kes, num, money, moneyText, toInput } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
@@ -29,28 +30,65 @@ function DataUsageInner() {
   const period = sp.get("period") || "daily";
   const [type, setType] = useState("");
   const [order, setOrder] = useState("highest");
+  const [router, setRouter] = useState("");
   const [q, setQ] = useState("");
-  const { data, loading, error, reload } = useApi<any>(`/ops/reports/data-usage/?period=${period}&order=${order}${type ? `&type=${type}` : ""}${q ? `&q=${encodeURIComponent(q)}` : ""}`, [period, type, order, q]);
+  const [qq, setQq] = useState("");
+  const [page, setPage] = useState(1);
+  const [size, setSize] = useState(20);
+  const [history, setHistory] = useState<string | null>(null);
+  const { can } = useAuth();
+  const seeCustomers = can("customers.view") || can("subscriptions.view");
+  useEffect(() => { const t = setTimeout(() => { setQq(q.trim()); setPage(1); }, 400); return () => clearTimeout(t); }, [q]);  // no reload on every key
+  useEffect(() => setPage(1), [period, type, order, router]);
+  const qs = new URLSearchParams(Object.entries({ period, order, type, router, q: qq }).filter(([, v]) => v) as any).toString();
+  const { data, loading, error, reload } = useApi<any>(`/ops/reports/data-usage/?${qs}`, [qs]);
+  const routers = useApi<any>("/network/router-choices/");
+  const rows: any[] = data?.results || [];
+  const shown = rows.slice((page - 1) * size, page * size);
+  const day = (d: string) => new Date(d).toLocaleDateString("en-KE", { weekday: "short", day: "numeric", month: "short", timeZone: "Africa/Nairobi" });
+  const range = data ? (period === "daily" ? `Today, ${day(data.since)}` : `${day(data.since)} – today`) : "";
+  const TYPE: Record<string, string> = { pppoe: "PPPoE", static: "Static", hotspot: "Wi-Fi" };
+  const csv = () => {
+    const head = ["user", "name", "phone", "router", "type", "plan", "upload_bytes", "download_bytes", "total_bytes"];
+    const body = rows.map((r) => [r.username, r.name, r.phone, r.router, TYPE[r.type] || r.type, r.plan, r.upload, r.download, r.total]
+      .map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(","));
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([[head.join(","), ...body].join("\n")], { type: "text/csv" }));
+    a.download = `data-usage-${period}-${new Date().toISOString().slice(0, 10)}.csv`; a.click();
+  };
   return (
     <div>
-      <PageHeader title={`${period[0].toUpperCase()}${period.slice(1)} data usage`} subtitle="How much each customer downloaded and uploaded." />
+      <PageHeader title={`${period[0].toUpperCase()}${period.slice(1)} data usage`} subtitle={`How much each customer downloaded and uploaded${range ? ` · ${range}` : ""}.`}
+        actions={<div className="flex gap-2"><Button variant="outline" onClick={csv} disabled={!rows.length}>CSV</Button><Button variant="outline" onClick={reload}>Refresh</Button></div>} />
       <div className="mb-4 flex flex-wrap gap-2">
-        {["daily", "weekly", "monthly"].map((p) => <Button key={p} size="sm" href={`/admin/ops/data-usage?period=${p}`} variant={p === period ? "primary" : "outline"}>{p}</Button>)}
-        <div className="w-40"><Select aria-label="Type" value={type} onChange={(e) => setType(e.target.value)} options={[{ value: "", label: "All types" }, { value: "hotspot", label: "Hotspot" }, { value: "pppoe", label: "PPPoE" }, { value: "static", label: "Static" }]} /></div>
-        <div className="w-44"><Select aria-label="Sort" value={order} onChange={(e) => setOrder(e.target.value)} options={[{ value: "highest", label: "Highest usage" }, { value: "lowest", label: "Lowest usage" }, { value: "downloaders", label: "Top downloaders" }, { value: "uploaders", label: "Top uploaders" }, { value: "username", label: "By name" }]} /></div>
-        <div className="ml-auto w-56"><Input placeholder="Search user…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+        {["daily", "weekly", "monthly"].map((p) => <Button key={p} size="sm" href={`/admin/ops/data-usage?period=${p}`} variant={p === period ? "primary" : "outline"}>{p === "daily" ? "Today" : p === "weekly" ? "This week" : "This month"}</Button>)}
+        <div className="w-36"><Select aria-label="Type" value={type} onChange={(e) => setType(e.target.value)} options={[{ value: "", label: "All types" }, { value: "hotspot", label: "Wi-Fi" }, { value: "pppoe", label: "PPPoE" }, { value: "static", label: "Static" }]} /></div>
+        <div className="w-44"><Select aria-label="Router" value={router} onChange={(e) => setRouter(e.target.value)} options={[{ value: "", label: "All routers" }, ...(routers.data?.results || []).map((r: any) => ({ value: String(r.id), label: r.name }))]} /></div>
+        <div className="w-44"><Select aria-label="Sort" value={order} onChange={(e) => setOrder(e.target.value)} options={[{ value: "highest", label: "Highest usage" }, { value: "lowest", label: "Lowest usage" }, { value: "downloaders", label: "Top downloaders" }, { value: "uploaders", label: "Top uploaders" }, { value: "username", label: "By username" }]} /></div>
+        <div className="w-28"><Select aria-label="Rows per page" value={String(size)} onChange={(e) => { setSize(+e.target.value); setPage(1); }} options={["20", "50", "100"].map((n) => ({ value: n, label: `Show ${n}` }))} /></div>
+        <div className="ml-auto w-64"><Input placeholder="Search name, phone, login, code…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
       </div>
       {loading && !data ? <Loading /> : error ? <ErrorState error={error} retry={reload} /> : (<>
-        <div className="mb-4 grid gap-4 sm:grid-cols-3">
+        <div className="mb-4 grid gap-4 sm:grid-cols-4">
           <Stat label="Downloaded" value={bytes(data.totals.download)} /><Stat label="Uploaded" value={bytes(data.totals.upload)} tone="green" />
-          <Stat label="Users" value={num(data.results.length)} tone="slate" />
+          <Stat label="Home customers" value={num(data.totals.home ?? 0)} tone="slate" /><Stat label="Wi-Fi codes" value={num(data.totals.wifi ?? 0)} tone="amber" />
         </div>
-        <Card><Table rows={data.results.map((r: any, i: number) => ({ id: i, ...r }))} empty="No usage recorded for this period yet." columns={[
-          { key: "username", label: "User", render: (r: any) => <span className="font-mono text-xs">{r.username}</span> }, { key: "name", label: "Name / phone" },
-          { key: "router", label: "Router" }, { key: "type", label: "Type" }, { key: "plan", label: "Plan" },
+        <Card title={`${num(data.count ?? rows.length)} users`}><Table rows={shown.map((r: any, i: number) => ({ id: `${page}-${i}`, ...r }))} empty="No usage recorded for this period yet." columns={[
+          { key: "username", label: "User", render: (r: any) => <span className="font-mono text-xs">{r.username}</span> },
+          { key: "name", label: "Name / phone", render: (r: any) => r.customer_id && seeCustomers ? <Link className="link" href={`/admin/customers/${r.customer_id}`} onClick={(e) => e.stopPropagation()}>{r.name || r.phone}</Link> : (r.name || r.phone || "—") },
+          { key: "router", label: "Router" }, { key: "type", label: "Type", render: (r: any) => TYPE[r.type] || r.type }, { key: "plan", label: "Plan" },
           { key: "upload", label: "Upload", render: (r: any) => bytes(r.upload) }, { key: "download", label: "Download", render: (r: any) => bytes(r.download) },
-          { key: "total", label: "Total", render: (r: any) => <b>{bytes(r.total)}</b> }]} /></Card>
+          { key: "total", label: "Total", render: (r: any) => <b>{bytes(r.total)}</b> },
+          { key: "share", label: "Share", render: (r: any) => { const t = data.totals.download + data.totals.upload; const pc = t ? (r.total / t) * 100 : 0;
+            return <div className="flex items-center gap-2"><div className="h-1.5 w-16 rounded bg-slate-100 dark:bg-white/10"><div className="h-1.5 rounded bg-electric-500" style={{ width: `${Math.min(100, pc)}%` }} /></div><span className="text-xs">{pc.toFixed(pc < 1 && pc > 0 ? 1 : 0)}%</span></div>; } }]}
+          detailActions={(r: any) => <>
+            {r.customer_id && seeCustomers && <Button size="sm" href={`/admin/customers/${r.customer_id}`}>View customer</Button>}
+            {r.kind === "wifi" && r.username !== "free time" && seeCustomers && <Button size="sm" variant="outline" onClick={() => setHistory(r.username)}>Code history</Button>}
+          </>} />
+          <Pagination page={page} count={rows.length} pageSize={size} onPage={setPage} />
+        </Card>
+        <p className="mt-2 text-xs text-slate-500">Wi-Fi: every code used during the period, with all the data of its sign-ins (routers report a sign-in's running total). Home customers: data measured in the period.</p>
       </>)}
+      <CodeHistory code={history} onClose={() => setHistory(null)} />
     </div>
   );
 }
