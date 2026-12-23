@@ -653,6 +653,23 @@ class TrialsView(_Base):
 
 
 # ------------------------------------------------------------------------------------------ plans under FUP
+def fup_switch_problem(switch_plan, plan):
+    """Why `plan` can't fall back to `switch_plan` when its data runs out (None = fine): the fallback must be the same
+    kind of service and slower, otherwise heavy users would get more speed (or a different service) instead of less."""
+    if not switch_plan or not plan:
+        return None
+    if switch_plan.pk == plan.pk:
+        return f"{plan.name} can't switch to itself."
+    if _kind_of(switch_plan) != _kind_of(plan):
+        return (f"{plan.name} is a {_kind_of(plan)} plan but the plan to switch to ({switch_plan.name}) is "
+                f"{_kind_of(switch_plan)}. Pick a slower {_kind_of(plan)} plan.")
+    a, b = getattr(switch_plan, "internet", None), getattr(plan, "internet", None)
+    if a and b and a.download_mbps >= b.download_mbps:
+        return (f"The plan to switch to ({switch_plan.name}, {a.download_mbps:g} Mbps) must be slower than "
+                f"{plan.name} ({b.download_mbps:g} Mbps). Otherwise heavy users would get the same or more speed.")
+    return None
+
+
 class FupPlansView(_Base):
     def get(self, request):
         self.can_view()
@@ -673,6 +690,10 @@ class FupPlansView(_Base):
 
         f = get_object_or_404(FupProfile, pk=request.data.get("profile"))
         ids = [int(x) for x in (request.data.get("plans") or []) if str(x).isdigit()]
+        for p in Product.objects.filter(pk__in=ids).select_related("internet"):
+            why = fup_switch_problem(f.switch_plan, p)
+            if why:
+                raise ValidationError({"plans": why})
         InternetPackage.objects.filter(fup_profile=f).exclude(product_id__in=ids).update(fup_profile=None)
         n = InternetPackage.objects.filter(product_id__in=ids, product__category__in=("internet", "hotspot")).update(fup_profile=f)
         audit("ops.fup_plans_set", category="catalog", target=f, metadata={"plans": ids})

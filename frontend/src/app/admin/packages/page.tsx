@@ -1,4 +1,5 @@
 "use client";
+import { validity } from "@/components/plans";
 import ResourcePage from "@/components/ResourcePage";
 import TabbedPage from "@/components/TabbedPage";
 import { Badge } from "@/components/ui";
@@ -14,7 +15,7 @@ export default function Packages() {
     { value: "products", label: "Products & packages", render: () => <ResourcePage title="Products" endpoint="/catalog/products/" canCreate={m} canEdit={m} createLabel="New product"
       filters={[{ name: "category", label: "Category", options: CATEGORIES }, { name: "audience", label: "Audience", options: ["all", "residential", "business", "institutional", "student", "gaming"] }, { name: "billing_period", label: "Period", options: ["hour", "day", "week", "month", "quarter", "year", "once"] }]}
       columns={[{ key: "name", label: "Name", render: (p: any) => <span><span className="font-medium">{p.name}</span><span className="block font-mono text-xs text-slate-500">{p.code}</span></span> },
-        { key: "category", label: "Category", render: (p: any) => <Badge tone="blue">{p.category}</Badge> }, { key: "price", label: "Price", render: (p: any) => `${kes(p.price)}/${p.billing_period}` },
+        { key: "category", label: "Category", render: (p: any) => <Badge tone="blue">{p.category}</Badge> }, { key: "price", label: "Price", render: (p: any) => p.category === "hotspot" && p.duration_minutes ? `${kes(p.price)} · ${validity(p.duration_minutes)}` : `${kes(p.price)}/${p.billing_period}` },
         { key: "internet", label: "Speed", render: (p: any) => p.internet ? `${Number(p.internet.download_mbps)}/${Number(p.internet.upload_mbps)} Mbps${p.internet.fup_threshold_gb ? ` · FUP ${p.internet.fup_threshold_gb}GB` : ""}` : "—" },
         { key: "is_active", label: "Status", render: (p: any) => <Badge>{p.is_active ? "active" : "offline"}</Badge> }]}
       defaults={{ is_active: true, is_public: true, billing_type: "recurring", billing_period: "month", currency: "KES" }}

@@ -1356,6 +1356,27 @@ class FupProfileViewSet(NetPilotViewSet):
     view_code = "customers.view"
     manage_code = "customers.manage"
 
+    def _check(self, serializer, instance=None):
+        from apps.catalog.plans_api import _kind_of, fup_switch_problem
+
+        sw = serializer.validated_data.get("switch_plan", getattr(instance, "switch_plan", None))
+        st = serializer.validated_data.get("service_type", getattr(instance, "service_type", ""))
+        if sw and st and _kind_of(sw) != st:
+            raise ValidationError({"switch_plan": f"{sw.name} isn't a {st} plan. Pick a slower plan of the same type."})
+        if instance is not None:
+            for i in instance.plans.select_related("product__internet"):
+                why = fup_switch_problem(sw, i.product)
+                if why:
+                    raise ValidationError({"switch_plan": why})
+
+    def perform_create(self, serializer):
+        self._check(serializer)
+        super().perform_create(serializer)
+
+    def perform_update(self, serializer):
+        self._check(serializer, serializer.instance)
+        super().perform_update(serializer)
+
 
 class CustomerFormOptionsView(views.APIView):
     """Everything the Add / Edit / Recharge forms choose from."""

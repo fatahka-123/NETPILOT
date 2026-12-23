@@ -21,9 +21,10 @@ const ALL_APPS: [string, string][] = [["whatsapp", "WhatsApp"], ["facebook", "Fa
 const SOCIAL_APPS: [string, string][] = [["whatsapp", "WhatsApp"], ["facebook", "Facebook & Messenger"], ["instagram", "Instagram"], ["tiktok", "TikTok"], ["youtube", "YouTube"], ["x", "X (Twitter)"], ["telegram", "Telegram"]];
 const VALIDITY_UNITS: [string, number][] = [["Mins", 1], ["Hrs", 60], ["Days", 1440], ["Months", 43200]];
 
+const ONE: Record<string, string> = { Mins: "Min", Hrs: "Hr", Days: "Day", Months: "Month" };
 export function validity(min: number) {
   if (!min) return "—";
-  for (const [l, m] of [...VALIDITY_UNITS].reverse()) if (min % m === 0) return `${min / m} ${l}`;
+  for (const [l, m] of [...VALIDITY_UNITS].reverse()) if (min % m === 0) return `${min / m} ${min / m === 1 ? ONE[l] : l}`;
   return `${min} Mins`;
 }
 function split(min: number, units: [string, number][]): [number | "", number] {
@@ -255,6 +256,9 @@ function PlanForm({ kind, plan, meta, routers, onDone }: { kind: Kind; plan?: an
   const [vNum, vUnit] = split(plan?.minutes || 0, VALIDITY_UNITS);
   const [tNum, tUnit] = split(plan?.time_limit_minutes || 0, [["Mins", 1], ["Hrs", 60]]);
   const dataMb = plan?.data_cap_mb || 0;
+  // Hotspot plans are sold at a router's Wi-Fi venue: only routers that have one can be picked.
+  const locs = useApi<any>(kind === "hotspot" ? "/hotspot/locations/?page_size=200" : null, [kind]);
+  const hsRouterIds = new Set<string>((locs.data?.results || []).map((l: any) => String(l.router)).filter((x: string) => x && x !== "null"));
   const [f, setF] = useState<any>(() => ({
     is_active: plan ? plan.is_active : true, self_purchase: plan ? plan.self_purchase : true, is_featured: plan?.is_featured ?? false,
     popular_label: plan?.popular_label || "", tv_combo: plan?.tv_combo ?? false, radius_plan: plan ? plan.radius_plan : true, name: plan?.name || "",
@@ -336,7 +340,9 @@ function PlanForm({ kind, plan, meta, routers, onDone }: { kind: Kind; plan?: an
         <Row label="Plan Validity"><div className="flex gap-2"><Input aria-label="Plan Validity" required type="number" min={1} value={f.v_num} onChange={(e) => set("v_num", e.target.value)} />
           <Select aria-label="Validity unit" className="!w-32" value={String(f.v_unit)} onChange={(e) => set("v_unit", Number(e.target.value))} options={VALIDITY_UNITS.map(([l, m]) => ({ value: String(m), label: l }))} /></div></Row>
         <Row label="Router Name" help={kind === "hotspot" ? "The plan is sold at this router's hotspot venue." : "The router this plan is on. Leave empty for every router."}>
-          <Select aria-label="Router Name" value={f.router} onChange={(e) => set("router", e.target.value)} placeholder="Select Routers" options={routerOptions(routers)} /></Row>
+          <Select aria-label="Router Name" value={f.router} onChange={(e) => set("router", e.target.value)} placeholder="Select Routers"
+            options={kind === "hotspot" ? routerOptions(routers).filter((o: any) => hsRouterIds.has(o.value) || o.value === String(f.router || "")) : routerOptions(routers)} />
+          {kind === "hotspot" && locs.data && !hsRouterIds.size && <p className="mt-1 text-xs text-amber-600">No router has a Wi-Fi venue yet. Add one in Hotspot → Locations first.</p>}</Row>
         {kind === "pppoe" && <>
           <Row label="Active IP Pool" help={pools.data?.note ? `Couldn't read the router's pools (${pools.data.note}); type the pool name.` : undefined}>
             {pools.data?.pools?.length ? <Select aria-label="Active IP Pool" value={f.active_pool} onChange={(e) => set("active_pool", e.target.value)} placeholder="Select Pool" options={poolOpts(f.active_pool)} />
@@ -592,7 +598,8 @@ export function FupPage() {
         try {
           const body = { name: edit.name, limit_value: edit.limit_value, unit: edit.unit, period: edit.period, router: edit.router || null, service_type: edit.service_type, switch_plan: edit.switch_plan, is_active: !!edit.is_active };
           const f = edit.id ? await api<any>(`/ops/fup-profiles/${edit.id}/`, { method: "PATCH", json: body }) : await post("/ops/fup-profiles/", body);
-          await post("/catalog/plans/fup/", { profile: f.id, plans: edit.plan_under ? [edit.plan_under] : [] });
+          try { await post("/catalog/plans/fup/", { profile: f.id, plans: edit.plan_under ? [edit.plan_under] : [] }); }
+          catch (x) { if (!edit.id) await del(`/ops/fup-profiles/${f.id}/`).catch(() => null); throw x; }
           setEdit(null); profiles.reload(); fupPlans.reload(); toast("Saved", "success");
         } catch (x) { toast(err(x), "error"); }
       }}>
@@ -650,6 +657,7 @@ export function SchedulePlans() {
   const { can } = useAuth();
   const o = useOptions();
   const t = useTable(o.rows, (r) => `${r.name} ${r.router}`, 20);
+  const edit = can("hotspot.manage");  // others see the schedules but can't change them
   if (o.error) return <ErrorState error={o.error} retry={o.reload} />;
   if (!o.data) return <Loading />;
   const save = async (rows: any[]) => { try { o.saved(await post("/catalog/plans/options/", { what: "schedule", rows: rows.map((r) => ({ id: r.id, visible_from: r.visible_from || null, visible_until: r.visible_until || null, visible_days: r.visible_days || "" })) })); toast("Schedules saved", "success"); } catch (e) { toast(err(e), "error"); } };
@@ -667,9 +675,9 @@ export function SchedulePlans() {
       {t.controls([20, 50, 100])}
       <div className="overflow-x-auto"><table className="w-full" data-testid="schedule-table"><thead><tr><Th>Plan Name</Th><Th>Router</Th><Th>Price</Th><Th>Validity</Th><Th>Visible From</Th><Th>Visible Until</Th><Th>Days</Th><Th>Status</Th></tr></thead>
         <tbody>{t.slice.map((r: any) => <tr key={r.id}><Td className="font-medium">{r.name}</Td><Td>{r.router}</Td><Td>{Number(r.price)}</Td><Td>{validity(r.minutes)}</Td>
-          <Td><Input aria-label={`Visible from ${r.name}`} type="time" className="!py-1" value={r.visible_from?.slice(0, 5) || ""} onChange={(e) => o.set(r.id, "visible_from", e.target.value)} /></Td>
-          <Td><Input aria-label={`Visible until ${r.name}`} type="time" className="!py-1" value={r.visible_until?.slice(0, 5) || ""} onChange={(e) => o.set(r.id, "visible_until", e.target.value)} /></Td>
-          <Td><div className="flex w-max gap-0.5">{DAYS.map(([k, l]) => { const on = (r.visible_days || "").includes(k); return <button key={k} type="button" aria-pressed={on} aria-label={`${DAY_NAME[k]} ${r.name}`}
+          <Td><Input aria-label={`Visible from ${r.name}`} type="time" className="!py-1" disabled={!edit} value={r.visible_from?.slice(0, 5) || ""} onChange={(e) => o.set(r.id, "visible_from", e.target.value)} /></Td>
+          <Td><Input aria-label={`Visible until ${r.name}`} type="time" className="!py-1" disabled={!edit} value={r.visible_until?.slice(0, 5) || ""} onChange={(e) => o.set(r.id, "visible_until", e.target.value)} /></Td>
+          <Td><div className="flex w-max gap-0.5">{DAYS.map(([k, l]) => { const on = (r.visible_days || "").includes(k); return <button key={k} type="button" disabled={!edit} aria-pressed={on} aria-label={`${DAY_NAME[k]} ${r.name}`}
             onClick={(e) => { e.preventDefault(); o.set(r.id, "visible_days", on ? (r.visible_days || "").replace(k, "") : (r.visible_days || "") + k); }}
             className={clsx("w-7 rounded py-0.5 text-center text-[11px]", on ? "bg-electric-500 text-white" : "bg-slate-100 dark:bg-white/10")}>{l}</button>; })}</div></Td>
           <Td className="w-44 min-w-[11rem] text-xs leading-5">{status(r)}</Td></tr>)}</tbody></table></div>
@@ -697,10 +705,10 @@ export function TvPlans() {
       <p className="text-sm text-slate-600 dark:text-slate-300">Select which plans appear in the "Connect a smart TV or decoder" list on the hotspot login page. If no plans are selected, all plans will be shown.</p>
       <p className="mb-4 mt-1 text-xs text-slate-500">Changes show on NetPilot's sign-in page straight away (venues must allow TV / device passes).</p>
       {t.controls([20, 50, 100])}
-      <label className="mb-3 flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={hidden} onChange={(e) => setHide(e.target.checked)} data-testid="tv-hide-main" />
+      <label className="mb-3 flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" disabled={!can("hotspot.manage")} checked={hidden} onChange={(e) => setHide(e.target.checked)} data-testid="tv-hide-main" />
         <span><b>Hide the selected TV plans from the main pricing cards</b><span className="block text-xs text-slate-500">By default TV plans show on BOTH the main pricing cards and the "Connect a TV" section. Tick this to show them ONLY under TV.</span></span></label>
       <div className="overflow-x-auto"><table className="w-full" data-testid="tv-table"><thead><tr><Th></Th><Th>Plan Name</Th><Th>Router</Th><Th>Price</Th><Th>Validity</Th><Th>Status</Th></tr></thead>
-        <tbody>{t.slice.map((r: any) => <tr key={r.id}><Td><input type="checkbox" aria-label={`TV plan ${r.name}`} checked={r.device_pass} onChange={(e) => o.set(r.id, "device_pass", e.target.checked)} /></Td><Td className="font-medium">{r.name}</Td><Td>{r.router}</Td><Td>{Number(r.price)}</Td><Td>{validity(r.minutes)}</Td>
+        <tbody>{t.slice.map((r: any) => <tr key={r.id}><Td><input type="checkbox" disabled={!can("hotspot.manage")} aria-label={`TV plan ${r.name}`} checked={r.device_pass} onChange={(e) => o.set(r.id, "device_pass", e.target.checked)} /></Td><Td className="font-medium">{r.name}</Td><Td>{r.router}</Td><Td>{Number(r.price)}</Td><Td>{validity(r.minutes)}</Td>
           <Td>{r.device_pass ? <b>Selected</b> : <span className="text-slate-500">Not Selected</span>}</Td></tr>)}</tbody></table></div>
       {t.pager}
       {can("hotspot.manage") && <div className="mt-4 flex gap-2"><Button onClick={() => save(o.rows, hidden)} data-testid="tv-save">Save TV Plans</Button>
@@ -736,7 +744,7 @@ export function AppOnlyPackages() {
       <div className="overflow-x-auto"><table className="w-full"><thead><tr><Th>Package Name</Th><Th>Router</Th><Th>Price</Th><Th>Validity</Th><Th>Apps This Package Can Open</Th><Th>Status</Th></tr></thead>
         <tbody>{t.slice.map((r: any) => <tr key={r.id}><Td className="font-medium">{r.name}</Td><Td>{r.router}</Td><Td>{Number(r.price)}</Td><Td>{validity(r.minutes)}</Td>
           <Td><div className="flex flex-wrap gap-1.5">{ALL_APPS.map(([k, l]) => { const on = (r.allowed_apps || []).includes(k); return <label key={k} className={clsx("flex items-center gap-1 rounded-lg border px-2 py-0.5 text-xs", on ? "border-electric-500 bg-electric-500/10" : "border-slate-200 dark:border-white/10")}>
-            <input type="checkbox" aria-label={`${l} on ${r.name}`} checked={on} onChange={(e) => o.set(r.id, "allowed_apps", e.target.checked ? [...(r.allowed_apps || []), k] : (r.allowed_apps || []).filter((x: string) => x !== k))} />{l}</label>; })}</div></Td>
+            <input type="checkbox" disabled={!can("hotspot.manage")} aria-label={`${l} on ${r.name}`} checked={on} onChange={(e) => o.set(r.id, "allowed_apps", e.target.checked ? [...(r.allowed_apps || []), k] : (r.allowed_apps || []).filter((x: string) => x !== k))} />{l}</label>; })}</div></Td>
           <Td>{r.allowed_apps?.length ? <span><b>App only</b><span className="block text-xs text-slate-500">{r.allowed_apps.map((a: string) => ALL_APPS.find(([k]) => k === a)?.[1]).join(", ")}</span></span> : "Full internet"}</Td></tr>)}</tbody></table></div>
       {t.pager}
       {can("hotspot.manage") && <div className="mt-4 flex gap-2"><Button onClick={() => save(true)} data-testid="apps-apply">Save and Apply to Routers</Button><Button variant="outline" onClick={() => save(false)}>Save Only</Button></div>}

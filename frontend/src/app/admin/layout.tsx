@@ -96,10 +96,10 @@ const NAV = [
     { href: "/admin/plans/qos", label: "Quality of Service", icon: Activity, code: "catalog.view|hotspot.view" },
     { href: "/admin/plans/trials", label: "Hotspot Trials", icon: Gift, code: "hotspot.view" },
     { href: "/admin/plans/fup", label: "FUP", icon: TimerOff, code: "catalog.view" },
-    { href: `${O}/plan-schedule`, label: "Schedule Plans", icon: CalendarClock, code: "hotspot.view|catalog.view" },
+    { href: `${O}/plan-schedule`, label: "Schedule Plans", icon: CalendarClock, code: "hotspot.view" },
     { href: "/admin/plans/tv", label: "TV Plans", icon: Tv, code: "hotspot.view" },
     { href: "/admin/plans/social", label: "Social Media Bundles", icon: MessageSquare, code: "hotspot.view" },
-    { href: `${O}/app-bundles`, label: "App Only Packages", icon: MessageSquare, code: "hotspot.view|catalog.view" },
+    { href: `${O}/app-bundles`, label: "App Only Packages", icon: MessageSquare, code: "hotspot.view" },
   ] },
   { title: "Reports", icon: BarChart3, items: [
     { href: `${O}/reports`, label: "Sales reports", icon: Receipt, code: "reports.view|finance.view" },
