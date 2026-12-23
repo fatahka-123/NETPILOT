@@ -108,10 +108,10 @@ function UsersInner({ view }: { view: string }) {
         <Button variant="outline" onClick={reload}>Refresh</Button>
         <Button href="/admin/ops/users-directory">Recharge account</Button></div>} />
       {view !== "roaming" && <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" data-testid="counters">
-        <Stat label={`Total ${view === "all" ? "users" : view}`} value={num(c.total)} /><Stat label="Hotspot" value={num(c.hotspot)} tone="amber" />
+        <Stat label={view === "all" ? "Total users" : view === "never" ? "Not connected" : `Total ${view}`} value={num(c.total)} /><Stat label="Hotspot" value={num(c.hotspot)} tone="amber" />
         <Stat label="PPPoE" value={num(c.pppoe)} tone="green" /><Stat label="Static" value={num(c.static)} tone="slate" /></div>}
       <div className="flex flex-wrap items-center gap-2">
-        {view !== "roaming" && view !== "fup" && view !== "grace" && [["", `All ${view === "all" ? "users" : view}`], ["hotspot", "Hotspot"], ["static", "Static"], ["pppoe", "PPPoE"]].map(([v, l]) => (
+        {!["roaming", "fup", "grace", "never"].includes(view) && [["", `All ${view === "all" ? "users" : view}`], ["hotspot", "Hotspot"], ["static", "Static"], ["pppoe", "PPPoE"]].map(([v, l]) => (
           <Button key={v} size="sm" variant={type === v ? "primary" : "outline"} onClick={() => { setType(v); setPage(1); }}>{l}{data && type === "" && v ? ` ${num(c[v])}` : ""}</Button>))}
         <div className="w-44"><Select aria-label="Router" value={router} onChange={(e) => { setRouter(e.target.value); setPage(1); }} options={[{ value: "", label: "All routers" }, ...(routers.data?.results || []).map((r: any) => ({ value: String(r.id), label: r.name }))]} /></div>
         {(view === "roaming" || view === "fup") && <div className="w-36"><Select aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value)} options={[{ value: "", label: "All status" }, { value: "active", label: "Active" }, { value: "expired", label: "Expired" }]} /></div>}
