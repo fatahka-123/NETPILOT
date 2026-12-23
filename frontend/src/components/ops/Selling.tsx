@@ -83,8 +83,11 @@ export function CustomerMap() {
 
 /* ------------------------------------------------------------------ block list */
 export function BlockList() {
+  const { can } = useAuth();
+  const manage = can("hotspot.manage");
   return <ResourcePage title="Block list" subtitle="A phone number or device on this list can't buy Wi-Fi, use free time or sign in with a code."
-    endpoint="/ops/blocked/" canCreate canDelete createLabel="Block a number or device"
+    endpoint="/ops/blocked/" canCreate={manage} createLabel="Block a number or device"
+    actions={manage ? [{ label: "Unblock", method: "delete", endpoint: (r: any) => `/ops/blocked/${r.id}/`, confirm: "Unblock this number or device? It can buy Wi-Fi and sign in again." }] : []}
     filters={[{ name: "kind", label: "Type", options: [{ value: "phone", label: "Phone" }, { value: "mac", label: "Device" }] }]}
     columns={[{ key: "kind", label: "Type" }, { key: "value", label: "Number / device", render: (r: any) => <span className="font-mono">{r.value}</span> },
       { key: "name", label: "Name" }, { key: "reason", label: "Reason" }, { key: "blocked_by_name", label: "Blocked by" }, dateCol("created_at", "When")]}
@@ -242,7 +245,8 @@ export function Compensate() {
           {[["30", "30 min"], ["60", "1 hr"], ["180", "3 hrs"], ["360", "6 hrs"], ["720", "12 hrs"], ["1440", "1 day"]].map(([m, l]) => <button key={m} type="button" className={`rounded-full px-2.5 py-1 text-xs ${String(f.minutes) === m ? "bg-electric-500 text-white" : "bg-slate-100 dark:bg-white/10"}`} onClick={() => setF({ ...f, minutes: +m })}>{l}</button>)}
           <button type="button" className="rounded-full bg-slate-100 px-2.5 py-1 text-xs dark:bg-white/10" onClick={() => { if (f.outage_start && f.outage_end) setF({ ...f, minutes: Math.max(1, Math.round((new Date(f.outage_end).getTime() - new Date(f.outage_start).getTime()) / 60000)) }); }}>Match outage</button></div>
         <div className="mt-3 flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={() => quick(1)}>Last 1 hour</Button><Button size="sm" variant="outline" onClick={() => quick(3)}>Last 3 hours</Button>
-          <Button size="sm" variant="outline" onClick={() => quick(24)}>Last 24 hours</Button><Button onClick={preview}>Preview who's affected</Button></div>
+          <Button size="sm" variant="outline" onClick={() => quick(24)}>Last 24 hours</Button><Button onClick={preview} disabled={!f.outage_start || !f.outage_end || (f.reason || "").trim().length < 3}>Preview who's affected</Button>
+          {(!f.outage_start || !f.outage_end || (f.reason || "").trim().length < 3) && <span className="self-center text-xs text-slate-500">Fill in when it started and ended (or tap Last 1 hour…) and the reason.</span>}</div>
       </Card>
       {run && <Card title={`2. ${run.affected_count} affected`} action={run.status === "preview" && <Button onClick={async () => {
         if (!(await confirmAction(`Add ${run.minutes} minutes to ${run.affected_count} plans/codes?`))) return;
@@ -251,7 +255,7 @@ export function Compensate() {
         {run.skipped?.length > 0 && <Alert tone="info" className="mb-3">Skipped routers offline for more than {run.skip_offline_days} day(s): {run.skipped.join(", ")}.</Alert>}
         <Table rows={run.affected.map((a: any, i: number) => ({ ...a, id: i }))} empty="Nobody was affected." columns={[{ key: "who", label: "Customer / code" }, { key: "type", label: "Type" }, { key: "plan", label: "Plan" }, { key: "router", label: "Router" }, dateCol("expires_at", "Currently ends")]} />
       </Card>}
-      <ResourcePage key={k} title="Past compensations" endpoint="/ops/compensations/" columns={[dateCol("created_at", "When"), { key: "reason", label: "Reason" }, { key: "minutes", label: "Minutes" }, { key: "affected_count", label: "Customers" }, statusCol()]} />
+      <ResourcePage key={k} title="Past compensations" endpoint="/ops/compensations/?status=applied" columns={[dateCol("created_at", "When"), { key: "reason", label: "Reason" }, { key: "minutes", label: "Minutes" }, { key: "affected_count", label: "Customers" }, statusCol()]} />
     </div>
   );
 }

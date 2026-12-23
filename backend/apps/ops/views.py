@@ -52,6 +52,8 @@ class BlockedBuyerViewSet(NetPilotViewSet):
         value = services.clean_block(kind, serializer.validated_data.get("value"))
         if not value:
             raise ValidationError({"value": "Enter a valid phone number or MAC address (e.g. AA:BB:CC:11:22:33)."})
+        if BlockedBuyer.objects.filter(kind=kind, value=value).exists():
+            raise ValidationError({"value": f"{value} is already on the block list."})
         obj = self._save_safely(serializer, value=value, blocked_by=self.request.user)
         audit("ops.blocked", category="security", target=obj, metadata={"reason": obj.reason})
 
@@ -198,6 +200,7 @@ class CompensationRunViewSet(NetPilotViewSet):
                          affected_count=serializers.SerializerMethodField())
     module = "subscriptions"
     http_method_names = ["get", "post"]
+    filterset_fields = ["status"]
 
     def get_serializer_class(self):
         cls = super().get_serializer_class()
@@ -928,7 +931,7 @@ class CustomerListsView(views.APIView):
         if view == "disconnect":
             return response.Response(activations.disconnect(d.get("id"), request.user))
         if view == "reconnect-sms":
-            return response.Response(activations.reconnection_sms(d.get("ids") or [], request.user))
+            return response.Response(activations.reconnection_sms(d.get("ids") or [], request.user, d.get("channel") or ""))
         raise ValidationError("Unknown action.")
 
 

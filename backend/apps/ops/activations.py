@@ -66,6 +66,70 @@ def _reason_hotspot(h):
     return dict(h.END_REASONS).get(h.end_reason, "") or ("Time used up" if h.status == "expired" else "Disconnected")
 
 
+def _wifi_rows(view, router, q, now, today):
+    """Wi-Fi customers, one row per code (a code used on two devices, reconnected or moved is still one customer).
+    Its status follows the code's own time, not the last sign-in: a code moved to another device is still active."""
+    from django.db.models import Q
+
+    from apps.accounts.validators import phone_search_part
+    from apps.hotspot.models import HotspotSession
+
+    hs = HotspotSession.objects.select_related("voucher__product", "voucher__batch", "location__router")
+    if router:
+        hs = hs.filter(location__router=router)
+    if q:
+        hs = hs.filter(Q(phone__icontains=phone_search_part(q) or q) | Q(voucher__phone__icontains=phone_search_part(q) or q)
+                       | Q(voucher__code__icontains=q) | Q(mac_address__icontains=q))
+    running = Q(voucher__expires_at__gt=now, voucher__status__in=("active", "sold"))
+    if view == "online":
+        hs = hs.filter(status="active", expires_at__gt=now)
+    elif view == "active":
+        hs = hs.filter(running | Q(voucher__isnull=True, status="active", expires_at__gt=now))
+    elif view == "expired":
+        hs = hs.filter(voucher__expires_at__lte=now, voucher__expires_at__gte=now - timedelta(days=7)) | \
+            hs.filter(voucher__isnull=True, status__in=("expired", "terminated"), ended_at__gte=now - timedelta(days=7))
+    elif view == "all":
+        hs = hs.filter(started_at__gte=now - timedelta(days=7)) | hs.filter(running)
+    elif view == "vouchers":  # people who signed in with a printed or agent code (last 30 days)
+        hs = hs.filter(voucher__batch__isnull=False, started_at__gte=now - timedelta(days=30))
+    else:
+        return []
+    groups = {}
+    for h in hs.order_by("-started_at")[:4000]:
+        groups.setdefault(h.voucher_id or f"s{h.id}", []).append(h)
+    out = []
+    for key, sessions in groups.items():
+        h = sessions[0]  # latest sign-in
+        v = h.voucher
+        on = [x for x in sessions if x.status == "active" and x.expires_at and x.expires_at > now]
+        ends = (v.expires_at if v else None) or h.expires_at
+        running_now = bool(ends and ends > now and (not v or v.status in ("active", "sold")))
+        status = "active" if running_now else ("expired" if not v or v.status in ("active", "sold", "expired") else v.status)
+        if on:
+            reason = ""
+        elif running_now:
+            left = int((ends - now).total_seconds() // 60)
+            reason = f"Not connected now · {left // 60} h {left % 60} min left on the code" if left >= 60 else f"Not connected now · {left} min left on the code"
+        else:
+            reason = _reason_hotspot(h) or "Time used up"
+        phone = h.phone or (v.phone if v else "")
+        devices = sorted({x.mac_address for x in sessions if x.mac_address})
+        out.append({
+            "id": f"h{(on[0] if on else h).id}", "kind": "wifi", "customer_id": None, "username": v.code if v else "free time",
+            "customer": phone or h.mac_address, "phone": phone, "plan": v.product.name if v else "Free access", "type": "hotspot",
+            "created_at": (v.first_used_at if v and v.first_used_at else sessions[-1].started_at), "expires_at": ends, "status": status,
+            "method": "Free time" if h.is_free_access else (("Agent voucher" if v.batch.agent_id else "Printed voucher") if v and v.batch_id else "M-Pesa" if v else "—"),
+            "router": str(getattr(h.location, "router", "") or h.location.name), "router_id": getattr(h.location, "router_id", None),
+            "online": bool(on), "last_seen": now if on else max((x.ended_at or x.usage_synced_at or x.started_at) for x in sessions),
+            "ip": (on[0] if on else h).ip_address, "mac": (on[0] if on else h).mac_address, "devices": len(devices),
+            "data_today": sum(int(x.bytes_in + x.bytes_out) for x in sessions if x.started_at >= today),
+            "was_connected": True, "reason": reason, "fup": False, "fup_source": "", "original_profile": "", "fup_label": "",
+        })
+    if view == "online":
+        out = [r for r in out if r["online"]]
+    return out
+
+
 def lists(view, *, stype="", router=None, q="", fup_source="", status=""):
     from apps.hotspot.models import HotspotSession
     from apps.network.models import UsageRecord
@@ -82,6 +146,8 @@ def lists(view, *, stype="", router=None, q="", fup_source="", status=""):
             .select_related("customer__user", "package__internet", "pppoe__router", "router"))
     if stype in ("pppoe", "static"):
         subs = subs.filter(package__internet__service_type=stype)
+    elif stype == "hotspot":
+        subs = subs.none()  # Hotspot = Wi-Fi codes only (home plans were showing under the Hotspot filter)
     if router:
         subs = subs.filter(pppoe__router=router)
     if view in ("online", "offline", "active"):
@@ -103,8 +169,10 @@ def lists(view, *, stype="", router=None, q="", fup_source="", status=""):
     if q:
         from django.db.models import Q
 
+        from apps.accounts.validators import phone_search_part
+
         subs = subs.filter(Q(pppoe__username__icontains=q) | Q(customer__user__first_name__icontains=q) | Q(customer__user__last_name__icontains=q)
-                           | Q(customer__user__phone__icontains=q) | Q(customer__account_number__icontains=q))
+                           | Q(customer__user__phone__icontains=phone_search_part(q) or q) | Q(customer__account_number__icontains=q))
     subs = list(subs.order_by("-created_at")[:2000])
     ids = [s.id for s in subs]
     usage_today = {r["subscription"]: int(r["d"] or 0) + int(r["u"] or 0)
@@ -142,36 +210,7 @@ def lists(view, *, stype="", router=None, q="", fup_source="", status=""):
             "grace_until": s.grace_until,
         })
     if stype in ("", "hotspot") and view in ("online", "active", "expired", "offline", "all", "vouchers"):
-        hs = HotspotSession.objects.select_related("voucher__product", "voucher__batch", "location__router")
-        if router:
-            hs = hs.filter(location__router=router)
-        if q:
-            from django.db.models import Q
-
-            hs = hs.filter(Q(phone__icontains=q) | Q(voucher__code__icontains=q) | Q(mac_address__icontains=q))
-        if view in ("online", "active"):
-            hs = hs.filter(status="active", expires_at__gt=now)
-        elif view == "expired":
-            hs = hs.filter(status__in=("expired", "terminated"), ended_at__gte=now - timedelta(days=7))
-        elif view == "all":
-            hs = hs.filter(started_at__gte=now - timedelta(days=7))
-        elif view == "vouchers":  # people who signed in with a printed or agent code (last 30 days)
-            hs = hs.filter(voucher__batch__isnull=False, started_at__gte=now - timedelta(days=30))
-        else:
-            hs = hs.none()
-        for h in hs.order_by("-started_at")[:2000]:
-            v = h.voucher
-            rows.append({
-                "id": f"h{h.id}", "kind": "wifi", "customer_id": None, "username": v.code if v else "free time",
-                "customer": h.phone or h.mac_address, "phone": h.phone, "plan": v.product.name if v else "Free access", "type": "hotspot",
-                "created_at": h.started_at, "expires_at": h.expires_at, "status": h.status,
-                "method": "Free time" if h.is_free_access else (("Agent voucher" if v.batch.agent_id else "Printed voucher") if v and v.batch_id else "M-Pesa" if v else "—"),
-                "router": str(getattr(h.location, "router", "") or h.location.name), "router_id": getattr(h.location, "router_id", None),
-                "online": h.status == "active" and h.expires_at > now, "last_seen": now if h.status == "active" else (h.ended_at or h.usage_synced_at),
-                "ip": h.ip_address, "mac": h.mac_address,
-                "data_today": int(h.bytes_in + h.bytes_out) if h.started_at >= today else 0,
-                "was_connected": True, "reason": _reason_hotspot(h), "fup": False, "fup_source": "", "original_profile": "", "fup_label": "",
-            })
+        rows += _wifi_rows(view, router, q, now, today)
     counts = {"total": len(rows)}
     for t in ("hotspot", "pppoe", "static"):
         counts[t] = sum(1 for r in rows if r["type"] == t)
@@ -231,8 +270,21 @@ def disconnect(row_id, by):
     return {"message": "Disconnected. A paid customer reconnects by itself within a minute; an unpaid one stays off."}
 
 
-def reconnection_sms(row_ids, by):
-    """Text expired customers a one-tap renew link (no login needed)."""
+def reconnection_sms(row_ids, by, channel=""):
+    """Send expired customers a one-tap renew link (no login needed), by WhatsApp, SMS or Telegram."""
+    if channel:
+        from apps.subscriptions.models import Subscription
+
+        from .renewals import remind
+
+        _need(by, "customers.manage", "notifications.manage")
+        ids = [i for i in row_ids if str(i).isdigit()]
+        ended = list(Subscription.objects.filter(pk__in=ids).exclude(status__in=("active", "grace")).values_list("pk", flat=True))
+        if not ended:
+            return {"sent": 0, "skipped": len(row_ids), "failed": 0, "problems": ["Everyone ticked still has a running plan."]}
+        r = remind(ended, channel, "", by, kind="expired")
+        r["skipped"] += len(row_ids) - len(ended)
+        return r
     from apps.notifications.providers import send_sms
     from apps.subscriptions.models import Subscription
 

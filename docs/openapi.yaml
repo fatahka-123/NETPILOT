@@ -39626,6 +39626,16 @@ paths:
         description: A search term.
         schema:
           type: string
+      - in: query
+        name: status
+        schema:
+          type: string
+          enum:
+          - applied
+          - preview
+        description: |-
+          * `preview` - Preview
+          * `applied` - Applied
       tags:
       - v1
       security:

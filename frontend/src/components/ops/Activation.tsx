@@ -55,14 +55,16 @@ function UsersInner({ view }: { view: string }) {
   const shown = rows.slice((page - 1) * size, page * size);
   const ids = Object.keys(sel).filter((k) => sel[k]);
   const canManage = can("customers.manage") || can("network.manage");
+  const canMessage = can("customers.manage") || can("notifications.manage");
+  const [msgIds, setMsgIds] = useState<string[] | null>(null);
   const disconnect = async (r: any) => {
     if (!(await confirmAction(`Disconnect ${r.customer || r.username} now? A paid customer reconnects by itself; an unpaid one stays off.`))) return;
     try { toast((await post("/ops/lists/disconnect/", { id: r.id })).message, "success"); reload(); } catch (e) { toast(err(e), "error"); }
   };
-  const smsTo = async (list: string[]) => {
+  const smsTo = (list: string[]) => {
     const plans = list.filter((i) => !i.startsWith("h"));
     if (!plans.length) return toast("Pick home customers (Wi-Fi buyers renew on the Wi-Fi page)", "error");
-    try { const r = await post("/ops/lists/reconnect-sms/", { ids: plans }); toast(`Renew link sent to ${r.sent}${r.skipped ? ` · ${r.skipped} skipped (still running or no phone)` : ""}`, "success"); setSel({}); } catch (e) { toast(err(e), "error"); }
+    setMsgIds(plans);
   };
   const csv = () => {
     const head = ["username", "customer", "phone", "plan", "type", "created", "expires", "paid_by", "router", "status", "last_seen", "data_today_bytes", "was_connected", "disconnection_reason", "fup", "fup_source"];
@@ -77,7 +79,7 @@ function UsersInner({ view }: { view: string }) {
     { key: "type", label: "Type", render: (r: any) => <Badge>{r.type}</Badge> }, { key: "created_at", label: "Created", render: (r: any) => dt(r.created_at) }, { key: "expires_at", label: "Expires", render: (r: any) => dt(r.expires_at) },
     { key: "home_router", label: "Home router" }, { key: "now_on", label: "Now on", render: (r: any) => <Badge tone="amber">{r.now_on}</Badge> }, { key: "status", label: "Status", render: (r: any) => <Badge>{r.status}</Badge> },
     { key: "online", label: "Connection", render: () => <Badge tone="green">online</Badge> }] : [
-    ...(view !== "online" ? [{ key: "sel", label: "", render: (r: any) => <input type="checkbox" aria-label={`Select ${r.username}`} checked={!!sel[r.id]} onChange={(e) => setSel({ ...sel, [r.id]: e.target.checked })} onClick={(e) => e.stopPropagation()} /> }] : []),
+    ...(view !== "online" && canMessage ? [{ key: "sel", label: "", render: (r: any) => <input type="checkbox" aria-label={`Select ${r.username}`} checked={!!sel[r.id]} onChange={(e) => setSel({ ...sel, [r.id]: e.target.checked })} onClick={(e) => e.stopPropagation()} /> }] : []),
     { key: "username", label: "Username", render: (r: any) => <span className="font-mono text-xs">{r.username || "—"}</span> },
     { key: "customer", label: "Customer", render: (r: any) => r.customer_id ? <Link className="link" href={`/admin/customers/${r.customer_id}`} onClick={(e) => e.stopPropagation()}>{r.customer}</Link> : r.customer },
     { key: "plan", label: "Plan" }, { key: "type", label: "Type", render: (r: any) => <Badge>{r.type}</Badge> },
@@ -86,6 +88,7 @@ function UsersInner({ view }: { view: string }) {
     { key: "method", label: "Paid by" }, { key: "router", label: "Router" },
     { key: "status", label: "Status", render: (r: any) => <Badge tone={r.status === "active" ? "green" : r.status === "expired" ? "red" : "slate"}>{r.status}</Badge> },
     { key: "online", label: "Connection", render: (r: any) => r.online ? <span className="flex items-center gap-1 text-emerald-600"><Wifi className="h-3.5 w-3.5" />online</span> : <span className="flex items-center gap-1 text-slate-400"><WifiOff className="h-3.5 w-3.5" />offline</span> },
+    ...(view !== "roaming" ? [{ key: "devices", label: "Devices", render: (r: any) => r.kind === "wifi" ? (r.devices || 1) : "—" }] : []),
     { key: "last_seen", label: "Last seen", render: (r: any) => <span title={r.last_seen ? dt(r.last_seen) : ""}>{ago(r.last_seen)}</span> },
     ...(rich ? [{ key: "data_today", label: "Daily data", render: (r: any) => bytes(r.data_today) },
       { key: "was_connected", label: "Was connected?", render: (r: any) => r.was_connected ? <Badge tone="green">yes</Badge> : <Badge tone="amber">never</Badge> },
@@ -114,7 +117,7 @@ function UsersInner({ view }: { view: string }) {
         <div className="ml-auto w-72"><Input placeholder="Search name, phone, login, code, MAC…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
       </div>
       {ids.length > 0 && <Alert tone="info"><div className="flex flex-wrap items-center gap-3"><span>{ids.length} selected</span>
-        <Button size="sm" onClick={() => smsTo(ids)}><MessageSquare className="h-4 w-4" />Send reconnection SMS</Button><button className="text-sm link" onClick={() => setSel({})}>Clear</button></div></Alert>}
+        <Button size="sm" onClick={() => smsTo(ids)}><MessageSquare className="h-4 w-4" />Send renew link</Button><button className="text-sm link" onClick={() => setSel({})}>Clear</button></div></Alert>}
       {loading && !data ? <Loading /> : error ? <ErrorState error={error} retry={reload} /> : (
         <Card title={`${num(rows.length)} ${title.toLowerCase()}`}>
           <Table rows={shown} empty="Nobody in this list right now." columns={columns}
@@ -122,12 +125,32 @@ function UsersInner({ view }: { view: string }) {
               {r.customer_id && <Button size="sm" href={`/admin/customers/${r.customer_id}`}>View</Button>}
               {r.customer_id && <Button size="sm" variant="outline" href={`/admin/customers/${r.customer_id}?do=recharge`}>Recharge</Button>}
               {r.online && (can("network.change") || canManage) && <Button size="sm" variant="outline" onClick={() => disconnect(r)}><PlugZap className="h-4 w-4" />Disconnect now</Button>}
-              {r.kind === "plan" && !["active", "grace"].includes(r.status) && <Button size="sm" variant="outline" onClick={() => smsTo([String(r.id)])}><MessageSquare className="h-4 w-4" />Send reconnection SMS</Button>}
+              {r.kind === "plan" && canMessage && !["active", "grace"].includes(r.status) && <Button size="sm" variant="outline" onClick={() => smsTo([String(r.id)])}><MessageSquare className="h-4 w-4" />Send renew link</Button>}
             </>} />
           <Pagination page={page} count={rows.length} pageSize={size} onPage={setPage} />
         </Card>)}
+      <RenewLinkModal ids={msgIds} onClose={() => setMsgIds(null)} onDone={() => setSel({})} />
       <SyncModal open={syncOpen} onClose={() => setSyncOpen(false)} routers={routers.data?.results || []} onDone={reload} />
     </div>
+  );
+}
+
+/** Renew link to customers whose plan ended — WhatsApp first (SMS costs money per message). */
+function RenewLinkModal({ ids, onClose, onDone }: { ids: string[] | null; onClose: () => void; onDone: () => void }) {
+  const toast = useToast();
+  const [channel, setChannel] = useState("whatsapp");
+  const [busy, setBusy] = useState(false);
+  const [res, setRes] = useState<any>(null);
+  useEffect(() => { if (ids) setRes(null); }, [ids]);
+  return (
+    <Modal open={!!ids} onClose={onClose} title={`Send a renew link to ${ids?.length || 0} customer${ids?.length === 1 ? "" : "s"}`}>
+      <div className="space-y-3">
+        <p className="text-sm text-slate-500">Each customer gets their own one-tap link to pay and reconnect, no login needed. Customers whose plan is still running are skipped.</p>
+        <Field label="Send by"><Select value={channel} onChange={(e) => setChannel(e.target.value)} options={[{ value: "whatsapp", label: "WhatsApp" }, { value: "sms", label: "SMS (costs per message)" }, { value: "telegram", label: "Telegram (customers who connected it)" }]} /></Field>
+        {res && <Alert tone={res.failed || res.skipped ? "warning" : "success"}>{res.sent} sent{res.skipped ? ` · ${res.skipped} skipped` : ""}{res.failed ? ` · ${res.failed} failed` : ""}{res.problems?.length ? <ul className="mt-1 list-disc pl-5 text-xs">{res.problems.map((x: string) => <li key={x}>{x}</li>)}</ul> : null}</Alert>}
+        <Button loading={busy} onClick={async () => { setBusy(true); try { const r = await post("/ops/lists/reconnect-sms/", { ids, channel }); setRes(r); toast(`Renew link sent to ${r.sent}`, "success"); onDone(); } catch (e) { toast(err(e), "error"); } setBusy(false); }}>Send</Button>
+      </div>
+    </Modal>
   );
 }
 
@@ -156,16 +179,20 @@ export function HotspotServer() {
   const { user } = useAuth();
   const owner = ["super_admin", "isp_owner"].includes(user?.role || "");
   const routers = useApi<any>("/network/routers/?page_size=200");
+  const locs = useApi<any>("/hotspot/locations/?page_size=200");
   const pauses = useApi<any>("/ops/hotspot-pauses/");
   const [dlg, setDlg] = useState<any>(null);
   const paused: Record<string, any> = Object.fromEntries((pauses.data?.results || []).map((p: any) => [String(p.router_id), p]));
+  // Only routers that run a Wi-Fi login page (home/PPPoE routers have none to switch off).
+  const hsIds = new Set((locs.data?.results || []).map((l: any) => String(l.router)).filter(Boolean));
+  const hsRouters = (routers.data?.results || []).filter((r: any) => r.role === "hotspot" || hsIds.has(String(r.id)) || paused[String(r.id)]);
   const resume = async (r: any) => { try { await post(`/ops/routers/${r.id}/hotspot/`, { enabled: true }); toast("Login page is back on", "success"); pauses.reload(); window.dispatchEvent(new Event("np-hotspot-pause")); } catch (e) { toast(err(e), "error"); } };
   return (
     <div className="space-y-4">
       <PageHeader title="Disable hotspot server" subtitle="Switch the Wi-Fi login page off on a router for a set time — for example while M-Pesa payments are down." />
       <Alert tone="warning">While the login page is off, <b>everyone on that router gets internet for free</b>, without paying or signing in. So only the owner can do it, a reason is required, and it always comes back on by itself (at most 3 hours). A red notice stays on every staff screen until it's back on.</Alert>
       {!owner && <Alert tone="info">Only the owner can switch the login page off. You can switch it back ON if it's off.</Alert>}
-      {routers.loading ? <Loading /> : <Card><Table rows={routers.data?.results || []} noDetails onRowClick={(r: any) => nav.push(`/admin/hotspot/routers/${r.id}`)} columns={[
+      {routers.loading || locs.loading ? <Loading /> : <Card><Table rows={hsRouters} empty="No hotspot routers yet. Routers that run a Wi-Fi login page show here." noDetails onRowClick={(r: any) => nav.push(`/admin/hotspot/routers/${r.id}`)} columns={[
         { key: "name", label: "Router name" }, { key: "host", label: "IP address" },
         { key: "hs", label: "Hotspot server", render: (r: any) => paused[String(r.id)] ? <Badge tone="red">Disabled · back on in {paused[String(r.id)].minutes_left} min</Badge> : <Badge tone="green">Enabled</Badge> },
         { key: "why", label: "Reason", render: (r: any) => paused[String(r.id)] ? `${paused[String(r.id)].reason} (${paused[String(r.id)].by})` : "—" },

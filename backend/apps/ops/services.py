@@ -393,7 +393,8 @@ def _comp_targets(run):
             qs = qs.exclude(location__router__in=list(skip))
         for v in qs[:5000]:
             rows.append({"type": "code", "id": v.pk, "who": v.phone or v.code, "plan": v.product.name,
-                         "router": str(getattr(v.location, "router", "") or ""), "expires_at": v.expires_at.isoformat()})
+                         "router": str(getattr(v.location, "router", "") or "") or (v.location.name if v.location else "Any hotspot"),
+                         "expires_at": v.expires_at.isoformat()})
     return rows
 
 
