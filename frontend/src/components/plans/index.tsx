@@ -8,7 +8,7 @@ import clsx from "clsx";
 import { ArrowDown, ArrowUp, Copy, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { confirmAction } from "@/components/Dialogs";
-import { Alert, Badge, Button, ErrorState, Input, Loading, Modal, Select, useToast } from "@/components/ui";
+import { Alert, Badge, Button, ErrorState, Field, Input, Loading, Modal, Select, useToast } from "@/components/ui";
 import { api, del, patch, post } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { dt } from "@/lib/format";
@@ -124,6 +124,7 @@ export function Plans({ kind }: { kind: Kind }) {
 
   return (
     <div className="space-y-4" data-testid={`plans-${kind}`}>
+      <CapacityStrip />
       <Box title={LIST_TITLE[kind]} right={<>
         <Button size="sm" variant="secondary" onClick={() => setModal("help")}>Watch Me</Button>
         {manage && <>
@@ -156,7 +157,7 @@ export function Plans({ kind }: { kind: Kind }) {
               {t.slice.map((p: any) => (
                 <tr key={p.id}>
                   {manage && <Td><input type="checkbox" aria-label={`Select ${p.name}`} checked={sel.includes(p.id)} onChange={() => setSel(sel.includes(p.id) ? sel.filter((x) => x !== p.id) : [...sel, p.id])} /></Td>}
-                  <Td className="font-medium">{p.name}</Td>
+                  <Td className="font-medium">{p.name}{p.happy_price && <span className="mt-0.5 block text-[11px] font-normal text-emerald-600" title="Happy hour">Happy hour KES {Number(p.happy_price)} · {p.happy_from?.slice(0, 5)}–{p.happy_until?.slice(0, 5)}</span>}</Td>
                   {kind === "hotspot" && <Td>{p.plan_type}</Td>}
                   <Td>{p.bandwidth_profile_name || `${p.download_mbps}/${p.upload_mbps} Mbps`}</Td>
                   {kind !== "static" && <Td>{p.shared_pool_name || "-"}</Td>}
@@ -268,7 +269,10 @@ function PlanForm({ kind, plan, meta, routers, onDone }: { kind: Kind; plan?: an
     adv: !!plan?.shared_pool, shared_pool: plan?.shared_pool ? String(plan.shared_pool) : "", priority: plan?.priority && plan.priority !== 8 ? String(plan.priority) : "",
     price: plan?.price ?? "", devices: plan?.devices ?? 1, v_num: vNum, v_unit: vUnit, router: plan?.router ? String(plan.router) : "",
     active_pool: plan?.active_pool || "", expired_pool: plan?.expired_pool || "", static_ip_range: plan?.static_ip_range || "",
+    happy_on: !!plan?.happy_price, happy_price: plan?.happy_price ?? "", happy_from: plan?.happy_from?.slice(0, 5) || "14:00",
+    happy_until: plan?.happy_until?.slice(0, 5) || "17:00", happy_days: plan?.happy_days || "",
   }));
+  const [preview, setPreview] = useState(false);
   const set = (k: string, v: any) => setF((o: any) => ({ ...o, [k]: v }));
   const pools = useApi<any>(kind !== "hotspot" && f.router ? `/catalog/plans/router-pools/?router=${f.router}` : null, [f.router]);
   const [busy, setBusy] = useState(false);
@@ -276,12 +280,21 @@ function PlanForm({ kind, plan, meta, routers, onDone }: { kind: Kind; plan?: an
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!f.bandwidth_profile && !(f.download_mbps && f.upload_mbps)) return toast("Select Bandwidth (or type a custom speed).", "error");
+    // Speed check: only a warning, nothing is blocked or changed.
+    const speed = f.bandwidth_profile ? (meta.bandwidth_profiles || []).find((b: any) => String(b.id) === String(f.bandwidth_profile))?.download_mbps : f.download_mbps;
+    try {
+      const c = await api<any>(`/catalog/plans/capacity/?speed=${encodeURIComponent(speed || 0)}`);
+      if (c.warning && !(await confirmAction(`${c.warning} Save the plan anyway?`, { okLabel: "Save anyway" }))) return;
+    } catch { /* the check never stops a save */ }
     setBusy(true);
     const limited = kind === "hotspot" && f.plan_type === "Limited";
     const body: any = { kind, name: f.name, price: f.price, minutes: Number(f.v_num) * f.v_unit, is_active: f.is_active, self_purchase: f.self_purchase,
       bandwidth_profile: f.bandwidth_profile || null, router: f.router || null, priority: f.priority || 8, shared_pool: f.adv && f.shared_pool ? f.shared_pool : null };
     if (!f.bandwidth_profile) Object.assign(body, { download_mbps: f.download_mbps, upload_mbps: f.upload_mbps });
     if (kind !== "static") body.radius_plan = f.radius_plan;
+    if (kind === "hotspot") Object.assign(body, f.happy_on
+      ? { happy_price: f.happy_price, happy_from: f.happy_from, happy_until: f.happy_until, happy_days: f.happy_days }
+      : { happy_price: "", happy_from: "", happy_until: "", happy_days: "" });
     if (kind === "hotspot") Object.assign(body, {
       is_featured: f.is_featured, popular_label: f.popular_label, tv_combo: f.tv_combo, devices: f.devices,
       limit_type: limited ? f.limit_type : "",
@@ -354,7 +367,19 @@ function PlanForm({ kind, plan, meta, routers, onDone }: { kind: Kind; plan?: an
         {kind === "static" && <Row label="Static IP Range" help="Choose an IP pool for your static users. Create the pool on the router (IP → Pool) using the range you already use for your static customers.">
           {pools.data?.pools?.length ? <Select aria-label="Static IP Range" required value={f.static_ip_range} onChange={(e) => set("static_ip_range", e.target.value)} placeholder="Select Ip Range" options={poolOpts(f.static_ip_range)} />
             : <Input aria-label="Static IP Range" required placeholder={f.router ? "Select Ip Range" : "Choose the router first"} value={f.static_ip_range} onChange={(e) => set("static_ip_range", e.target.value)} />}</Row>}
-        <div className="mt-4 flex items-center gap-2 text-sm"><Button type="submit" loading={busy} data-testid="plan-save">Save Changes</Button><span>Or</span><button type="button" className="link" onClick={() => onDone(false)}>Cancel</button></div>
+        {kind === "hotspot" && <Row label="Happy Hour" help="A lower price at quiet times. Only people who buy inside these hours pay it; plans already running are never changed. Off until you tick it.">
+          <label className="flex items-center gap-2 pt-2 text-sm"><input type="checkbox" checked={f.happy_on} onChange={(e) => set("happy_on", e.target.checked)} data-testid="happy-on" />Offer a happy-hour price</label>
+          {f.happy_on && <div className="mt-2 space-y-2">
+            <div className="flex flex-wrap items-center gap-2 text-sm"><span>KES</span><Input aria-label="Happy hour price" type="number" min={1} className="!w-28" value={f.happy_price} onChange={(e) => set("happy_price", e.target.value)} />
+              <span>from</span><Input aria-label="Happy hour from" type="time" className="!w-32" value={f.happy_from} onChange={(e) => set("happy_from", e.target.value)} />
+              <span>to</span><Input aria-label="Happy hour until" type="time" className="!w-32" value={f.happy_until} onChange={(e) => set("happy_until", e.target.value)} /></div>
+            <div className="flex gap-0.5">{DAYS.map(([k, l]) => { const on = f.happy_days.includes(k); return <button key={k} type="button" aria-pressed={on} onClick={() => set("happy_days", on ? f.happy_days.replace(k, "") : f.happy_days + k)}
+              className={clsx("w-8 rounded py-1 text-center text-xs", on ? "bg-electric-500 text-white" : "bg-slate-100 dark:bg-white/10")}>{l}</button>; })}<span className="ml-2 self-center text-xs text-slate-500">{f.happy_days ? "" : "Every day"}</span></div>
+          </div>}</Row>}
+        <div className="mt-4 flex items-center gap-2 text-sm"><Button type="submit" loading={busy} data-testid="plan-save">Save Changes</Button>
+          {kind === "hotspot" && <Button type="button" variant="outline" onClick={() => setPreview(true)} data-testid="plan-preview">See it as a customer</Button>}
+          <span>Or</span><button type="button" className="link" onClick={() => onDone(false)}>Cancel</button></div>
+        {preview && <Modal open onClose={() => setPreview(false)} title="What customers see on the Wi-Fi page"><CustomerCard f={f} minutes={Number(f.v_num) * f.v_unit} /></Modal>}
       </form>
     </Box>
   );
@@ -794,4 +819,116 @@ export function SocialBundles() {
       {manage && <div className="mt-4 flex gap-2"><Button onClick={() => save(true)} data-testid="social-apply">Save and Apply to Routers</Button><Button variant="outline" onClick={() => save(false)} data-testid="social-save">Save Only</Button></div>}
     </Box>
   );
+}
+
+
+/* ------------------------------------------------------------------ customer preview, capacity */
+const fmtLen = (min: number) => { if (!min) return ""; const u: [number, string][] = [[43200, "Month"], [1440, "Day"], [60, "Hour"], [1, "Minute"]];
+  for (const [m, l] of u) if (min % m === 0) { const n = min / m; return `${n} ${l}${n === 1 ? "" : "s"}`; } return `${min} Minutes`; };
+function CustomerCard({ f, minutes }: { f: any; minutes: number }) {
+  const happy = f.happy_on && Number(f.happy_price) > 0;
+  const Card = ({ title, price, was, note }: { title: string; price: any; was?: any; note?: string }) => (
+    <div className="relative overflow-hidden rounded-2xl bg-white p-5 text-center shadow ring-1 ring-slate-900/10">
+      {f.is_featured && <span className="absolute right-0 top-3 rounded-l-full bg-amber-400 px-3 py-0.5 text-[11px] font-bold text-amber-950">{f.popular_label || "Popular"}</span>}
+      <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">{note}</p>
+      <p className="mt-1 text-lg font-extrabold uppercase text-slate-900">{f.name || "Plan name"}</p>
+      <p className="text-sm text-slate-500">{fmtLen(minutes)}{Number(f.devices) > 1 ? ` · ${f.devices} devices` : ""}</p>
+      <p className="mt-2 text-2xl font-extrabold text-sky-600">KES {Number(price || 0).toLocaleString()}{was && <span className="ml-2 text-sm font-semibold text-slate-400 line-through">KES {Number(was).toLocaleString()}</span>}</p>
+      <span className="mt-3 inline-block rounded-full bg-sky-500 px-5 py-1.5 text-sm font-bold text-white">Buy Now</span>
+    </div>);
+  return <div className="space-y-3" data-testid="customer-card">
+    <div className={clsx("grid gap-3", happy && "sm:grid-cols-2")}>
+      <Card title="" price={f.price} note={happy ? "Normal hours" : "Wi-Fi page"} />
+      {happy && <Card title="" price={f.happy_price} was={f.price} note={`Happy hour ${f.happy_from}–${f.happy_until}`} />}
+    </div>
+    <p className="text-xs text-slate-500">Speeds are never shown to customers on the Wi-Fi page. {!f.self_purchase && "This plan isn't on sale (Client Can Purchase is No)."} {!f.is_active && "This plan is disabled."}</p>
+  </div>;
+}
+
+export function CapacityStrip() {
+  const { can } = useAuth();
+  const toast = useToast();
+  const { data, reload } = useApi<any>("/catalog/plans/capacity/");
+  const [edit, setEdit] = useState<any>(null);
+  if (!data) return null;
+  const tone = { ok: "border-emerald-200 bg-emerald-50 text-emerald-900", busy: "border-amber-200 bg-amber-50 text-amber-900", oversold: "border-red-200 bg-red-50 text-red-900", unknown: "border-slate-200 bg-slate-50 text-slate-700" }[data.state as string];
+  const manage = can("catalog.manage") || can("network.manage");
+  return <div className={clsx("rounded-xl border px-4 py-3 text-sm", tone)} data-testid="capacity">
+    {edit ? <form className="flex flex-wrap items-center gap-2" onSubmit={async (e) => { e.preventDefault(); try { await post("/catalog/plans/capacity/", edit); setEdit(null); reload(); toast("Saved", "success"); } catch (x) { toast(err(x), "error"); } }}>
+      <span>Internet capacity at busy times</span><Input aria-label="Capacity Mbps" type="number" min={1} className="!w-28" value={edit.capacity_mbps} onChange={(e) => setEdit({ ...edit, capacity_mbps: e.target.value })} /><span>Mbps · sell at most</span>
+      <Input aria-label="Contention" type="number" min={1} max={100} className="!w-20" value={edit.contention} onChange={(e) => setEdit({ ...edit, contention: e.target.value })} /><span>to 1</span>
+      <Button size="sm" type="submit">Save</Button><button type="button" className="link" onClick={() => setEdit(null)}>Cancel</button></form>
+    : <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <b>Speed check:</b>
+      {data.state === "unknown" ? <span>Tell NetPilot how much internet you have to see if you're overselling.</span>
+        : <span>{data.sold_mbps.toLocaleString()} Mbps sold ({data.home_mbps.toLocaleString()} home + {data.wifi_now_mbps.toLocaleString()} Wi-Fi now) on {data.capacity_mbps.toLocaleString()} Mbps{data.estimated ? ` (estimated: ${data.terminals} Starlink kit${data.terminals === 1 ? "" : "s"})` : ""} — <b>{data.ratio} to 1</b>
+          {data.state === "ok" ? " · fine" : data.state === "busy" ? ` · close to your ${data.contention} to 1 limit` : ` · over your ${data.contention} to 1 limit: busy hours will be slow`}</span>}
+      {manage && <button className="link" onClick={() => setEdit({ capacity_mbps: data.estimated ? "" : data.capacity_mbps, contention: data.contention })}>Set capacity</button>}
+      <span className="text-xs opacity-70">A warning only — nothing is ever changed or blocked.</span></div>}
+  </div>;
+}
+
+/* ------------------------------------------------------------------ plan sales ranking */
+export function PlanSales() {
+  const [days, setDays] = useState("30");
+  const { data, error, reload } = useApi<any>(`/catalog/plans/sales/?days=${days}`, [days]);
+  if (error) return <ErrorState error={error} retry={reload} />;
+  if (!data) return <Loading />;
+  const rows: any[] = data.results || [];
+  return <Box title="Plan sales" right={<Select aria-label="Period" className="!w-40 !py-1 text-slate-900" value={days} onChange={(e) => setDays(e.target.value)} options={[{ value: "7", label: "Last 7 days" }, { value: "30", label: "Last 30 days" }, { value: "90", label: "Last 90 days" }]} />}>
+    <p className="mb-3 text-sm text-slate-600 dark:text-slate-300">Which plans sell and bring in money. <b>KES {Number(data.total).toLocaleString()}</b> in the last {data.days} days from M-Pesa and recorded payments. Printed/agent codes first used are counted separately.</p>
+    <div className="overflow-x-auto"><table className="w-full" data-testid="sales-table"><thead><tr><Th>#</Th><Th>Plan</Th><Th>Type</Th><Th>Price</Th><Th>Sold</Th><Th>Codes used</Th><Th>Money</Th><Th>Share</Th></tr></thead>
+      <tbody>{rows.map((r, n) => <tr key={r.id} className={clsx(!r.sold && !r.codes_used && "text-slate-400")}><Td>{n + 1}</Td><Td className="font-medium">{r.name}{!r.is_active && <span className="ml-1 text-xs text-slate-400">(disabled)</span>}</Td>
+        <Td>{r.kind === "hotspot" ? "Wi-Fi" : r.kind === "static" ? "Static" : "PPPoE"}</Td><Td>{kes(r.price)}</Td><Td>{r.sold}</Td><Td>{r.codes_used || "—"}</Td><Td className="whitespace-nowrap font-semibold">{kes(r.money)}</Td>
+        <Td><div className="flex items-center gap-2"><div className="h-2 w-24 rounded bg-slate-100 dark:bg-white/10"><div className="h-2 rounded bg-electric-500" style={{ width: `${Math.min(100, r.share)}%` }} /></div><span className="text-xs">{r.share}%</span></div></Td></tr>)}
+        {!rows.length && <tr><Td className="py-6 text-center text-slate-500">No plans yet.</Td></tr>}</tbody></table></div>
+    <p className="mt-3 text-xs text-slate-500">Plans with no sales in this period are greyed out: candidates to promote, reprice or switch off.</p>
+  </Box>;
+}
+
+/* ------------------------------------------------------------------ prices: bulk change + history */
+export function PlanPrices() {
+  const toast = useToast();
+  const { can } = useAuth();
+  const hist = useApi<any>("/catalog/plans/price-history/");
+  const [b, setB] = useState<any>({ kind: "hotspot", mode: "amount", value: "", round_to: "1" });
+  const [prev, setPrev] = useState<any[] | null>(null);
+  const manage = can(b.kind === "hotspot" ? "hotspot.manage" : "catalog.manage");
+  const run = async (confirm: boolean) => {
+    try {
+      const r = await post("/catalog/plans/bulk-price/", { ...b, round_to: Number(b.round_to), confirm });
+      if (!confirm) setPrev(r.results);
+      else { setPrev(null); hist.reload(); toast(`${r.results.filter((x: any) => x.changes).length} prices changed`, "success"); }
+    } catch (x) { toast(err(x), "error"); }
+  };
+  const undo = async (c: any) => {
+    if (!(await confirmAction(`Put ${c.plan}'s ${c.field === "price" ? "price" : "happy-hour price"} back to ${c.old ? `KES ${Number(c.old)}` : "none"}?`))) return;
+    try { await post(`/catalog/plans/price-history/${c.id}/undo/`); toast("Price put back", "success"); hist.reload(); } catch (x) { toast(err(x), "error"); }
+  };
+  const changing = (prev || []).filter((r) => r.changes);
+  return <div className="space-y-4">
+    <Box title="Change many prices at once">
+      <p className="mb-3 text-sm text-slate-600 dark:text-slate-300">Raise or lower every active plan of one type. You see every new price first and nothing changes until you press Apply. New prices are for new sales and renewals; plans customers already bought keep running as they are.</p>
+      <div className="flex flex-wrap items-end gap-2">
+        <Field label="Plans"><Select value={b.kind} onChange={(e) => { setB({ ...b, kind: e.target.value }); setPrev(null); }} options={[{ value: "hotspot", label: "Wi-Fi (hotspot)" }, { value: "pppoe", label: "PPPoE" }, { value: "static", label: "Static IP" }]} /></Field>
+        <Field label="Change by"><div className="flex gap-1"><Input aria-label="Change value" type="number" className="!w-28" placeholder="e.g. 10 or -5" value={b.value} onChange={(e) => { setB({ ...b, value: e.target.value }); setPrev(null); }} />
+          <Select aria-label="Change unit" className="!w-24" value={b.mode} onChange={(e) => { setB({ ...b, mode: e.target.value }); setPrev(null); }} options={[{ value: "amount", label: "KES" }, { value: "percent", label: "%" }]} /></div></Field>
+        <Field label="Round to"><Select value={b.round_to} onChange={(e) => { setB({ ...b, round_to: e.target.value }); setPrev(null); }} options={["1", "5", "10", "50", "100"].map((v) => ({ value: v, label: `KES ${v}` }))} /></Field>
+        <Button variant="outline" disabled={!manage || b.value === ""} onClick={() => run(false)} data-testid="bulk-preview">Preview</Button>
+      </div>
+      {!manage && <p className="mt-2 text-xs text-slate-500">Only staff who manage these plans can change prices.</p>}
+      {prev && <div className="mt-4" data-testid="bulk-preview-table">
+        <table className="w-full"><thead><tr><Th>Plan</Th><Th>Now</Th><Th>New</Th></tr></thead>
+          <tbody>{prev.map((r) => <tr key={r.id} className={clsx(!r.changes && "text-slate-400")}><Td>{r.name}</Td><Td>{kes(r.old)}</Td><Td className={clsx(r.changes && "font-semibold")}>{kes(r.new)}</Td></tr>)}</tbody></table>
+        <div className="mt-3 flex gap-2"><Button disabled={!changing.length} onClick={async () => { if (await confirmAction(`Change the price of ${changing.length} plan(s)?`)) run(true); }} data-testid="bulk-apply">Apply to {changing.length} plan{changing.length === 1 ? "" : "s"}</Button>
+          <Button variant="outline" onClick={() => setPrev(null)}>Cancel</Button></div></div>}
+    </Box>
+    <Box title="Price change history">
+      {!hist.data ? <Loading /> : <div className="overflow-x-auto"><table className="w-full" data-testid="price-history"><thead><tr><Th>When</Th><Th>Plan</Th><Th>What</Th><Th>Old</Th><Th>New</Th><Th>By</Th><Th>Why</Th><Th /></tr></thead>
+        <tbody>{(hist.data.results || []).map((c: any) => <tr key={c.id}><Td className="whitespace-nowrap">{new Date(c.at).toLocaleString("en-KE", { dateStyle: "medium", timeStyle: "short", timeZone: "Africa/Nairobi" })}</Td><Td className="font-medium">{c.plan}</Td>
+          <Td>{c.field === "price" ? "Price" : "Happy-hour price"}</Td><Td>{c.old ? kes(c.old) : "—"}</Td><Td>{c.new ? kes(c.new) : "—"}</Td><Td>{c.by}</Td><Td className="text-xs">{c.reason || "Edited"}</Td>
+          <Td>{c.undone_at ? <span className="text-xs text-slate-400">undone</span> : can(c.kind === "hotspot" ? "hotspot.manage" : "catalog.manage") ? <Button size="sm" variant="outline" onClick={() => undo(c)}>Undo</Button> : null}</Td></tr>)}
+          {!(hist.data.results || []).length && <tr><Td className="py-6 text-center text-slate-500">No price changes yet. Every change from now on is recorded here.</Td></tr>}</tbody></table></div>}
+    </Box>
+  </div>;
 }

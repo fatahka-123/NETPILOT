@@ -63,10 +63,23 @@ class PortalPackageSerializer(serializers.ModelSerializer):
     """What a guest sees for a Wi-Fi package: name, time and price. Never the download/upload speed (owner's choice:
     speeds are not advertised on the hotspot page) — so they aren't even sent to the phone."""
 
+    price = serializers.SerializerMethodField()
+    was_price = serializers.SerializerMethodField()
+
     class Meta:
         model = Product
-        fields = ["id", "code", "name", "billing_period", "duration_minutes", "price", "currency", "is_featured",
+        fields = ["id", "code", "name", "billing_period", "duration_minutes", "price", "was_price", "currency", "is_featured",
                   "popular_label", "tv_combo", "device_pass"]
+
+    def get_price(self, p):
+        from apps.catalog.pricing import price_now
+
+        return str(price_now(p))
+
+    def get_was_price(self, p):  # shown crossed out during happy hour
+        from apps.catalog.pricing import happy_on
+
+        return str(p.price) if happy_on(p) else None
 
 
 class PortalLocationSerializer(serializers.ModelSerializer):

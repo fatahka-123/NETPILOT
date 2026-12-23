@@ -288,7 +288,7 @@ function Portal() {
                   {p.is_featured && <span className="mt-1 inline-flex w-fit rounded-full px-2 py-[2px] text-[9.5px] font-extrabold uppercase tracking-wide text-white" style={{ background: color }} data-testid="popular-ribbon">{p.popular_label || "Recommended"}</span>}
                   {p.tv_combo && loc.allow_device_pass && <span className="mt-1 flex items-center gap-1 text-[11.5px] font-bold" style={{ color }}><Tv className="h-3 w-3" />Phone + TV</span>}
                   <span className="mt-1.5 flex items-center gap-1 text-[12.5px]" style={{ color }}><Clock className="h-3.5 w-3.5" />{duration(p)}</span>
-                  <span className="mb-4 mt-2 text-[22.4px] font-extrabold leading-none" style={{ color }}>{kes(p.price)}</span>
+                  <span className="mb-4 mt-2 text-[22.4px] font-extrabold leading-none" style={{ color }} data-testid="card-price">{kes(p.price)}{p.was_price && <span className="mt-1 block whitespace-nowrap text-[12px] font-semibold text-slate-500" data-testid="was-price">Happy hour · <span className="line-through">{kes(p.was_price)}</span></span>}</span>
                   <div className="mt-auto"><Pill color={color} onClick={() => openBuy(p)} testid={`buy-${p.id}`}>Buy Now</Pill></div>
                 </article>))}
             </div>

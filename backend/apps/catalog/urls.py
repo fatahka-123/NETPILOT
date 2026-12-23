@@ -24,6 +24,11 @@ urlpatterns = [
     path("plans/options/", P.PlanOptionsBatchView.as_view()),
     path("plans/fup/", P.FupPlansView.as_view()),
     path("plans/social/", P.SocialView.as_view()),
+    path("plans/sales/", P.PlanSalesView.as_view()),
+    path("plans/price-history/", P.PriceHistoryView.as_view()),
+    path("plans/price-history/<int:pk>/undo/", P.PriceHistoryView.as_view()),
+    path("plans/bulk-price/", P.BulkPriceView.as_view()),
+    path("plans/capacity/", P.CapacityView.as_view()),
     path("plans/<int:pk>/", P.PlanDetailView.as_view()),
     path("plans/<int:pk>/<str:action>/", P.PlanDetailView.as_view()),
 ] + router.urls

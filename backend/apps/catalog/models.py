@@ -42,6 +42,12 @@ class Product(TimeStampedModel):
     visible_from = models.TimeField(null=True, blank=True)
     visible_until = models.TimeField(null=True, blank=True)
     visible_days = models.CharField(max_length=7, blank=True, help_text="Days it's offered, 0=Mon … 6=Sun (blank = every day)")
+    # Happy hour (Wi-Fi plans): a lower price at quiet times, set by the owner. Only new purchases made inside the
+    # window pay it; plans already running are never touched. Off while happy_price is empty.
+    happy_price = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    happy_from = models.TimeField(null=True, blank=True)
+    happy_until = models.TimeField(null=True, blank=True)
+    happy_days = models.CharField(max_length=7, blank=True, help_text="Days, 0=Mon … 6=Sun (blank = every day)")
     device_pass = models.BooleanField(default=False, help_text="TV / device pass: lets one device (smart TV, decoder) "
                                       "through the hotspot without the sign-in page until the time is up")
     is_featured = models.BooleanField(default=False, help_text="Popular: a ribbon on the sign-in page / price list")
@@ -297,3 +303,20 @@ class PromotionRedemption(TimeStampedModel):
     customer = models.ForeignKey("customers.Customer", on_delete=models.CASCADE)
     order_reference = models.CharField(max_length=64, blank=True)
     discount_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+
+
+
+class PriceChange(TimeStampedModel):
+    """Every change to a plan's price (by hand, in bulk or an undo): who, old, new, when. Undo puts the old price back
+    — only when someone presses it. Customers' running plans are never changed by a price change."""
+
+    product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name="price_changes")
+    field = models.CharField(max_length=12, default="price")
+    old = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    new = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    by = models.ForeignKey("accounts.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    reason = models.CharField(max_length=120, blank=True)
+    undone_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]

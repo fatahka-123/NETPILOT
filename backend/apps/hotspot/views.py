@@ -1,4 +1,6 @@
 import re
+
+from apps.catalog.pricing import price_now
 import os
 import logging
 import secrets
@@ -420,12 +422,12 @@ class PortalPurchaseView(views.APIView):
         user = request.user if request.user.is_authenticated else None
         purchase = HotspotPurchase.objects.create(location=loc, product=product, phone=phone,
                                                   mac_address=request.data.get("mac", "")[:17], ip_address=client_ip(request),
-                                                  user=user, amount=product.price, access_token=secrets.token_urlsafe(32),
+                                                  user=user, amount=price_now(product), access_token=secrets.token_urlsafe(32),
                                                   tv_mac=tv_mac)
         from apps.payments.services import initiate_payment
 
         customer = getattr(user, "customer", None) if user else None
-        pay = initiate_payment(customer=customer, purpose="hotspot", amount=product.price, product=product, phone=phone,
+        pay = initiate_payment(customer=customer, purpose="hotspot", amount=purchase.amount, product=product, phone=phone,
                                hotspot_purchase=purchase, description="NetPilot WiFi")
         return response.Response({"purchase_id": purchase.id, "token": purchase.access_token, "payment_id": pay.id,
                                   "payment_status": pay.status, "demo": pay.is_demo, "environment": pay.environment,
@@ -685,7 +687,7 @@ class PortalDevicePassView(views.APIView):
             raise ValidationError({"device_mac": "This device already has a pass running."})
         b = DeviceBinding.objects.create(location=loc, mac_address=mac, name=str(request.data.get("name") or "")[:80],
                                          phone=phone, product=product, access_token=secrets.token_urlsafe(24))
-        pay = initiate_payment(purpose="other", amount=product.price, product=product, phone=phone,
+        pay = initiate_payment(purpose="other", amount=price_now(product), product=product, phone=phone,
                                description=f"NetPilot device pass {mac}")
         b.payment = pay
         b.save(update_fields=["payment", "updated_at"])

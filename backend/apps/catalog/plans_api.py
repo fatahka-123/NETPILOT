@@ -97,13 +97,27 @@ def _qs(kind):
     return qs.filter(category="internet", internet__service_type=kind)
 
 
+def _time_or_none(v, field):
+    from datetime import time
+
+    if not v:
+        return None
+    try:
+        hh, mm = str(v)[:5].split(":")
+        return time(int(hh), int(mm))
+    except Exception:  # noqa: BLE001
+        raise ValidationError({field: "Use a time like 14:00."})
+
+
 def plan_row(p, sold=None):
     i = getattr(p, "internet", None)
     kind = _kind_of(p)
     row = {"id": p.id, "code": p.code, "name": p.name, "kind": kind, "price": str(p.price), "minutes": p.service_minutes,
            "is_active": p.is_active, "self_purchase": p.self_purchase, "is_featured": p.is_featured,
            "popular_label": p.popular_label, "tv_combo": p.tv_combo, "device_pass": p.device_pass, "sort_order": p.sort_order,
-           "visible_from": p.visible_from, "visible_until": p.visible_until, "visible_days": p.visible_days}
+           "visible_from": p.visible_from, "visible_until": p.visible_until, "visible_days": p.visible_days,
+           "happy_price": str(p.happy_price) if p.happy_price is not None else None, "happy_from": p.happy_from,
+           "happy_until": p.happy_until, "happy_days": p.happy_days}
     if i:
         row.update({"download_mbps": float(i.download_mbps), "upload_mbps": float(i.upload_mbps),
                     "data_cap_mb": i.data_cap_mb, "devices": i.max_devices or 1, "priority": i.priority,
@@ -138,6 +152,19 @@ def _apply_fields(p, i, d, kind):
             setattr(p, f, _bool(d[f]))
     if "popular_label" in d:
         p.popular_label = _text(d["popular_label"], 30)
+    if "happy_price" in d:  # happy hour: owner-set lower price for new Wi-Fi purchases inside the window
+        hp = d.get("happy_price")
+        p.happy_price = _dec(hp, "happy_price", Decimal("1"), Decimal("1000000")) if hp not in (None, "", 0, "0") else None
+        p.happy_from = _time_or_none(d.get("happy_from"), "happy_from")
+        p.happy_until = _time_or_none(d.get("happy_until"), "happy_until")
+        p.happy_days = "".join(sorted({c for c in str(d.get("happy_days") or "") if c in "0123456"}))
+    if p.happy_price is not None:
+        if kind != "hotspot":
+            raise ValidationError({"happy_price": "Happy hour is for Wi-Fi (hotspot) plans."})
+        if p.happy_price >= p.price:
+            raise ValidationError({"happy_price": "The happy-hour price must be lower than the normal price."})
+        if not (p.happy_from and p.happy_until) or p.happy_from == p.happy_until:
+            raise ValidationError({"happy_from": "Set when happy hour starts and ends (e.g. 14:00 to 17:00)."})
     if p.tv_combo and kind != "hotspot":
         raise ValidationError({"tv_combo": "TV + phone combo is for hotspot packages."})
     for f in ("download_mbps", "upload_mbps"):
@@ -880,3 +907,91 @@ class PlanOptionsBatchView(_Base):
 
             out["applied"] = apply_app_rules("apps")
         return response.Response(out)
+
+
+# --------------------------------------------------------------------------------- prices: sales, history, bulk, capacity
+class PlanSalesView(_Base):
+    def get(self, request):
+        if not (request.user.has_code("catalog.view") or request.user.has_code("hotspot.view") or request.user.has_code("reports.view")):
+            raise PermissionDenied("Packages and plans aren't part of your role.")
+        from .pricing import sales
+
+        days = request.query_params.get("days", "30")
+        return response.Response(sales(max(1, min(int(days) if str(days).isdigit() else 30, 365))))
+
+
+class PriceHistoryView(_Base):
+    def get(self, request):
+        self.can_view()
+        from .models import PriceChange
+
+        qs = PriceChange.objects.select_related("product", "by")
+        if request.query_params.get("product"):
+            qs = qs.filter(product_id=request.query_params["product"])
+        return response.Response({"results": [
+            {"id": c.id, "product": c.product_id, "plan": c.product.name, "kind": "hotspot" if c.product.category == "hotspot" else "plan", "field": c.field, "old": str(c.old) if c.old is not None else None,
+             "new": str(c.new) if c.new is not None else None, "by": c.by.get_full_name() if c.by else "NetPilot",
+             "reason": c.reason, "at": c.created_at, "undone_at": c.undone_at} for c in qs[:300]]})
+
+    @transaction.atomic
+    def post(self, request, pk=None):
+        from .models import PriceChange
+        from .pricing import undo
+
+        c = get_object_or_404(PriceChange.objects.select_related("product__internet"), pk=pk)
+        self.need_manage(_kind_of(c.product))
+        p = undo(c, request.user)
+        return response.Response({"plan": p.name, "price": str(p.price), "happy_price": str(p.happy_price) if p.happy_price else None})
+
+
+class BulkPriceView(_Base):
+    """Preview, then apply only when asked (confirm=true). Changes the plan price for new sales and renewals; plans
+    customers already bought keep running as they are."""
+
+    @transaction.atomic
+    def post(self, request):
+        from .pricing import bulk_apply, bulk_preview
+
+        d = request.data
+        kind = d.get("kind", "hotspot")
+        if kind not in KINDS:
+            raise ValidationError({"kind": "Choose Wi-Fi, PPPoE or Static plans."})
+        self.need_manage(kind)
+        qs = _qs(kind).filter(is_active=True)
+        ids = [int(x) for x in (d.get("ids") or []) if str(x).isdigit()]
+        if ids:
+            qs = qs.filter(pk__in=ids)
+        products = list(qs.order_by("price"))
+        if not products:
+            raise ValidationError("No plans to change.")
+        mode, value, rnd = d.get("mode", "amount"), d.get("value"), int(d.get("round_to") or 1)
+        if rnd not in (1, 5, 10, 50, 100):
+            raise ValidationError({"round_to": "Round to 1, 5, 10, 50 or 100."})
+        if not d.get("confirm"):
+            return response.Response({"preview": True, "results": bulk_preview(products, mode, value, rnd)})
+        return response.Response({"preview": False, "results": bulk_apply(products, mode, value, rnd, request.user)})
+
+
+class CapacityView(_Base):
+    def get(self, request):
+        self.can_view()
+        from .pricing import capacity, capacity_warning
+
+        out = capacity()
+        if request.query_params.get("speed"):
+            out["warning"] = capacity_warning(request.query_params["speed"])
+        return response.Response(out)
+
+    def post(self, request):
+        from apps.core.models import SystemSetting
+
+        from .pricing import capacity
+
+        if not (request.user.has_code("catalog.manage") or request.user.has_code("network.manage")):
+            raise PermissionDenied("You can't change the internet capacity.")
+        cap = _dec(request.data.get("capacity_mbps") or 0, "capacity_mbps", Decimal("0"), Decimal("100000"), blank=Decimal("0"))
+        con = _dec(request.data.get("contention") or 10, "contention", Decimal("1"), Decimal("100"), blank=Decimal("10"))
+        SystemSetting.objects.update_or_create(key="catalog.capacity", defaults={"value": {"capacity_mbps": float(cap), "contention": float(con)},
+                                                                                "category": "catalog"})
+        audit("catalog.capacity_set", category="catalog", actor=request.user, metadata={"capacity_mbps": str(cap), "contention": str(con)})
+        return response.Response(capacity())

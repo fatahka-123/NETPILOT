@@ -88,6 +88,8 @@ const NAV = [
   ] },
   { title: "Packages/Plans", icon: Package, items: [
     { href: "/admin/packages", label: "Home & business plans", icon: Package, code: "catalog.view" },
+    { href: "/admin/plans/sales", label: "Plan sales", icon: BarChart3, code: "catalog.view|hotspot.view|reports.view" },
+    { href: "/admin/plans/prices", label: "Prices & changes", icon: Receipt, code: "catalog.view|hotspot.view" },
     { href: "/admin/hotspot/packages", label: "Hotspot Plans", icon: Ticket, code: "hotspot.view" },
     { href: "/admin/plans/pppoe", label: "PPPOE Plans", icon: Cable, code: "catalog.view" },
     { href: "/admin/plans/static", label: "Static IP Plans", icon: MapPin, code: "catalog.view" },
