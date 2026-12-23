@@ -1005,6 +1005,20 @@ class ReportsView(views.APIView):
             return response.Response(reports.dashboard(to_int(q.get("router"), 0) or None))
         need(request.user, "reports.view", "finance.view", "network.view")
         router = to_int(q.get("router"), 0) or None
+        if name == "heavy-users":
+            from datetime import date
+
+            from .usage_insights import heavy_users
+
+            try:
+                day = date.fromisoformat(q["day"]) if q.get("day") else None
+            except ValueError:
+                raise ValidationError({"day": "Use a date like 2026-12-23."})
+            return response.Response(heavy_users(day, to_int(q.get("min_gb"), 0) or extras.notify_settings()["heavy_min_gb"], 3))
+        if name == "busy-hours":
+            from .usage_insights import busy_hours
+
+            return response.Response(busy_hours(to_int(q.get("days"), 7) or 7))
         if name == "data-usage":
             return response.Response(reports.data_usage(q.get("period", "daily"), router, q.get("type") or None,
                                                         q.get("order", "highest"), q.get("q", "")))

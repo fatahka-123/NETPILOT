@@ -213,6 +213,12 @@ def auto_renew_links(cfg=None, now=None):
     return out
 
 
+def _heavy(cfg, now):
+    from .usage_insights import alert_heavy_users
+
+    return alert_heavy_users(cfg, now)
+
+
 def run():
     cfg = notify_settings()
     now = timezone.now()
@@ -220,7 +226,8 @@ def run():
     for key, on, fn in (("never_connected", cfg["watch_never_connected"], lambda: alert_never_connected(now)),
                         ("offline", cfg["watch_offline"], lambda: offline_too_long(cfg, now)),
                         ("outage_drafts", cfg["outage_drafts"], lambda: draft_outage_compensations(now)),
-                        ("renew_links", cfg["auto_renew"], lambda: auto_renew_links(cfg, now))):
+                        ("renew_links", cfg["auto_renew"], lambda: auto_renew_links(cfg, now)),
+                        ("heavy_users", cfg["heavy_alert"], lambda: _heavy(cfg, now))):
         if not on:
             out[key] = "off"
             continue

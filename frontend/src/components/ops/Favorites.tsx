@@ -59,10 +59,12 @@ export function AutoNotifications() {
           {[["watch_never_connected", "Tell me when a customer paid but hasn't come online 6 hours after the plan started"],
             ["watch_offline", "Paying home customers offline too long: send them an \"is everything OK?\" WhatsApp and open a fault ticket"],
             ["outage_drafts", "After a router outage of 30+ minutes, prepare the compensation for me to approve"],
-            ["auto_renew", "Send the one-tap renew link when a home plan ends, and again 3 days later if not renewed"]].map(([k, l]) => (
+            ["auto_renew", "Send the one-tap renew link when a home plan ends, and again 3 days later if not renewed"],
+            ["heavy_alert", "Each morning, tell me who used far more data than usual yesterday (nothing is changed for them)"]].map(([k, l]) => (
             <label key={k} className="flex items-start gap-2"><input type="checkbox" className="mt-0.5" checked={!!s[k]} onChange={(e) => setS({ ...s, [k]: e.target.checked })} data-testid={`watch-${k}`} />{l}</label>))}
           <div className="grid gap-3 sm:grid-cols-2">
             {s.watch_offline && <Field label="Offline for how long (hours)" hint="6 to 168"><Input type="number" min="6" max="168" value={s.offline_hours} onChange={(e) => setS({ ...s, offline_hours: e.target.value })} /></Field>}
+            {s.heavy_alert && <Field label="Heavy user: at least (GB in a day)" hint="And at least 3× their usual daily use"><Input type="number" min="1" max="1000" value={s.heavy_min_gb} onChange={(e) => setS({ ...s, heavy_min_gb: e.target.value })} /></Field>}
             {s.auto_renew && <Field label="Renew links go by"><Select value={s.auto_renew_channel} onChange={(e) => setS({ ...s, auto_renew_channel: e.target.value })} options={[{ value: "whatsapp", label: "WhatsApp" }, { value: "sms", label: "SMS (costs per message)" }, { value: "telegram", label: "Telegram (customers who connected it)" }]} /></Field>}
           </div>
         </div>

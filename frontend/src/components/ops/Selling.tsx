@@ -88,8 +88,58 @@ function DataUsageInner() {
         </Card>
         <p className="mt-2 text-xs text-slate-500">Wi-Fi: every code used during the period, with all the data of its sign-ins (routers report a sign-in's running total). Home customers: data measured in the period.</p>
       </>)}
+      <div className="mt-6 grid gap-4 xl:grid-cols-2">
+        <BusyHours />
+        <HeavyUsers seeCustomers={seeCustomers} onCode={setHistory} />
+      </div>
       <CodeHistory code={history} onClose={() => setHistory(null)} />
     </div>
+  );
+}
+
+/** When the internet is busiest: average data per hour (home) and Wi-Fi devices online per hour. */
+function BusyHours() {
+  const [days, setDays] = useState("7");
+  const { data } = useApi<any>(`/ops/reports/busy-hours/?days=${days}`, [days]);
+  const hours: any[] = data?.hours || [];
+  const maxB = Math.max(1, ...hours.map((h) => h.avg_bytes));
+  const maxW = Math.max(1, ...hours.map((h) => h.avg_wifi_online));
+  return (
+    <Card title="Busiest hours" action={<div className="w-36"><Select aria-label="Busy hours period" value={days} onChange={(e) => setDays(e.target.value)} options={[{ value: "7", label: "Last 7 days" }, { value: "30", label: "Last 30 days" }]} /></div>}>
+      {!data ? <Loading /> : !data.peak ? <p className="py-6 text-center text-sm text-slate-500">No usage readings in this period yet.</p> : <>
+        <p className="mb-3 text-sm text-slate-600 dark:text-slate-300">Busiest around <b>{data.peak}</b>, quietest daytime hour around <b>{data.quiet}</b> — a good time for a happy-hour price.</p>
+        <div className="flex h-40 items-end gap-[3px]" data-testid="busy-hours">
+          {hours.map((h) => <div key={h.hour} className="group relative flex h-full flex-1 flex-col justify-end gap-[2px]" title={`${h.label}: ${bytes(h.avg_bytes)} home data · ${h.avg_wifi_online} Wi-Fi devices online (average)`}>
+            <div className="rounded-t bg-amber-400/80" style={{ height: `${(h.avg_wifi_online / maxW) * 35}%` }} />
+            <div className={`rounded-t ${h.label === data.peak ? "bg-red-500" : "bg-electric-500"}`} style={{ height: `${(h.avg_bytes / maxB) * 60}%` }} />
+          </div>)}
+        </div>
+        <div className="mt-1 flex justify-between text-[10px] text-slate-500"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>23:00</span></div>
+        <div className="mt-2 flex gap-4 text-xs text-slate-500"><span className="flex items-center gap-1"><span className="h-2 w-3 rounded bg-electric-500" />Home data (average per day)</span><span className="flex items-center gap-1"><span className="h-2 w-3 rounded bg-amber-400" />Wi-Fi devices online</span></div>
+      </>}
+    </Card>
+  );
+}
+
+/** Customers who used far more than usual on a day — could be sharing, a virus or reselling. Shown only; nothing changes. */
+function HeavyUsers({ seeCustomers, onCode }: { seeCustomers: boolean; onCode: (c: string) => void }) {
+  const yday = new Date(Date.now() - 86400e3).toLocaleDateString("en-CA", { timeZone: "Africa/Nairobi" });
+  const [day, setDay] = useState(yday);
+  const { data } = useApi<any>(`/ops/reports/heavy-users/?day=${day}`, [day]);
+  const rows: any[] = data?.results || [];
+  return (
+    <Card title="Heavy users" action={<Input aria-label="Heavy users day" type="date" className="!w-44 !py-1" value={day} max={new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Nairobi" })} onChange={(e) => e.target.value && setDay(e.target.value)} />}>
+      {!data ? <Loading /> : <>
+        <p className="mb-3 text-sm text-slate-600 dark:text-slate-300">At least <b>{data.min_gb} GB</b> in the day and 3× their usual daily use (home), or {data.min_gb} GB on one Wi-Fi code. Could be sharing, a virus or reselling. Nothing is changed for them.</p>
+        {!rows.length ? <p className="py-4 text-center text-sm text-slate-500" data-testid="heavy-empty">Nobody used unusually much that day.</p> :
+          <div className="divide-y divide-slate-100 dark:divide-white/10" data-testid="heavy-users">{rows.map((r, i) => <div key={i} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+            <div><p className="font-semibold">{r.kind === "plan" && r.customer_id && seeCustomers ? <Link className="link" href={`/admin/customers/${r.customer_id}`}>{r.name || r.user}</Link> : (r.name || r.user)}</p>
+              <p className="text-xs text-slate-500">{r.kind === "wifi" ? `Wi-Fi code ${r.user} · ${r.devices} device${r.devices === 1 ? "" : "s"}` : r.user} · {r.plan}</p></div>
+            <div className="text-right"><p className="font-bold">{bytes(r.total)}</p><p className="text-xs text-slate-500">{r.times ? `${r.times}× usual (${bytes(r.usual)}/day)` : r.kind === "plan" ? "no usual use yet" : ""}</p>
+              {r.kind === "wifi" && seeCustomers && <button className="link text-xs" onClick={() => onCode(r.user)}>Code history</button>}</div>
+          </div>)}</div>}
+      </>}
+    </Card>
   );
 }
 

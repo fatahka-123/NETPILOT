@@ -63,6 +63,7 @@ def notify_settings():
             "watch_never_connected": s.get("watch_never_connected", True), "watch_offline": s.get("watch_offline", True),
             "offline_hours": int(s.get("offline_hours", 24) or 24), "outage_drafts": s.get("outage_drafts", True),
             "auto_renew": s.get("auto_renew", True), "auto_renew_channel": s.get("auto_renew_channel", "whatsapp"),
+            "heavy_alert": s.get("heavy_alert", True), "heavy_min_gb": int(s.get("heavy_min_gb", 20) or 20),
             "reminder_days": [h / 24 for h in (SystemSetting.get("subscriptions.reminder_hours", [72, 24, 2]) or [])]}
 
 
@@ -114,7 +115,7 @@ def save_auto(data, by):
             (disabled.discard if m["enabled"] else disabled.add)(code)
     val = {k: cfg[k] for k in ("channel", "hotspot", "pppoe", "static", "renew_link", "renew_text", "unpaid_days",
                                "hotspot_login_link", "hotspot_ip", "data_reminders", "time_reminders", "watch_never_connected",
-                               "watch_offline", "offline_hours", "outage_drafts", "auto_renew", "auto_renew_channel")}
+                               "watch_offline", "offline_hours", "outage_drafts", "auto_renew", "auto_renew_channel", "heavy_alert", "heavy_min_gb")}
     for k in val:
         if k in data:
             val[k] = data[k]
@@ -122,6 +123,7 @@ def save_auto(data, by):
         val["channel"] = "both"
     val["unpaid_days"] = max(0, min(90, int(val["unpaid_days"] or 0)))
     val["offline_hours"] = max(6, min(168, int(val["offline_hours"] or 24)))
+    val["heavy_min_gb"] = max(1, min(1000, int(val["heavy_min_gb"] or 20)))
     if val["auto_renew_channel"] not in ("whatsapp", "sms", "telegram"):
         val["auto_renew_channel"] = "whatsapp"
     val["disabled"] = sorted(disabled)
