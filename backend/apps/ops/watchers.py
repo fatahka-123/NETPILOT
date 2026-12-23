@@ -63,6 +63,18 @@ def never_connected(after=NEVER_LIST_AFTER, now=None):
     return out
 
 
+def _router_trouble(router, now):
+    """The router is down, or came back less than 2 hours ago (customers are still reconnecting): not the customer."""
+    from apps.network.models import NetworkAlert
+
+    if router is None:
+        return False
+    if router.status != "online":
+        return True
+    return NetworkAlert.objects.filter(router=router, kind="router_offline").filter(
+        Q(resolved_at__isnull=True) | Q(resolved_at__gte=now - timedelta(hours=2))).exists()
+
+
 def _tell_office(title, body):
     from apps.core.alerts import notify_owner
     from apps.notifications.services import notify_staff
@@ -76,7 +88,8 @@ def _tell_office(title, body):
 
 def alert_never_connected(now=None):
     now = now or timezone.now()
-    new = [s for s in never_connected(NEVER_ALERT_AFTER, now) if once(f"never:{s.pk}:{s.starts_at:%Y%m%d%H%M}")]
+    new = [s for s in never_connected(NEVER_ALERT_AFTER, now)
+           if not _router_trouble(s.pppoe.router or s.router, now) and once(f"never:{s.pk}:{s.starts_at:%Y%m%d%H%M}")]
     if new:
         names = ", ".join(s.customer.user.get_full_name() or str(s.customer) for s in new[:8]) + ("…" if len(new) > 8 else "")
         _tell_office(f"{len(new)} paid customer{'s' if len(new) > 1 else ''} not connected yet",
@@ -112,8 +125,8 @@ def offline_too_long(cfg=None, now=None):
         if s.starts_at and acct.last_online_at < s.starts_at:
             continue  # never connected during this plan: that's list 1
         router = acct.router or s.router
-        if router is not None and router.status != "online":
-            continue  # their router is down: an outage, not this customer
+        if _router_trouble(router, now):
+            continue  # their router is down or just came back: an outage, not this customer
         if not product_allowed(s) or not once(f"offline:{s.pk}:{acct.last_online_at:%Y%m%d%H%M}"):
             continue
         name = c.user.first_name or c.display_name
@@ -155,7 +168,7 @@ def draft_outage_compensations(now=None):
             minutes=min(4320, int(math.ceil(minutes / 5) * 5)), drafted_automatically=True, source_alert=a,
             reason=f"Router {a.router.name} was down {start:%d %b %H:%M}–{end:%H:%M} ({minutes} min), found automatically")
         services.preview_compensation(run)
-        if not run.affected:
+        if not run.affected or services.already_compensated(run):  # nobody affected, or already done by hand
             run.delete()
             continue
         out += 1

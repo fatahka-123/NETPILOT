@@ -105,7 +105,8 @@ class HotspotLocationViewSet(NetPilotViewSet):
 
     def is_staff_reader(self, user):
         # Finance filters hotspot revenue and payments by location, so it can read the list of locations.
-        return super().is_staff_reader(user) or (user.is_authenticated and user.has_code("finance.view"))
+        # Network staff need it to tell hotspot routers from home routers (Disable hotspot server).
+        return super().is_staff_reader(user) or (user.is_authenticated and (user.has_code("finance.view") or user.has_code("network.view")))
 
     def get_queryset(self):
         u = self.request.user

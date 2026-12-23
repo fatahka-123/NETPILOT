@@ -181,3 +181,43 @@ def test_activation_watch_settings_save(seeded):
     owner = login("owner@demo.netpilot.co.ke")
     r = owner.post("/api/v1/ops/auto-notifications/", {"watch_offline": False, "offline_hours": 2, "auto_renew_channel": "fax"}, format="json").json()
     assert r["settings"]["watch_offline"] is False and r["settings"]["offline_hours"] == 6 and r["settings"]["auto_renew_channel"] == "whatsapp"
+
+
+def test_no_offline_message_right_after_a_router_outage(seeded):
+    now = timezone.now()
+    s = _live_plan()
+    Subscription.objects.filter(pk=s.pk).update(starts_at=now - timedelta(days=5))
+    PPPoEAccount.objects.filter(pk=s.pppoe.pk).update(last_online_at=now - timedelta(hours=30))
+    a = NetworkAlert.objects.create(kind="router_offline", router=s.pppoe.router, message="down")
+    NetworkAlert.objects.filter(pk=a.pk).update(created_at=now - timedelta(hours=31), resolved_at=now - timedelta(minutes=20))
+    mark_presence_checked()
+    watchers.offline_too_long()
+    assert not NotificationDelivery.objects.filter(user=s.customer.user, code="offline_check").exists()
+    NetworkAlert.objects.filter(pk=a.pk).update(resolved_at=now - timedelta(hours=3))  # back for hours, still offline
+    watchers.offline_too_long()
+    assert NotificationDelivery.objects.filter(user=s.customer.user, code="offline_check").count() == 1
+
+
+def test_network_staff_can_list_hotspot_locations_read_only(seeded):
+    tech = login("tech@demo.netpilot.co.ke")
+    assert tech.get("/api/v1/hotspot/locations/?page_size=200").status_code == 200
+    from apps.hotspot.models import HotspotLocation
+
+    assert tech.patch(f"/api/v1/hotspot/locations/{HotspotLocation.objects.first().pk}/", {"name": "x"}, format="json").status_code == 403
+
+
+def test_one_outage_is_never_compensated_twice(seeded):
+    now = timezone.now()
+    s = _live_plan()
+    owner = login("owner@demo.netpilot.co.ke")
+    body = {"outage_start": (now - timedelta(hours=2)).isoformat(), "outage_end": (now - timedelta(hours=1)).isoformat(),
+            "minutes": 60, "service_type": "all", "reason": "Power cut at the mast"}
+    first = owner.post("/api/v1/ops/compensations/", body, format="json").json()
+    assert owner.post(f"/api/v1/ops/compensations/{first['id']}/apply/").status_code == 200
+    again = owner.post("/api/v1/ops/compensations/", {**body, "reason": "Power cut again"}, format="json").json()
+    r = owner.post(f"/api/v1/ops/compensations/{again['id']}/apply/")
+    assert r.status_code == 400 and "already compensated" in str(r.json())
+    # a router outage in the same hour is not drafted again either
+    a = NetworkAlert.objects.create(kind="router_offline", router=s.pppoe.router, message="down")
+    NetworkAlert.objects.filter(pk=a.pk).update(created_at=now - timedelta(minutes=110), resolved_at=now - timedelta(minutes=70))
+    assert watchers.draft_outage_compensations() == 0

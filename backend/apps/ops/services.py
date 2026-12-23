@@ -407,6 +407,21 @@ def preview_compensation(run):
     return run
 
 
+def already_compensated(run):
+    """An applied compensation for the same time, the same routers and the same kind of customers (so nobody is paid twice
+    for one outage, whether by hand or from a draft)."""
+    from django.db.models import Q
+
+    from .models import CompensationRun
+
+    qs = CompensationRun.objects.filter(status="applied", outage_start__lt=run.outage_end, outage_end__gt=run.outage_start).exclude(pk=run.pk)
+    if run.router_id:
+        qs = qs.filter(Q(router__isnull=True) | Q(router_id=run.router_id))
+    if run.service_type != "all":
+        qs = qs.filter(service_type__in=("all", run.service_type))
+    return qs.order_by("-applied_at").first()
+
+
 def apply_compensation(run, by):
     """Adds the minutes to every plan/code affected. Recorded as an outage credit (an allowed, explained reason)."""
     from apps.hotspot.models import HotspotSession, Voucher
@@ -426,6 +441,11 @@ def apply_compensation(run, by):
                               f"This outage was {outage_minutes} minutes.")
     if len((run.reason or "").strip()) < 5:
         raise ValidationError("Say what the outage was (it's recorded).")
+    dup = already_compensated(run)
+    if dup:
+        when = timezone.localtime(dup.applied_at or dup.created_at)
+        raise ValidationError(f"These customers were already compensated for this time: \"{dup.reason}\" "
+                              f"(+{dup.minutes} min, {when:%d %b %H:%M}). Nobody is paid twice for one outage.")
     rows = _comp_targets(run)
     add = timedelta(minutes=run.minutes)
     now = timezone.now()
