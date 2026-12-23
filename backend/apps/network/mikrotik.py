@@ -665,8 +665,8 @@ class DemoRouterClient(BaseRouterClient):
         path = check_readable(path)
         st = self._state()
         sample = {
-            "ip/pool": [{"name": "hs-pool", "ranges": "10.5.50.10-10.5.50.250"}, {"name": "pppoe-pool", "ranges": "10.10.0.2-10.10.15.254"}],
-            "ip/address": [{"address": "10.5.50.1/24", "interface": "bridge-hotspot"}, {"address": "192.168.88.1/24", "interface": "bridge"}],
+            "ip/pool": [{"name": "hs-pool", "ranges": "10.5.48.10-10.5.50.0,10.5.50.2-10.5.63.250"}, {"name": "pppoe-pool", "ranges": "10.10.0.2-10.10.15.254"}],
+            "ip/address": [{"address": "10.5.50.1/20", "interface": "bridge-hotspot"}, {"address": "192.168.88.1/24", "interface": "bridge"}],
             "ip/dhcp-server/lease": self.dhcp_leases(),
             "ip/arp": [{"address": l["address"], "mac-address": l["mac"], "interface": "bridge"} for l in self.dhcp_leases()],
             "ppp/active": self.active_ppp(),

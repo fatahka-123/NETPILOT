@@ -37,6 +37,24 @@ from .models import HotspotGuest, HotspotLocation, HotspotPurchase, HotspotSessi
 SAFARICOM_HOSTS = []
 
 
+
+# Hotspot guest addresses: 10.5.48.0/20 around the router's 10.5.50.1 (kept so older setups and links still work).
+HS_POOL = "10.5.48.10-10.5.50.0,10.5.50.2-10.5.63.250"
+HS_UPGRADE = [
+    "# Already set up with an older NetPilot script (about 240 phones, 1 Mbit/s shared before paying)? These lines",
+    "# enlarge it for busy markets. Harmless on a router set up with this script.",
+    ":do { /ip address set [find address=\"10.5.50.1/24\"] address=10.5.50.1/20 } on-error={}",
+    f":do {{ /ip pool set hs-pool ranges={HS_POOL} }} on-error={{}}",
+    ":do { /ip dhcp-server set hs-dhcp lease-time=15m } on-error={}",
+    ":do { /ip dhcp-server network set [find address=\"10.5.50.0/24\"] address=10.5.48.0/20 } on-error={}",
+    ":do { /queue type add name=np-unpaid-up kind=pcq pcq-rate=1M pcq-classifier=src-address } on-error={}",
+    ":do { /queue type add name=np-unpaid-down kind=pcq pcq-rate=1M pcq-classifier=dst-address } on-error={}",
+    ":do { /queue simple set np-unpaid target=10.5.48.0/20 max-limit=20M/20M queue=np-unpaid-up/np-unpaid-down } on-error={}",
+    "# Note: RouterOS licence level 4 (most hAP/RB routers) allows 200 guests online at once per router, level 5 allows",
+    "# 500, level 6 (CCR/CHR) has no limit. For a big market use a level-6 router or one router per ~200 people.",
+    "",
+]
+
 def _one_line(v):
     """Names typed by staff end up inside router commands and pages: never let them carry a line break."""
     return " ".join(str(v or "").split())
@@ -569,12 +587,13 @@ def router_script(loc):
         "/ip dhcp-client add interface=ether1 disabled=no comment=\"NetPilot: Starlink WAN\"",
         "/ip firewall nat add chain=srcnat out-interface=ether1 action=masquerade comment=\"NetPilot: share Starlink\"",
         "",
-        "# 1. Guest network, addresses (DHCP) and name lookups (DNS)",
+        "# 1. Guest network, addresses (DHCP) and name lookups (DNS). Sized for busy markets: about 4,000 phone",
+        "#    addresses, and an address is freed 15 minutes after a phone leaves (paid phones renew without noticing).",
         "/interface bridge add name=bridge-hotspot comment=\"NetPilot guests\"",
-        "/ip address add address=10.5.50.1/24 interface=bridge-hotspot",
-        "/ip pool add name=hs-pool ranges=10.5.50.10-10.5.50.250",
-        "/ip dhcp-server add name=hs-dhcp interface=bridge-hotspot address-pool=hs-pool lease-time=1h disabled=no",
-        "/ip dhcp-server network add address=10.5.50.0/24 gateway=10.5.50.1 dns-server=10.5.50.1",
+        f"/ip address add address=10.5.50.1/20 interface=bridge-hotspot",
+        f"/ip pool add name=hs-pool ranges={HS_POOL}",
+        "/ip dhcp-server add name=hs-dhcp interface=bridge-hotspot address-pool=hs-pool lease-time=15m disabled=no",
+        "/ip dhcp-server network add address=10.5.48.0/20 gateway=10.5.50.1 dns-server=10.5.50.1",
         "/ip dns set allow-remote-requests=yes servers=1.1.1.1,8.8.8.8",
         "/ip dns static add name=wifi.login address=10.5.50.1 comment=\"Type wifi.login if the page doesn't open\"",
         "",
@@ -593,12 +612,16 @@ def router_script(loc):
           for h in sorted({site, api})],
         "",
         "# 3b. Stop free-internet tricks before payment:",
-        "#     - guests who haven't paid share 1 Mbit/s in total, so the sign-in/M-Pesa pages work but nothing else is usable;",
+        "#     - before paying, each phone gets up to 1 Mbit/s (all unpaid phones together up to 20 Mbit/s): enough for the",
+        "#       buy page and M-Pesa even when hundreds of people arrive at once, while nothing else is reachable anyway;",
+        ":do { /queue type add name=np-unpaid-up kind=pcq pcq-rate=1M pcq-classifier=src-address } on-error={}",
+        ":do { /queue type add name=np-unpaid-down kind=pcq pcq-rate=1M pcq-classifier=dst-address } on-error={}",
         "/ip firewall mangle add chain=prerouting in-interface=bridge-hotspot hotspot=!auth connection-state=new "
         "action=mark-connection new-connection-mark=np-unpaid comment=\"NetPilot: started before paying\"",
         "/ip firewall mangle add chain=forward connection-mark=np-unpaid action=mark-packet new-packet-mark=np-unpaid "
         "passthrough=no comment=\"NetPilot: started before paying\"",
-        "/queue simple add name=np-unpaid target=10.5.50.0/24 packet-marks=np-unpaid max-limit=1M/1M "
+        "/queue simple add name=np-unpaid target=10.5.48.0/20 packet-marks=np-unpaid max-limit=20M/20M "
+        "queue=np-unpaid-up/np-unpaid-down "
         "comment=\"NetPilot: guests who haven't paid\"",
         "#     - name lookups (DNS) before payment are rate-limited, so internet can't be tunnelled through DNS;",
         *[f":do {{ {rule} place-before=0 }} on-error={{ {rule} }}" for rule in (
@@ -639,6 +662,8 @@ def router_script(loc):
         "# 6. Recommended: reach this router over a private management VPN (WireGuard) rather than the open internet.",
         "# 7. Upload the NetPilot sign-in page: Files → hotspot/ → replace login.html with the one from NetPilot.",
         "",
+        "# 8. Busy markets",
+        *HS_UPGRADE,
         "# Guests' phones: most show a 'Sign in to Wi-Fi' notice. If not, open any http:// page or type wifi.login,",
         f"# or go to {portal}",
     ]
@@ -696,7 +721,7 @@ class SetupChecklistView(_Base):
              "ok": hs_routers.filter(status="online").exists(),
              "detail": f"{hs_routers.filter(status='online').count()} of {hs_routers.count()} hotspot routers online"},
             {"component": "DHCP", "purpose": "Gives each phone an address", "ok": None,
-             "detail": "Set up by the router script (pool 10.5.50.10–250, 1-hour leases)"},
+             "detail": "Set up by the router script (about 4,000 addresses, 15-minute leases)"},
             {"component": "DNS", "purpose": "Resolves the portal and wifi.login", "ok": None,
              "detail": "Set up by the router script (wifi.login → router, public DNS upstream)"},
             {"component": "RADIUS / FreeRADIUS", "purpose": "Central login, time, data and accounting",

@@ -1,3 +1,4 @@
+import os
 import logging
 import secrets
 from datetime import timedelta
@@ -43,11 +44,13 @@ class PortalThrottle(throttling.SimpleRateThrottle):
     Every customer at a venue reaches NetPilot through the venue's one Starlink address, so a plain per-address limit
     let two or three people buying at the same time lock everyone else at that venue out ("Request was throttled").
     Each phone (its MAC, or its sign-in/purchase token) gets its own 20 a minute; the whole venue address still has a
-    ceiling of 900 a minute so nobody can flood the page. OTP texts keep their own per-phone limit (issue_otp)."""
+    ceiling of 6,000 a minute so nobody can flood the page. OTP texts keep their own per-phone limit (issue_otp)."""
 
     scope = "portal"
     rate = "20/min"
-    venue_rate = "900/min"
+    # Venue-wide flood guard only, set far above what a crowded market's real customers use (each purchase is about
+    # 10 requests, so 6,000 a minute is several hundred people buying in the same minute).
+    venue_rate = os.environ.get("NETPILOT_PORTAL_VENUE_RATE", "6000/min")
 
     def _device(self, request):
         data = getattr(request, "data", None) or {}
