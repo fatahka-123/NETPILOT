@@ -1,3 +1,4 @@
+import re
 import os
 import logging
 import secrets
@@ -301,17 +302,9 @@ class PortalOTPView(views.APIView):
         from apps.ops.services import refuse_if_blocked
 
         refuse_if_blocked(phone)
-        from apps.accounts.services import issue_otp
-        from apps.notifications.providers import send_sms
-
-        code = issue_otp(phone, "hotspot_login", ttl_minutes=5)
-        send_sms(phone, f"Your NetPilot Wi-Fi code is {code}")
-        from apps.core.integrations import integration_mode
-
-        if integration_mode("sms") == "demo":
-            # Demo mode sends no real SMS, so show the code on screen (clearly labelled) — never in sandbox/live.
-            return response.Response({"detail": "Demo mode: no SMS was sent.", "demo_code": code})
-        return response.Response({"detail": "Code sent."})
+        # SMS codes are no longer used (each one cost the ISP an SMS, and anyone could request them): buying is
+        # confirmed by the M-Pesa PIN, and later visits by the M-Pesa code from Safaricom's payment SMS.
+        raise ValidationError("Enter the M-Pesa code from your payment SMS instead.")
 
 
 class PortalVerifyView(views.APIView):
@@ -319,11 +312,15 @@ class PortalVerifyView(views.APIView):
     throttle_classes = [PortalThrottle]
 
     def post(self, request):
+        try:
+            validate_ke_phone(request.data.get("phone", ""))
+        except Exception:
+            raise ValidationError({"phone": "Enter a valid phone number."})
         phone = normalize_ke_phone(request.data.get("phone", ""))
-        from apps.accounts.services import verify_otp
-
-        if not verify_otp(phone, "hotspot_login", str(request.data.get("code", ""))):
-            raise ValidationError({"code": "Invalid or expired code."})
+        receipt = re.sub(r"[^A-Za-z0-9]", "", str(request.data.get("receipt") or request.data.get("code") or "")).upper()
+        if not _paid_with(phone, receipt):
+            raise ValidationError({"receipt": "We couldn't find a Wi-Fi payment from this number with that M-Pesa code. "
+                                              "Check the code in the M-Pesa SMS (e.g. SLK4ABC123)."})
         guest = HotspotGuest.objects.create(phone=phone, verified_at=timezone.now(), accepted_terms_at=timezone.now(),
                                             marketing_consent=bool(request.data.get("marketing_consent")),
                                             token=secrets.token_urlsafe(32),
@@ -331,12 +328,46 @@ class PortalVerifyView(views.APIView):
         return response.Response({"guest_token": guest.token})
 
 
+def _paid_with(phone, receipt):
+    """Proof a phone is the customer's without sending an SMS: a successful Wi-Fi M-Pesa payment from it in the last
+    60 days, named by the receipt code in Safaricom's payment SMS (only the payer has it)."""
+    if not phone or len(receipt) < 8:
+        return False
+    from apps.payments.models import Payment
+
+    return Payment.objects.filter(mpesa_receipt__iexact=receipt, status="completed",
+                                  created_at__gte=timezone.now() - timedelta(days=60)).filter(
+        Q(phone=phone) | Q(payer_phone=phone)).exists()
+
+
+def guest_for_payer(phone, location=None):
+    """A sign-in for a phone that has just paid with its M-Pesa PIN (that proves the number, no SMS needed)."""
+    return HotspotGuest.objects.create(phone=phone, verified_at=timezone.now(), accepted_terms_at=timezone.now(),
+                                       token=secrets.token_urlsafe(32), last_location=location)
+
+
+def _buyer_phone(request):
+    """The phone an M-Pesa prompt goes to. No SMS code: the prompt itself can only be completed with the owner's PIN.
+    Terms must be accepted; prompts to one number are limited (see PortalPurchaseView) so nobody can pester a stranger."""
+    token = str(request.data.get("guest_token") or "")
+    guest = HotspotGuest.objects.filter(token=token, verified_at__gte=timezone.now() - timedelta(hours=24)).first() if token else None
+    raw = request.data.get("phone", "") or (guest.phone if guest else "")
+    try:
+        validate_ke_phone(raw)
+    except Exception:
+        raise ValidationError({"phone": "Enter a valid phone number, e.g. 0712345678."})
+    phone = normalize_ke_phone(raw)
+    if not (guest and guest.phone == phone) and not request.data.get("accept_terms"):
+        raise ValidationError({"accept_terms": "You must accept the terms of use to continue."})
+    return phone
+
+
 def _verified_guest(request, phone=None):
-    """The guest must have proved the phone number with an SMS code in the last 24 hours."""
+    """The guest must have proved the phone number (paid with its M-Pesa PIN, or gave a receipt code) in the last 24 hours."""
     token = str(request.data.get("guest_token") or "")
     guest = HotspotGuest.objects.filter(token=token, verified_at__gte=timezone.now() - timedelta(hours=24)).first() if token else None
     if not guest or (phone and guest.phone != phone):
-        raise PermissionDenied("Confirm your phone number with the SMS code first.")
+        raise PermissionDenied("Enter your phone number and the M-Pesa code from your payment SMS first.")
     return guest
 
 
@@ -359,7 +390,7 @@ class PortalPurchaseView(views.APIView):
         product = loc.packages.filter(pk=request.data.get("package"), is_active=True).first()
         if not product:
             raise ValidationError({"package": "Package not available at this location."})
-        phone = normalize_ke_phone(request.data.get("phone", ""))
+        phone = _buyer_phone(request)
         from apps.ops.services import package_visible, refuse_if_blocked
 
         refuse_if_blocked(phone, request.data.get("mac"))
@@ -380,9 +411,10 @@ class PortalPurchaseView(views.APIView):
             refuse_if_blocked(phone, tv_mac)
             if DeviceBinding.objects.filter(mac_address=tv_mac, status="active", expires_at__gt=timezone.now()).exists():
                 raise ValidationError({"tv_mac": "This TV already has a pass running."})
-        _verified_guest(request, phone)  # no M-Pesa prompt to a number its owner hasn't confirmed
+        # Prompts to one number are limited, so nobody can pester a stranger with M-Pesa requests.
         recent = HotspotPurchase.objects.filter(phone=phone, created_at__gte=timezone.now() - timedelta(minutes=10))
-        if recent.filter(status="pending").count() >= 2 or recent.count() >= 5:
+        if recent.filter(status="pending").count() >= 2 or recent.count() >= 5 or \
+                HotspotPurchase.objects.filter(phone=phone, created_at__gte=timezone.now() - timedelta(days=1)).count() >= 30:
             raise ValidationError("Too many payment attempts for this number. Wait a few minutes and try again.")
         user = request.user if request.user.is_authenticated else None
         purchase = HotspotPurchase.objects.create(location=loc, product=product, phone=phone,
@@ -419,6 +451,9 @@ class PortalPurchaseStatusView(views.APIView):
             data["reason"] = pay.result_description  # e.g. "Wrong M-Pesa PIN entered." — shown to the guest at once
         if p.status == "paid" and p.voucher:
             data["voucher"] = {"code": p.voucher.code, "password": p.voucher.password}
+            # Paying with the M-Pesa PIN proved the number: this device can use Reconnect / Move my plan without SMS.
+            data["guest_token"] = guest_for_payer(p.phone, p.location).token
+            data["phone"] = p.phone
         return response.Response(data)
 
 
@@ -492,7 +527,9 @@ class PortalFreeAccessView(views.APIView):
         if not minutes:
             raise ValidationError("Free access is not offered here.")
         if not guest:
-            raise ValidationError("Verify your phone number first.")
+            if not (request.data.get("mac") or "").strip():
+                raise ValidationError("Connect to the Wi-Fi first, then open this page again.")
+            guest = HotspotGuest(phone=_buyer_phone(request))  # no SMS: limited per device as well as per number
         from apps.ops.services import refuse_if_blocked
 
         refuse_if_blocked(guest.phone, request.data.get("mac"))
@@ -637,9 +674,12 @@ class PortalDevicePassView(views.APIView):
         mac = _norm_mac(request.data.get("device_mac"))
         if not mac:
             raise ValidationError({"device_mac": "Enter the device's MAC address (TV: Settings → Network → About)."})
-        phone = normalize_ke_phone(request.data.get("phone", ""))
+        phone = _buyer_phone(request)
         refuse_if_blocked(phone, mac)
-        _verified_guest(request, phone)
+        from apps.ops.models import DeviceBinding as _DB
+
+        if _DB.objects.filter(phone=phone, created_at__gte=timezone.now() - timedelta(minutes=10)).count() >= 5:
+            raise ValidationError("Too many payment attempts for this number. Wait a few minutes and try again.")
         if DeviceBinding.objects.filter(mac_address=mac, status="active", expires_at__gt=timezone.now()).exists():
             raise ValidationError({"device_mac": "This device already has a pass running."})
         b = DeviceBinding.objects.create(location=loc, mac_address=mac, name=str(request.data.get("name") or "")[:80],

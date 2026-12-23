@@ -53,7 +53,7 @@ def notify_settings():
     from apps.core.models import SystemSetting
 
     s = SystemSetting.get("ops.notify", {}) or {}
-    return {"channel": s.get("channel", "both"), "hotspot": s.get("hotspot", True), "pppoe": s.get("pppoe", True),
+    return {"channel": s.get("channel", "both"), "hotspot": s.get("hotspot", False), "pppoe": s.get("pppoe", True),
             "static": s.get("static", True), "disabled": list(s.get("disabled", ["payment_admin"])),
             "renew_link": s.get("renew_link", True), "renew_text": s.get("renew_text", "Renew now without logging in:"),
             "unpaid_days": int(s.get("unpaid_days", 7) or 0), "hotspot_login_link": s.get("hotspot_login_link", False),

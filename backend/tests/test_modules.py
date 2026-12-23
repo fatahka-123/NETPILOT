@@ -256,22 +256,11 @@ def test_vendor_sees_own_draft_listings_only_with_mine(seeded, as_user):
     assert len(mine) >= 1 and all(l["status"] == "approved" for l in public)
 
 
-def test_portal_otp_shows_code_only_in_demo_mode(seeded, settings):
-    from apps.accounts.services import verify_otp
+def test_portal_sends_no_sms_codes(seeded, monkeypatch):
+    """SMS codes cost the ISP money and anyone could request them: the Wi-Fi page no longer sends any."""
+    import apps.notifications.providers as prov
 
-    c = APIClient()
-    r = c.post("/api/v1/hotspot/portal/otp/", {"phone": "0711000999", "accept_terms": True}, format="json").json()
-    assert r["demo_code"] and verify_otp("254711000999", "hotspot_login", r["demo_code"])
-    settings.SMS = {**settings.SMS, "MODE": "sandbox"}
-    from apps.core import integrations
-    orig = integrations.integration_mode
-    try:
-        integrations.integration_mode = lambda kind: "sandbox" if kind == "sms" else orig(kind)
-        import apps.notifications.providers as prov
-        prov_orig = prov.send_sms
-        prov.send_sms = lambda to, text: {"status": "sent"}
-        r2 = c.post("/api/v1/hotspot/portal/otp/", {"phone": "0711000998", "accept_terms": True}, format="json").json()
-        assert "demo_code" not in r2
-    finally:
-        integrations.integration_mode = orig
-        prov.send_sms = prov_orig
+    sent = []
+    monkeypatch.setattr(prov, "send_sms", lambda to, text: sent.append(to))
+    r = APIClient().post("/api/v1/hotspot/portal/otp/", {"phone": "0711000999", "accept_terms": True}, format="json")
+    assert r.status_code == 400 and not sent

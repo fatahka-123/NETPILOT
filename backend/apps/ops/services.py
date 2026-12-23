@@ -336,7 +336,9 @@ def add_loyalty(phone, amount, location=None):
                                                 valid_until=timezone.now() + timedelta(days=30))
                 audit("ops.loyalty_reward", category="payment", target=reward, metadata={"phone": phone, "points": cfg["threshold"]})
         acct.save()
-    if reward:
+    from apps.ops.extras import notify_settings
+
+    if reward and notify_settings()["hotspot"]:  # SMS costs money: only when "Messages for Hotspot buyers" is on
         from apps.notifications.providers import send_sms
 
         try:

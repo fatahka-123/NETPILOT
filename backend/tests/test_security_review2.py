@@ -19,20 +19,38 @@ def _buy(c, phone="0711555001", **extra):
 
 
 # ---------------------------------------------------------------- public Wi-Fi purchases
-def test_wifi_purchase_needs_a_confirmed_phone(seeded):
+def test_wifi_purchase_needs_no_sms_code_but_terms_and_a_real_number(seeded):
+    """No SMS code: the M-Pesa prompt can only be completed with the phone owner's PIN."""
     c = APIClient()
-    assert _buy(c).status_code == 403                                          # no SMS-code check at all
-    assert _buy(c, guest_token="made-up").status_code == 403                   # fake key
-    assert _buy(c, guest_token=guest_token("0711555999")).status_code == 403   # someone else's confirmed number
-    assert _buy(c, guest_token=guest_token("0711555001")).status_code == 201
+    assert _buy(c, "0711555001", accept_terms=False).status_code == 400          # terms not accepted
+    assert _buy(c, "12345", accept_terms=True).status_code == 400                # not a phone number
+    assert _buy(c, "0711555001", accept_terms=True).status_code == 201
 
 
-def test_a_stale_confirmation_is_not_enough(seeded):
-    from apps.hotspot.models import HotspotGuest
+def test_paying_gives_the_device_a_sign_in_for_reconnect(seeded):
+    me = APIClient()
+    r = _buy(me, "0711555002", accept_terms=True).json()
+    pid = r["purchase_id"]
+    st = me.get(f"{P}{pid}/?token={r['token']}").json()
+    assert "guest_token" not in st                                             # not paid yet: nothing
+    me.post(f"{P}{pid}/simulate/", {"success": True, "token": r["token"]}, format="json")
+    st = me.get(f"{P}{pid}/?token={r['token']}").json()
+    plans = me.post("/api/v1/hotspot/portal/me/", {"location": "kitengela-mall", "guest_token": st["guest_token"]}, format="json")
+    assert plans.status_code == 200 and plans.json()["phone"] == "254711555002" and plans.json()["plans"]
 
-    tok = guest_token("0711555002")
-    HotspotGuest.objects.filter(token=tok).update(verified_at=timezone.now() - timedelta(days=2))
-    assert _buy(APIClient(), "0711555002", guest_token=tok).status_code == 403
+
+def test_reconnect_on_a_new_device_with_the_mpesa_code(seeded):
+    from apps.payments.models import Payment
+
+    me = APIClient()
+    r = _buy(me, "0711555006", accept_terms=True).json()
+    me.post(f"{P}{r['purchase_id']}/simulate/", {"success": True, "token": r["token"]}, format="json")
+    receipt = Payment.objects.filter(hotspot_purchase_id=r["purchase_id"]).first().mpesa_receipt
+    v = "/api/v1/hotspot/portal/verify/"
+    assert APIClient().post(v, {"phone": "0711555006", "receipt": "WRONG12345"}, format="json").status_code == 400
+    assert APIClient().post(v, {"phone": "0711555999", "receipt": receipt}, format="json").status_code == 400  # other number
+    ok = APIClient().post(v, {"phone": "0711555006", "receipt": receipt.lower()}, format="json")
+    assert ok.status_code == 200 and ok.json()["guest_token"]
 
 
 def test_someone_on_the_same_wifi_cannot_read_or_fake_my_code(seeded):
@@ -48,8 +66,8 @@ def test_someone_on_the_same_wifi_cannot_read_or_fake_my_code(seeded):
 
 
 def test_payment_prompts_to_one_number_are_limited(seeded):
-    c, tok = APIClient(), guest_token("0711555004")
-    codes = [_buy(c, "0711555004", guest_token=tok).status_code for _ in range(4)]
+    c = APIClient()
+    codes = [_buy(c, "0711555004", accept_terms=True).status_code for _ in range(4)]
     assert codes[:2] == [201, 201] and 400 in codes[2:]
     assert HotspotPurchase.objects.filter(phone="254711555004").count() == 2
 
@@ -177,3 +195,14 @@ def test_agent_cannot_report_usage_for_another_site(seeded):
 def test_raw_database_admin_and_api_map_are_closed(client):
     assert client.get("/django-admin/").status_code == 404
     assert client.get("/api/schema/").status_code in (401, 403)
+
+
+def test_buying_wifi_sends_no_sms_by_default(seeded, monkeypatch):
+    import apps.notifications.providers as prov
+
+    sent = []
+    monkeypatch.setattr(prov, "send_sms", lambda to, text, *a, **k: sent.append(to))
+    me = APIClient()
+    r = _buy(me, "0711555007", accept_terms=True).json()
+    me.post(f"{P}{r['purchase_id']}/simulate/", {"success": True, "token": r["token"]}, format="json")
+    assert HotspotPurchase.objects.get(pk=r["purchase_id"]).status == "paid" and not sent
