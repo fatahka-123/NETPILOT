@@ -416,6 +416,8 @@ def apply_compensation(run, by):
 
     if run.status == "applied":
         raise ValidationError("Already applied.")
+    if run.status == "dismissed":
+        raise ValidationError("This compensation was dismissed. Make a new one if it's needed after all.")
     if not (by.has_code("subscriptions.manage") or is_owner(by)):
         raise PermissionDenied("You can't add time to customers' plans.")
     outage_minutes = int((run.outage_end - run.outage_start).total_seconds() // 60)

@@ -40,7 +40,7 @@ def sla_targets(priority, is_business=False):
 
 @transaction.atomic
 def open_ticket(*, customer, subject, description, category="other", priority="normal", channel="portal", author=None,
-                subscription=None, diagnostic_report=None):
+                subscription=None, diagnostic_report=None, notify_customer=True):
     if customer and customer.customer_type == "business" and priority == "normal":
         priority = "high"
     resp_due, res_due = sla_targets(priority, bool(customer and customer.customer_type == "business"))
@@ -57,7 +57,7 @@ def open_ticket(*, customer, subject, description, category="other", priority="n
                               response_due_at=resp_due, resolution_due_at=res_due, network_incident=incident,
                               diagnostic_report=diagnostic_report)
     auto_assign(t)
-    if customer:
+    if customer and notify_customer:
         from apps.notifications.services import notify
 
         notify(customer.user, "ticket_update", {"number": t.number, "status": "received",

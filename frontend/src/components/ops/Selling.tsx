@@ -219,6 +219,36 @@ export function PlanOptions({ mode }: { mode: "schedule" | "apps" }) {
 }
 
 /* ------------------------------------------------------------------ compensation */
+/** Compensations NetPilot prepared after router outages (30+ min): nothing is added until someone approves. */
+function DraftedCompensations({ onDone }: { onDone: () => void }) {
+  const toast = useToast();
+  const { can, user } = useAuth();
+  const decide = can("subscriptions.manage") || ["super_admin", "isp_owner"].includes(user?.role || "");
+  const { data, reload } = useApi<any>("/ops/compensations/?status=preview&drafted_automatically=true&page_size=50");
+  const rows: any[] = data?.results || [];
+  const [open, setOpen] = useState<number | null>(null);
+  if (!rows.length) return null;
+  const act = async (r: any, what: "apply" | "dismiss") => {
+    if (!(await confirmAction(what === "apply" ? `Add ${r.minutes} minutes to ${r.affected_count} customers?` : "Dismiss this compensation? Nothing is added."))) return;
+    try { await post(`/ops/compensations/${r.id}/${what}/`); toast(what === "apply" ? "Time added" : "Dismissed", "success"); reload(); onDone(); } catch (e) { toast(err(e), "error"); }
+  };
+  return (
+    <div data-testid="drafted"><Card title={`Drafted for you · ${rows.length}`} subtitle="After each router outage of 30 minutes or more, NetPilot prepares the compensation. Nothing is added until it's approved.">
+      <div className="divide-y divide-slate-100 dark:divide-white/10">
+        {rows.map((r) => <div key={r.id} className="py-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div><p className="text-sm font-semibold">{r.reason}</p>
+              <p className="text-xs text-slate-500">+{r.minutes} min for {r.affected_count} customers · <button className="link" onClick={() => setOpen(open === r.id ? null : r.id)}>{open === r.id ? "hide" : "see who"}</button></p></div>
+            {decide ? <div className="flex gap-2"><Button size="sm" onClick={() => act(r, "apply")}>Approve — add the time</Button><Button size="sm" variant="outline" onClick={() => act(r, "dismiss")}>Dismiss</Button></div>
+              : <Badge tone="amber">Waiting for the owner</Badge>}
+          </div>
+          {open === r.id && <ul className="mt-2 grid gap-1 text-xs text-slate-600 sm:grid-cols-2">{(r.affected || []).map((a: any, i: number) => <li key={i}>{a.who} · {a.plan}</li>)}</ul>}
+        </div>)}
+      </div>
+    </Card></div>
+  );
+}
+
 export function Compensate() {
   const toast = useToast();
   const routers = useApi<any>("/network/router-choices/");
@@ -230,6 +260,7 @@ export function Compensate() {
   return (
     <div className="space-y-6">
       <PageHeader title="Compensate users" subtitle="After an outage, add the lost time to everyone it affected. Limited to the outage length (+1 hour, max 3 days) and recorded with your reason." />
+      <DraftedCompensations onDone={() => setK(k + 1)} />
       <Card title="1. The outage">
         <div className="grid gap-3 sm:grid-cols-3">
           <Field label="Started"><Input type="datetime-local" value={f.outage_start || ""} onChange={(e) => setF({ ...f, outage_start: e.target.value })} /></Field>

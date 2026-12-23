@@ -59,6 +59,10 @@ def notify_settings():
             "unpaid_days": int(s.get("unpaid_days", 7) or 0), "hotspot_login_link": s.get("hotspot_login_link", False),
             "hotspot_ip": s.get("hotspot_ip", "10.5.50.1"), "data_reminders": s.get("data_reminders", False),
             "time_reminders": s.get("time_reminders", False),
+            # Activation watch (every 15 minutes)
+            "watch_never_connected": s.get("watch_never_connected", True), "watch_offline": s.get("watch_offline", True),
+            "offline_hours": int(s.get("offline_hours", 24) or 24), "outage_drafts": s.get("outage_drafts", True),
+            "auto_renew": s.get("auto_renew", True), "auto_renew_channel": s.get("auto_renew_channel", "whatsapp"),
             "reminder_days": [h / 24 for h in (SystemSetting.get("subscriptions.reminder_hours", [72, 24, 2]) or [])]}
 
 
@@ -109,13 +113,17 @@ def save_auto(data, by):
         if "enabled" in m:
             (disabled.discard if m["enabled"] else disabled.add)(code)
     val = {k: cfg[k] for k in ("channel", "hotspot", "pppoe", "static", "renew_link", "renew_text", "unpaid_days",
-                               "hotspot_login_link", "hotspot_ip", "data_reminders", "time_reminders")}
+                               "hotspot_login_link", "hotspot_ip", "data_reminders", "time_reminders", "watch_never_connected",
+                               "watch_offline", "offline_hours", "outage_drafts", "auto_renew", "auto_renew_channel")}
     for k in val:
         if k in data:
             val[k] = data[k]
     if val["channel"] not in ("both", "sms", "whatsapp", "none"):
         val["channel"] = "both"
     val["unpaid_days"] = max(0, min(90, int(val["unpaid_days"] or 0)))
+    val["offline_hours"] = max(6, min(168, int(val["offline_hours"] or 24)))
+    if val["auto_renew_channel"] not in ("whatsapp", "sms", "telegram"):
+        val["auto_renew_channel"] = "whatsapp"
     val["disabled"] = sorted(disabled)
     SystemSetting.objects.update_or_create(key="ops.notify", defaults={"value": val, "category": "notifications"})
     if "reminder_days" in data:
@@ -201,10 +209,13 @@ def renew_pay(token, phone=None):
 
 # ------------------------------------------------------------------------------------------------ reminders job
 def once(key):
+    from django.db import IntegrityError, transaction
+
     try:
-        SentReminder.objects.create(key=key[:120])
+        with transaction.atomic():  # own savepoint: a repeat never breaks the caller's database work
+            SentReminder.objects.create(key=key[:120])
         return True
-    except Exception:  # noqa: BLE001 — already sent
+    except IntegrityError:  # already sent
         return False
 
 

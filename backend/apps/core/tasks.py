@@ -132,3 +132,12 @@ def poll_snmp_devices():
     from apps.network.snmp_devices import poll_direct
 
     return poll_direct()
+
+
+@shared_task
+def activation_watch():
+    """Every 15 minutes: paid-but-not-connected and offline-too-long checks, outage compensation drafts and automatic
+    renew links (each switched on/off in Auto notifications)."""
+    from apps.ops.watchers import run
+
+    return run()

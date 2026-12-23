@@ -98,7 +98,8 @@ def remind(sub_ids, channel, text, by, kind="expiring"):
 
     from .extras import renew_link
 
-    _need(by, "customers.manage", "notifications.manage", "subscriptions.manage")
+    if by is not None:  # None = NetPilot's own automatic renew links
+        _need(by, "customers.manage", "notifications.manage", "subscriptions.manage")
     if channel not in CHANNELS:
         raise ValidationError({"channel": "Choose WhatsApp, SMS or Telegram."})
     ids = [int(i) for i in (sub_ids or []) if str(i).isdigit()][:1000]

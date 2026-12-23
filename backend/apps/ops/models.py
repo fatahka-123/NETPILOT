@@ -93,7 +93,7 @@ class LoyaltyAccount(TimeStampedModel):
 
 # ------------------------------------------------------------------------------------------------ keeping customers whole
 class CompensationRun(TimeStampedModel):
-    STATUS_CHOICES = [("preview", "Preview"), ("applied", "Applied")]
+    STATUS_CHOICES = [("preview", "Preview"), ("applied", "Applied"), ("dismissed", "Dismissed")]
     SERVICE_CHOICES = [("all", "All"), ("pppoe", "Home (PPPoE)"), ("static", "Static IP"), ("hotspot", "Hotspot codes")]
     outage_start = models.DateTimeField()
     outage_end = models.DateTimeField()
@@ -103,12 +103,14 @@ class CompensationRun(TimeStampedModel):
     minutes = models.PositiveIntegerField()
     reason = models.CharField(max_length=255)
     affected = models.JSONField(default=list, blank=True)
-    status = models.CharField(max_length=8, choices=STATUS_CHOICES, default="preview")
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default="preview")
     applied_by = models.ForeignKey(USER, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     applied_at = models.DateTimeField(null=True, blank=True)
     notify = models.BooleanField(default=False, help_text="SMS each affected customer their new end time")
     skip_offline_days = models.PositiveSmallIntegerField(default=0, help_text="Skip routers not seen for this many days (0 = don't skip)")
     skipped = models.JSONField(default=list, blank=True)
+    drafted_automatically = models.BooleanField(default=False, help_text="Prepared by NetPilot after a router outage, waiting for approval")
+    source_alert = models.ForeignKey("network.NetworkAlert", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
 
     class Meta:
         ordering = ["-created_at"]

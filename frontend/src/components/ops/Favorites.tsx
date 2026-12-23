@@ -54,6 +54,19 @@ export function AutoNotifications() {
           {s.hotspot_login_link && <Field label="Hotspot router address" hint="Gateway IP of the guest network, e.g. 10.5.50.1"><Input value={s.hotspot_ip} onChange={(e) => setS({ ...s, hotspot_ip: e.target.value })} /></Field>}
         </div>
       </Card>
+      <Card title="Activation watch" subtitle="NetPilot checks every 15 minutes and acts on its own.">
+        <div className="space-y-3 text-sm">
+          {[["watch_never_connected", "Tell me when a customer paid but hasn't come online 6 hours after the plan started"],
+            ["watch_offline", "Paying home customers offline too long: send them an \"is everything OK?\" WhatsApp and open a fault ticket"],
+            ["outage_drafts", "After a router outage of 30+ minutes, prepare the compensation for me to approve"],
+            ["auto_renew", "Send the one-tap renew link when a home plan ends, and again 3 days later if not renewed"]].map(([k, l]) => (
+            <label key={k} className="flex items-start gap-2"><input type="checkbox" className="mt-0.5" checked={!!s[k]} onChange={(e) => setS({ ...s, [k]: e.target.checked })} data-testid={`watch-${k}`} />{l}</label>))}
+          <div className="grid gap-3 sm:grid-cols-2">
+            {s.watch_offline && <Field label="Offline for how long (hours)" hint="6 to 168"><Input type="number" min="6" max="168" value={s.offline_hours} onChange={(e) => setS({ ...s, offline_hours: e.target.value })} /></Field>}
+            {s.auto_renew && <Field label="Renew links go by"><Select value={s.auto_renew_channel} onChange={(e) => setS({ ...s, auto_renew_channel: e.target.value })} options={[{ value: "whatsapp", label: "WhatsApp" }, { value: "sms", label: "SMS (costs per message)" }, { value: "telegram", label: "Telegram (customers who connected it)" }]} /></Field>}
+          </div>
+        </div>
+      </Card>
       {msgs.map((m, i) => (
         <Card key={m.code} title={m.title} subtitle={m.when} action={<label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={m.enabled} onChange={(e) => setMsgs(msgs.map((x, j) => j === i ? { ...x, enabled: e.target.checked } : x))} />Send</label>}>
           <Textarea value={m.text} onChange={(e) => setMsgs(msgs.map((x, j) => j === i ? { ...x, text: e.target.value } : x))} rows={3} />

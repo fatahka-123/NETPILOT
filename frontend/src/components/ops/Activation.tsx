@@ -26,6 +26,7 @@ const VIEWS: Record<string, [string, string]> = {
   roaming: ["Roaming users", "Customers who moved from their own MikroTik to another one: their session is tracked on the new router."],
   fup: ["FUP users", "Customers who used up their fair-usage data limit and are on the slower speed until the period starts afresh."],
   vouchers: ["Voucher customers", "People who signed in with a printed or agent voucher in the last 30 days."],
+  never: ["Paid, not connected", "Plans that started more than 2 hours ago where the customer hasn't come online since — usually the installation or the customer's router. You're told about each one after 6 hours."],
   grace: ["Grace period users", "Plan ended but still online during the grace time (your grace time is set to 0 hours, so this list stays empty)."],
 };
 
@@ -56,6 +57,8 @@ function UsersInner({ view }: { view: string }) {
   const ids = Object.keys(sel).filter((k) => sel[k]);
   const canManage = can("customers.manage") || can("network.manage");
   const canMessage = can("customers.manage") || can("notifications.manage");
+  const seeCustomers = can("customers.view") || can("subscriptions.view");
+  const [history, setHistory] = useState<string | null>(null);
   const [msgIds, setMsgIds] = useState<string[] | null>(null);
   const disconnect = async (r: any) => {
     if (!(await confirmAction(`Disconnect ${r.customer || r.username} now? A paid customer reconnects by itself; an unpaid one stays off.`))) return;
@@ -73,7 +76,7 @@ function UsersInner({ view }: { view: string }) {
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([[head.join(","), ...body].join("\n")], { type: "text/csv" })); a.download = `${view}-users.csv`; a.click();
   };
   const c = data?.counts || {};
-  const rich = view === "all" || view === "offline" || view === "expired";
+  const rich = view === "all" || view === "offline" || view === "expired" || view === "never";
   const columns: any[] = view === "roaming" ? [
     { key: "username", label: "Username", render: (r: any) => <span className="font-mono text-xs">{r.username}</span> }, { key: "customer", label: "Customer" }, { key: "plan", label: "Plan" },
     { key: "type", label: "Type", render: (r: any) => <Badge>{r.type}</Badge> }, { key: "created_at", label: "Created", render: (r: any) => dt(r.created_at) }, { key: "expires_at", label: "Expires", render: (r: any) => dt(r.expires_at) },
@@ -81,7 +84,7 @@ function UsersInner({ view }: { view: string }) {
     { key: "online", label: "Connection", render: () => <Badge tone="green">online</Badge> }] : [
     ...(view !== "online" && canMessage ? [{ key: "sel", label: "", render: (r: any) => <input type="checkbox" aria-label={`Select ${r.username}`} checked={!!sel[r.id]} onChange={(e) => setSel({ ...sel, [r.id]: e.target.checked })} onClick={(e) => e.stopPropagation()} /> }] : []),
     { key: "username", label: "Username", render: (r: any) => <span className="font-mono text-xs">{r.username || "—"}</span> },
-    { key: "customer", label: "Customer", render: (r: any) => r.customer_id ? <Link className="link" href={`/admin/customers/${r.customer_id}`} onClick={(e) => e.stopPropagation()}>{r.customer}</Link> : r.customer },
+    { key: "customer", label: "Customer", render: (r: any) => r.customer_id && seeCustomers ? <Link className="link" href={`/admin/customers/${r.customer_id}`} onClick={(e) => e.stopPropagation()}>{r.customer}</Link> : r.customer },
     { key: "plan", label: "Plan" }, { key: "type", label: "Type", render: (r: any) => <Badge>{r.type}</Badge> },
     ...(view === "fup" ? [{ key: "original_profile", label: "Original profile" }, { key: "fup_source", label: "FUP source", render: (r: any) => <span title={r.fup_label}>{r.fup_source}</span> }] : []),
     { key: "created_at", label: "Created", render: (r: any) => dt(r.created_at) }, { key: "expires_at", label: "Expires", render: (r: any) => dt(r.expires_at) },
@@ -101,7 +104,7 @@ function UsersInner({ view }: { view: string }) {
       <PageHeader title={title} subtitle={sub} actions={<div className="flex flex-wrap gap-2">
         {syncable && canManage && <Button variant="outline" onClick={() => setSyncOpen(true)}><RefreshCw className="h-4 w-4" />Sync</Button>}
         <Button variant="outline" onClick={csv}>CSV</Button>
-        {(view === "online" || view === "offline") && <Button variant={live ? "primary" : "outline"} onClick={() => setLive(!live)}>{live ? "Live · every 30 s" : "Live updates off"}</Button>}
+        {(view === "online" || view === "offline" || view === "never") && <Button variant={live ? "primary" : "outline"} onClick={() => setLive(!live)}>{live ? "Live · every 30 s" : "Live updates off"}</Button>}
         <Button variant="outline" onClick={reload}>Refresh</Button>
         <Button href="/admin/ops/users-directory">Recharge account</Button></div>} />
       {view !== "roaming" && <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" data-testid="counters">
@@ -122,16 +125,40 @@ function UsersInner({ view }: { view: string }) {
         <Card title={`${num(rows.length)} ${title.toLowerCase()}`}>
           <Table rows={shown} empty="Nobody in this list right now." columns={columns}
             detailActions={view === "roaming" ? undefined : (r: any) => <>
-              {r.customer_id && <Button size="sm" href={`/admin/customers/${r.customer_id}`}>View</Button>}
-              {r.customer_id && <Button size="sm" variant="outline" href={`/admin/customers/${r.customer_id}?do=recharge`}>Recharge</Button>}
+              {r.customer_id && seeCustomers && <Button size="sm" href={`/admin/customers/${r.customer_id}`}>View</Button>}
+              {r.customer_id && seeCustomers && <Button size="sm" variant="outline" href={`/admin/customers/${r.customer_id}?do=recharge`}>Recharge</Button>}
+              {r.kind === "wifi" && r.username && r.username !== "free time" && seeCustomers && <Button size="sm" variant="outline" onClick={() => setHistory(r.username)} data-testid="code-history">Code history</Button>}
               {r.online && (can("network.change") || canManage) && <Button size="sm" variant="outline" onClick={() => disconnect(r)}><PlugZap className="h-4 w-4" />Disconnect now</Button>}
               {r.kind === "plan" && canMessage && !["active", "grace"].includes(r.status) && <Button size="sm" variant="outline" onClick={() => smsTo([String(r.id)])}><MessageSquare className="h-4 w-4" />Send renew link</Button>}
             </>} />
           <Pagination page={page} count={rows.length} pageSize={size} onPage={setPage} />
         </Card>)}
+      <CodeHistory code={history} onClose={() => setHistory(null)} />
       <RenewLinkModal ids={msgIds} onClose={() => setMsgIds(null)} onDone={() => setSel({})} />
       <SyncModal open={syncOpen} onClose={() => setSyncOpen(false)} routers={routers.data?.results || []} onDone={reload} />
     </div>
+  );
+}
+
+/** The whole story of one Wi-Fi code — settles "I paid but it cut me off". */
+export function CodeHistory({ code, onClose }: { code: string | null; onClose: () => void }) {
+  const { data, loading, error } = useApi<any>(code ? `/ops/wifi-codes/${encodeURIComponent(code)}/history/` : null, [code]);
+  const tone: Record<string, string> = { green: "bg-emerald-500", blue: "bg-sky-500", amber: "bg-amber-500", red: "bg-red-500", slate: "bg-slate-400" };
+  return (
+    <Modal open={!!code} onClose={onClose} title={`Wi-Fi code ${code || ""}`}>
+      {loading && !data ? <Loading /> : error ? <Alert tone="error">{err(error)}</Alert> : data && <div className="space-y-4" data-testid="code-history-body">
+        <div className="grid grid-cols-2 gap-2 text-sm">
+          <Stat label="Package" value={data.package} /><Stat label={data.minutes_left ? "Time left" : "Status"} value={data.minutes_left ? (data.minutes_left >= 60 ? `${Math.floor(data.minutes_left / 60)} h ${data.minutes_left % 60} min` : `${data.minutes_left} min`) : data.status} tone={data.minutes_left ? "green" : "slate"} />
+          <Stat label="Devices" value={num(data.devices.length)} /><Stat label="Data used" value={bytes(data.data_used_bytes)} />
+        </div>
+        <p className="text-sm text-slate-500">{data.bought}{data.price ? ` · KES ${data.price}` : ""}{data.phone ? ` · ${data.phone}` : ""} · {data.location}{data.devices.length ? ` · ${data.devices.join(", ")}` : ""}</p>
+        <ol className="relative space-y-3 border-l border-slate-200 pl-4 dark:border-white/10">
+          {data.events.map((e: any, i: number) => <li key={i} className="relative">
+            <span className={`absolute -left-[21px] top-1.5 h-2.5 w-2.5 rounded-full ${tone[e.tone] || tone.slate}`} />
+            <p className="text-xs text-slate-500">{dt(e.at)}</p><p className="text-sm">{e.what}</p></li>)}
+        </ol>
+      </div>}
+    </Modal>
   );
 }
 

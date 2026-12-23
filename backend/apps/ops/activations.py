@@ -60,10 +60,13 @@ def _reason_home(sub, acct, is_on, router):
     return "Not connected — customer's router may be off"
 
 
+END_EXTRA = {"moved": "Moved to another device", "kicked": "Signed off for a newer device", "limit": "Device limit reached"}
+
+
 def _reason_hotspot(h):
     if h.status == "active":
         return ""
-    return dict(h.END_REASONS).get(h.end_reason, "") or ("Time used up" if h.status == "expired" else "Disconnected")
+    return ({**dict(h.END_REASONS), **END_EXTRA}.get(h.end_reason, "") or ("Time used up" if h.status == "expired" else "Disconnected"))
 
 
 def _wifi_rows(view, router, q, now, today):
@@ -141,7 +144,7 @@ def lists(view, *, stype="", router=None, q="", fup_source="", status=""):
 
     now = timezone.now()
     today = _today()
-    online = online_logins() if view in ("online", "offline", "all", "active", "expired", "fup") else {}
+    online = online_logins() if view in ("online", "offline", "all", "active", "expired", "fup", "never") else {}
     subs = (Subscription.objects.filter(package__category="internet")
             .select_related("customer__user", "package__internet", "pppoe__router", "router"))
     if stype in ("pppoe", "static"):
@@ -156,6 +159,10 @@ def lists(view, *, stype="", router=None, q="", fup_source="", status=""):
         subs = subs.filter(status__in=("expired", "suspended"))
     elif view == "grace":
         subs = subs.filter(status="grace")
+    elif view == "never":  # paid, but hasn't come online since the plan started (2 h grace for the install)
+        from .watchers import never_connected
+
+        subs = subs.filter(pk__in=[x.pk for x in never_connected()])
     elif view == "fup":
         subs = subs.filter(fup_applied=True)
         if status == "active":
@@ -186,7 +193,7 @@ def lists(view, *, stype="", router=None, q="", fup_source="", status=""):
     for s in subs:
         acct = getattr(s, "pppoe", None)
         is_on = bool(acct and acct.username in online)
-        if view == "online" and not is_on or view == "offline" and is_on:
+        if view == "online" and not is_on or view in ("offline", "never") and is_on:
             continue
         src = ("Per user" if s.customer_id in custom_fup else "Plan") if s.fup_applied else ""
         if fup_source == "user" and src != "Per user" or fup_source == "plan" and src != "Plan":
@@ -203,7 +210,8 @@ def lists(view, *, stype="", router=None, q="", fup_source="", status=""):
             "ip": online.get(acct.username, {}).get("address") if is_on else None,
             "data_today": usage_today.get(s.id, 0),
             "was_connected": bool(is_on or (s.starts_at and last_seen.get(s.id) and last_seen[s.id] >= s.starts_at)),
-            "reason": _reason_home(s, acct, is_on, router_obj),
+            "reason": (f"Paid {timezone.localtime(s.starts_at):%d %b %H:%M}, not online since" if view == "never" and s.starts_at
+                       else _reason_home(s, acct, is_on, router_obj)),
             "fup": s.fup_applied, "fup_source": src,
             "original_profile": s.package.internet.profile_name if s.fup_applied and getattr(s.package, "internet", None) else "",
             "fup_label": (fupmod.policy(s) or {}).get("label", "") if s.fup_applied else "",
@@ -369,3 +377,55 @@ def paused_list():
     return [{"router_id": p.router_id, "router": p.router.name, "until": p.until, "minutes_left": max(0, int((p.until - now).total_seconds() // 60)),
              "reason": p.reason, "by": (p.paused_by.get_full_name() or p.paused_by.email) if p.paused_by else ""}
             for p in HotspotPause.objects.select_related("router", "paused_by")]
+
+
+def wifi_code_history(code):
+    """Everything about one Wi-Fi code: how it was bought, every sign-in (device, place, data, why it ended), extra
+    devices refused or signed off, moves and compensation — to settle "I paid but it cut me off"."""
+    from apps.core.models import AuditLog
+    from apps.hotspot.models import HotspotPurchase, HotspotSession, Voucher
+
+    from .models import CompensationRun
+
+    v = Voucher.objects.select_related("product", "location", "batch__agent").filter(code__iexact=str(code).strip()).first()
+    if not v:
+        raise ValidationError("No Wi-Fi code like that.")
+    now = timezone.now()
+    p = HotspotPurchase.objects.filter(voucher=v).order_by("-created_at").first()
+    pay = p.payments.filter(status="completed").order_by("-created_at").first() if p else None
+    how = ("M-Pesa" if p else ("Agent voucher" if v.batch and v.batch.agent_id else "Printed voucher" if v.batch_id else "Issued by staff/reward"))
+    sessions = list(HotspotSession.objects.filter(voucher=v).select_related("location").order_by("started_at"))
+    used = sum(int(x.bytes_in + x.bytes_out) for x in sessions)
+    events = []
+    if p:
+        events.append({"at": p.created_at, "what": f"Bought by M-Pesa from {p.phone}" + (f" · receipt {pay.mpesa_receipt}" if pay and pay.mpesa_receipt else ""),
+                       "tone": "green"})
+    elif v.batch_id:
+        events.append({"at": v.created_at, "what": f"Code made in batch {v.batch}" + (f" for agent {v.batch.agent}" if v.batch.agent_id else ""), "tone": "slate"})
+    if v.first_used_at:
+        events.append({"at": v.first_used_at, "what": f"First used — the clock started ({v.product.name})", "tone": "green"})
+    for x in sessions:
+        dev = x.mac_address or "unknown device"
+        events.append({"at": x.started_at, "what": f"Signed in on {dev} at {x.location.name}" + (" (free time)" if x.is_free_access else ""), "tone": "blue"})
+        if x.ended_at:
+            why = {**dict(HotspotSession.END_REASONS), **END_EXTRA}.get(x.end_reason, "") or x.get_status_display()
+            mb = (int(x.bytes_in + x.bytes_out)) / 1e6
+            events.append({"at": x.ended_at, "what": f"Signed off {dev}: {why} · {mb:,.1f} MB used", "tone": "slate" if x.end_reason != "time_up" else "amber"})
+    label = {"hotspot.device_limit_refused": "Extra device refused (code already in use)", "hotspot.device_limit_kick": "Older device signed off for a new one",
+             "hotspot.plan_moved": "Plan moved to another device", "hotspot.code_cut_off": "Cut off by staff (shared code)",
+             "hotspot.provision_failed": "Router update failed (retried at sign-in)"}
+    for a in AuditLog.objects.filter(target_type=Voucher._meta.label, target_id=str(v.pk)).order_by("created_at")[:200]:
+        if a.action in label or a.action.startswith("hotspot.device_limit"):
+            mac = (a.metadata or {}).get("mac") or ""
+            events.append({"at": a.created_at, "what": label.get(a.action, a.action) + (f" · {mac}" if mac else ""), "tone": "red" if "refused" in a.action or "cut" in a.action else "amber"})
+    for run in CompensationRun.objects.filter(status="applied", applied_at__isnull=False).order_by("-applied_at")[:200]:
+        if any(r.get("type") == "code" and r.get("id") == v.pk for r in (run.affected or [])):
+            events.append({"at": run.applied_at, "what": f"+{run.minutes} min outage compensation ({run.reason})", "tone": "green"})
+    if v.expires_at:
+        events.append({"at": v.expires_at, "what": "Time ends" if v.expires_at > now else "Time ended", "tone": "slate" if v.expires_at > now else "amber"})
+    events.sort(key=lambda e: e["at"])
+    left = int((v.expires_at - now).total_seconds() // 60) if v.expires_at and v.expires_at > now else 0
+    return {"code": v.code, "package": v.product.name, "status": "active" if left else v.status, "phone": v.phone or (p.phone if p else ""),
+            "bought": how, "price": str(p.amount) if p else None, "first_used_at": v.first_used_at, "expires_at": v.expires_at,
+            "minutes_left": left, "devices": sorted({x.mac_address for x in sessions if x.mac_address}), "sign_ins": len(sessions),
+            "data_used_bytes": used, "location": v.location.name if v.location else "Any hotspot", "events": events}

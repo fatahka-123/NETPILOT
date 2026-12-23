@@ -39602,6 +39602,10 @@ paths:
         public_queryset     optional callable filtering what anonymous users see.
         audit_category      audit log category.
       parameters:
+      - in: query
+        name: drafted_automatically
+        schema:
+          type: boolean
       - name: ordering
         required: false
         in: query
@@ -39632,10 +39636,12 @@ paths:
           type: string
           enum:
           - applied
+          - dismissed
           - preview
         description: |-
           * `preview` - Preview
           * `applied` - Applied
+          * `dismissed` - Dismissed
       tags:
       - v1
       security:
@@ -39726,6 +39732,41 @@ paths:
         public_actions      actions available without authentication (e.g. public catalog list).
         public_queryset     optional callable filtering what anonymous users see.
         audit_category      audit log category.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this compensation run.
+        required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CompensationRunRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/CompensationRunRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/CompensationRunRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CompensationRun'
+          description: ''
+  /api/v1/ops/compensations/{id}/dismiss/:
+    post:
+      operationId: v1_ops_compensations_dismiss_create
+      description: Turn down a compensation NetPilot drafted (nothing was added).
+        Recorded.
       parameters:
       - in: path
         name: id
@@ -45762,6 +45803,28 @@ paths:
             schema:
               type: object
               additionalProperties: {}
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/ops/wifi-codes/{code}/history/:
+    get:
+      operationId: v1_ops_wifi_codes_history_retrieve
+      description: /ops/wifi-codes/<code>/history/ — the full story of one Wi-Fi code.
+      parameters:
+      - in: path
+        name: code
+        schema:
+          type: string
+        required: true
+      tags:
+      - v1
       security:
       - cookieAuth: []
       responses:
@@ -62527,6 +62590,9 @@ components:
           description: Skip routers not seen for this many days (0 = don't skip)
         skipped:
           readOnly: true
+        drafted_automatically:
+          type: boolean
+          description: Prepared by NetPilot after a router outage, waiting for approval
         router:
           type: integer
           nullable: true
@@ -62536,6 +62602,9 @@ components:
         applied_by:
           type: integer
           readOnly: true
+          nullable: true
+        source_alert:
+          type: integer
           nullable: true
       required:
       - affected
@@ -62583,10 +62652,16 @@ components:
           maximum: 32767
           minimum: 0
           description: Skip routers not seen for this many days (0 = don't skip)
+        drafted_automatically:
+          type: boolean
+          description: Prepared by NetPilot after a router outage, waiting for approval
         router:
           type: integer
           nullable: true
         product:
+          type: integer
+          nullable: true
+        source_alert:
           type: integer
           nullable: true
       required:
@@ -62610,10 +62685,12 @@ components:
       enum:
       - preview
       - applied
+      - dismissed
       type: string
       description: |-
         * `preview` - Preview
         * `applied` - Applied
+        * `dismissed` - Dismissed
     ConfigChange:
       type: object
       description: |-

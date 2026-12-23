@@ -200,7 +200,7 @@ class CompensationRunViewSet(NetPilotViewSet):
                          affected_count=serializers.SerializerMethodField())
     module = "subscriptions"
     http_method_names = ["get", "post"]
-    filterset_fields = ["status"]
+    filterset_fields = ["status", "drafted_automatically"]
 
     def get_serializer_class(self):
         cls = super().get_serializer_class()
@@ -214,6 +214,19 @@ class CompensationRunViewSet(NetPilotViewSet):
     @decorators.action(detail=True, methods=["post"])
     def apply(self, request, pk=None):
         return response.Response(self.get_serializer(services.apply_compensation(self.get_object(), request.user)).data)
+
+    @decorators.action(detail=True, methods=["post"])
+    def dismiss(self, request, pk=None):
+        """Turn down a compensation NetPilot drafted (nothing was added). Recorded."""
+        run = self.get_object()
+        if not (request.user.has_code("subscriptions.manage") or services.is_owner(request.user)):
+            raise PermissionDenied("You can't decide on compensation.")
+        if run.status != "preview":
+            raise ValidationError("Only a compensation that hasn't been applied can be dismissed.")
+        run.status = "dismissed"
+        run.save(update_fields=["status", "updated_at"])
+        audit("ops.compensation_dismissed", category="customer", target=run, actor=request.user, metadata={"reason": run.reason})
+        return response.Response(self.get_serializer(run).data)
 
 
 class BulkView(views.APIView):
@@ -904,7 +917,11 @@ class CustomerListsView(views.APIView):
     """Online, offline, active, expired, grace, fair-usage and roaming lists for home and Wi-Fi users."""
 
     def get(self, request, view):
-        need(request.user, "subscriptions.view")
+        # Field technicians may look up who is online or offline (read-only) to help on site.
+        if view in ("online", "offline") and request.user.has_code("network.view"):
+            pass
+        else:
+            need(request.user, "subscriptions.view")
         from . import activations
 
         qp = request.query_params
@@ -933,6 +950,17 @@ class CustomerListsView(views.APIView):
         if view == "reconnect-sms":
             return response.Response(activations.reconnection_sms(d.get("ids") or [], request.user, d.get("channel") or ""))
         raise ValidationError("Unknown action.")
+
+
+class WifiCodeHistoryView(views.APIView):
+    """/ops/wifi-codes/<code>/history/ — the full story of one Wi-Fi code."""
+
+    def get(self, request, code):
+        if not (request.user.has_code("subscriptions.view") or request.user.has_code("hotspot.view")):
+            raise PermissionDenied("This isn't part of your role.")
+        from . import activations
+
+        return response.Response(activations.wifi_code_history(code))
 
 
 class HotspotPausesView(views.APIView):
