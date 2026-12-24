@@ -205,13 +205,16 @@ export function RoutersBoard() {
   const diag = useApi<any>(trouble ? `/ops/routers/${trouble.id}/diagnostics/` : null, [trouble?.id]);
   const act = async (fn: () => Promise<any>, ok: string) => { try { await fn(); toast(ok, "success"); reload(); } catch (e) { toast(err(e), "error"); } };
   const rows = (data?.results || []).filter((r: any) => !q || `${r.name} ${r.host}`.toLowerCase().includes(q.toLowerCase()));
+  const seenAt = (r: any) => (r.management === "agent" ? r.agent_reported_at || r.last_seen_at : r.last_seen_at);
+  const quietMin = (t: string | null) => (t ? (Date.now() - new Date(t).getTime()) / 60000 : 0);
   const up = (s: number) => !s ? "—" : s > 86400 ? `${Math.floor(s / 86400)}d ${Math.floor((s % 86400) / 3600)}h` : `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
   return (<div className="space-y-4">
     <PageHeader title="Routers" subtitle="Every MikroTik: status, how NetPilot reaches it, uptime and model — restart, set a daily restart, troubleshoot, replace." actions={<div className="flex gap-2"><div className="w-56"><Input placeholder="Search by name…" value={q} onChange={(e) => setQ(e.target.value)} /></div><Button href="/admin/ops/self-install">New router (self install)</Button></div>} />
     {loading ? <Loading /> : <Card><Table rows={rows} columns={[{ key: "id", label: "ID" }, { key: "name", label: "Router" }, { key: "host", label: "IP / host" }, { key: "api_username", label: "Username" },
-      { key: "is_managed", label: "State", render: (r: any) => r.is_managed ? <Badge tone="green">enabled</Badge> : <Badge>disabled</Badge> }, statusCol(),
+      { key: "is_managed", label: "State", render: (r: any) => r.is_managed ? <Badge tone="green">enabled</Badge> : <Badge>disabled</Badge> },
+      { key: "status", label: "Status", render: (r: any) => (r.status === "online" && quietMin(seenAt(r)) > 10 ? <span title="Nothing heard from it for a while — the status may be out of date"><Badge tone="amber">Not reporting</Badge></span> : <Badge>{r.status}</Badge>) },
       { key: "management", label: "Online via", render: (r: any) => r.management === "agent" ? "Site agent" : "Direct / VPN" }, { key: "uptime_seconds", label: "Uptime", render: (r: any) => up(r.uptime_seconds) },
-      { key: "model", label: "Model" }, dateCol("last_seen_at", "Last seen")]}
+      { key: "model", label: "Model" }, { key: "last_seen_at", label: "Last seen", render: (r: any) => (seenAt(r) ? dt(seenAt(r)) : "Never") }]}
       detailActions={(r: any) => <div className="flex flex-wrap gap-2">
         <Button size="sm" onClick={() => act(() => post(`/network/routers/${r.id}/poll/`), "Status refreshed")}>Refresh status</Button>
         {(can("network.change") || can("network.manage")) && <Button size="sm" variant="outline" onClick={async () => { if (await confirmAction(`Restart ${r.name}?`)) act(() => post(`/ops/routers/${r.id}/reboot/`), "Restart sent"); }}>Reboot</Button>}

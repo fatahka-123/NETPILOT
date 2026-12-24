@@ -44625,6 +44625,22 @@ paths:
               schema:
                 $ref: '#/components/schemas/RouterConfigBackup'
           description: ''
+  /api/v1/ops/router-backups/status/:
+    get:
+      operationId: v1_ops_router_backups_status_retrieve
+      description: Each router's last good backup — so a router that hasn't been backed
+        up for days stands out.
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RouterConfigBackup'
+          description: ''
   /api/v1/ops/router-expired/{id}/:
     get:
       operationId: v1_ops_router_expired_retrieve
@@ -71089,6 +71105,9 @@ components:
           type: string
           readOnly: true
           default: ''
+        online:
+          type: string
+          readOnly: true
         public_id:
           type: string
           format: uuid
@@ -71130,8 +71149,6 @@ components:
         firmware:
           type: string
           maxLength: 60
-        online:
-          type: boolean
         last_inform_at:
           type: string
           format: date-time
@@ -71150,6 +71167,7 @@ components:
       - customer_name
       - id
       - is_demo
+      - online
       - pending
       - public_id
       - serial
@@ -71188,8 +71206,6 @@ components:
         firmware:
           type: string
           maxLength: 60
-        online:
-          type: boolean
         last_inform_at:
           type: string
           format: date-time
@@ -71458,6 +71474,12 @@ components:
         id:
           type: integer
           readOnly: true
+        kind_label:
+          type: string
+          readOnly: true
+        device:
+          type: string
+          readOnly: true
         public_id:
           type: string
           format: uuid
@@ -71510,9 +71532,11 @@ components:
       required:
       - acknowledged_by
       - created_at
+      - device
       - id
       - is_demo
       - kind
+      - kind_label
       - message
       - public_id
       - resolved_at
@@ -80545,8 +80569,6 @@ components:
         firmware:
           type: string
           maxLength: 60
-        online:
-          type: boolean
         last_inform_at:
           type: string
           format: date-time

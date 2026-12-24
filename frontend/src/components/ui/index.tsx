@@ -78,7 +78,7 @@ export function Stat({ label, value, hint, icon: Icon, tone = "blue", eye }: { l
   const isMoney = eye ?? ((typeof value === "string" && value.startsWith("KES")) || (isValidElement(value) && value.type === MoneyText));
   const { hidden, toggle } = useHideMoney();
   return (
-    <div className="card np-stat relative flex items-start gap-4" data-tone={tone}>
+    <div className="card np-stat relative flex h-full items-start gap-4" data-tone={tone}>
       {Icon && <div className="np-stat-icon rounded-xl p-2.5"><Icon className="h-5 w-5" /></div>}
       <div className="min-w-0">
         <p className="np-stat-label text-sm">{label}</p>

@@ -20,6 +20,12 @@ def S(model, read_only=(), **extra):
     return model_serializer(model, read_only=read_only, extra=extra)
 
 
+def _quiet(kind, last_seen):
+    from apps.network.freshness import quiet_for
+
+    return quiet_for(kind, last_seen) is not None
+
+
 def need(user, *codes):
     if not any(user.has_code(c) for c in codes) and not services.is_owner(user):
         raise PermissionDenied("This isn't part of your role.")
@@ -342,8 +348,15 @@ class RouterConfigBackupViewSet(NetPilotViewSet):
 
     def create(self, request, *args, **kwargs):
         need(request.user, "network.manage")
-        b = services.backup_router(_router(request.data.get("router")))
+        b = services.backup_router(_router(request.data.get("router")), store_pending=False)
+        if b is None:
+            return response.Response({"detail": "Asked the router's site agent for its settings. Press Back up now again in a minute."}, status=202)
         return response.Response(self.get_serializer(b).data, status=201)
+
+    @decorators.action(detail=False, methods=["get"], url_path="status")
+    def backup_state(self, request):
+        """Each router's last good backup — so a router that hasn't been backed up for days stands out."""
+        return response.Response(services.backup_status())
 
     @decorators.action(detail=True, methods=["get"])
     def script(self, request, pk=None):
@@ -367,7 +380,7 @@ class RouterConfigBackupViewSet(NetPilotViewSet):
     @decorators.action(detail=True, methods=["post"])
     def restore(self, request, pk=None):
         """Put back what's missing from this backup (nothing existing is removed). ``confirm: true`` to send it."""
-        need(request.user, "network.manage")
+        need(request.user, "network.change")  # it sends settings to the router
         from apps.network.devices_extra import ActionError, restore_backup
 
         try:
@@ -451,7 +464,10 @@ class OpticalUnitViewSet(NetPilotViewSet):
 
 class ManagedDeviceViewSet(NetPilotViewSet):
     queryset = ManagedDevice.objects.select_related("customer")
-    serializer_class = S(ManagedDevice, ("pending",), customer_name=serializers.CharField(source="customer", default="", read_only=True))
+    serializer_class = S(ManagedDevice, ("pending",), customer_name=serializers.CharField(source="customer", default="", read_only=True),
+                         # "online" is only true while the router keeps checking in (the saved flag can be days old)
+                         online=serializers.SerializerMethodField(),
+                         get_online=lambda self, d: bool(d.online) and not _quiet("tr069", d.last_inform_at))
     module = "network"
     filterset_fields = ["online"]
     search_fields = ["serial", "ssid", "pppoe_username"]
@@ -1528,13 +1544,18 @@ class DevicesView(views.APIView):
         if kind and kind not in devices.TYPES:
             raise ValidationError("Unknown device type.")
         everything = devices.collect()
+        samples = sum(1 for r in everything if r["sample"])
+        real = len(everything) - samples
+        if qp.get("samples") == "hide":  # sample (demo) devices left over from setup, shown only when asked
+            everything = [r for r in everything if not r["sample"]]
         rows = [r for r in everything if not kind or r["type"] == kind]
         if qp.get("health"):
             rows = [r for r in rows if r["health"] == qp["health"]]
         q = (qp.get("q") or "").strip().lower()
         if q:
             rows = [r for r in rows if q in f"{r['name']} {r['where']} {r['model']} {r['ip']}".lower()]
-        return response.Response({"summary": devices.summary(everything), "results": rows[:1000], "count": len(rows)})
+        return response.Response({"summary": devices.summary(everything), "results": rows[:1000], "count": len(rows),
+                                  "samples": samples, "real": real})
 
 
 class OLTSerializer(serializers.ModelSerializer):

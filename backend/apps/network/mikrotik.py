@@ -1008,7 +1008,13 @@ class AgentRouterClient(BaseRouterClient):
                 return json.loads((recent.result or {}).get("detail") or "[]")
             except ValueError:
                 return []
-        self._queue("read_path", path, key=f"read:{path}")
+        # One request at a time: don't stack up the same read while the agent hasn't collected the last one.
+        waiting = (RouterCommand.objects.filter(router=self.router, action="read_path", key=f"read:{path}", status__in=("queued", "sent"))
+                   .order_by("-created_at").first())
+        if waiting is None or waiting.created_at < timezone.now() - timezone.timedelta(minutes=30):
+            if waiting is not None:
+                RouterCommand.objects.filter(pk=waiting.pk, status="queued").update(status="superseded")
+            self._queue("read_path", path, key=f"read:{path}")
         raise IntegrationError("Asked the site agent for this; it arrives within a minute — open it again shortly.",
                                kind="mikrotik", retryable=True)
 

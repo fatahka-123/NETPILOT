@@ -22,8 +22,13 @@ export function DevicesOverview() {
   const [q, setQ] = useState("");
   const [search, setSearch] = useState("");
   useEffect(() => { const t = setTimeout(() => setSearch(q), 300); return () => clearTimeout(t); }, [q]);
-  const qs = new URLSearchParams({ ...(type && { type }), ...(health && { health }), ...(search && { q: search }) }).toString();
+  // Sample (demo) devices from setup are hidden once real devices exist; one click shows them again.
+  const [samples, setSamples] = useState<"auto" | "show" | "hide">("auto");
+  const [realCount, setRealCount] = useState<number | null>(null);
+  const hide = samples === "hide" || (samples === "auto" && realCount !== 0);
+  const qs = new URLSearchParams({ ...(type && { type }), ...(health && { health }), ...(search && { q: search }), ...(hide && { samples: "hide" }) }).toString();
   const { data, error, reload, loading } = useApi<any>(`/ops/devices/${qs ? `?${qs}` : ""}`, [qs]);
+  useEffect(() => { if (data && typeof data.real === "number") setRealCount(data.real); }, [data]);
   useEffect(() => { const t = setInterval(reload, 60000); return () => clearInterval(t); }, [reload]);
   if (error) return <ErrorState error={error} retry={reload} />;
   const sum: any[] = data?.summary || [];
@@ -34,6 +39,9 @@ export function DevicesOverview() {
         actions={<div className="flex gap-2"><Button variant="outline" href="/admin/devices/guide"><BookOpen className="h-4 w-4" />Install guides</Button><Button variant="outline" onClick={reload} loading={loading && !!data}><RefreshCw className="h-4 w-4" />Refresh</Button>
           <Button href="/admin/devices/add"><Network className="h-4 w-4" />Add a device</Button></div>} />
       {!data ? <Loading /> : <>
+        {data.samples > 0 && <p className="flex flex-wrap items-center gap-2 rounded-xl bg-violet-50 px-3 py-2 text-sm text-violet-800 dark:bg-violet-500/10 dark:text-violet-200" data-testid="sample-note">
+          {hide ? <>{data.samples} sample device{data.samples === 1 ? " is" : "s are"} hidden — they came with the demo data and aren't real equipment.</> : <>Showing {data.samples} sample device{data.samples === 1 ? "" : "s"} (marked “Sample”) — not real equipment.</>}
+          <button className="link" onClick={() => setSamples(hide ? "show" : "hide")}>{hide ? "Show them" : "Hide them"}</button></p>}
         <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-5" data-testid="device-health">
           {([["", "All devices", tot.total, "slate"], ["online", "Online", tot.online, "green"], ["warning", "Needs attention", tot.warning, "amber"], ["offline", "Offline", tot.offline, "red"],
             ["unknown", "Not reporting yet", tot.total - tot.online - tot.warning - tot.offline, "slate"]] as const).map(([h, l, n, t]) => (
@@ -63,7 +71,7 @@ export function DevicesOverview() {
                   <div className="flex items-start gap-3">
                     <span className="rounded-lg bg-slate-100 p-2 text-slate-600 dark:bg-white/5 dark:text-slate-300"><I className="h-5 w-5" /></span>
                     <div className="min-w-0 flex-1">
-                      <p className="truncate font-semibold">{d.name}</p>
+                      <p className="flex items-center gap-1.5 truncate font-semibold">{d.name}{d.sample && <Badge tone="violet">Sample</Badge>}</p>
                       <p className="truncate text-xs text-slate-500">{d.type_label}{d.where && ` · ${d.where}`}{d.model && ` · ${d.model}`}</p>
                     </div>
                     <span className="flex shrink-0 items-center gap-1.5 text-xs font-medium"><span className={clsx("h-2 w-2 rounded-full", h.dot)} />{h.label}</span>

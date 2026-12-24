@@ -13,7 +13,7 @@ import { REFRESH_EVENT } from "@/lib/hooks";
 import { Alert, Badge, Button, Card, Column, DemoBadge, ErrorState, Field, Input, Loading, Modal, PageHeader, Pagination, Select, Table, Textarea, useToast } from "./ui";
 
 export type FieldDef = {
-  name: string; label?: string; type?: "text" | "number" | "email" | "textarea" | "select" | "checkbox" | "date" | "datetime-local" | "json" | "password" | "tel" | "customer" | "lines" | "payment" | "subscription";
+  name: string; label?: string; type?: "text" | "number" | "email" | "textarea" | "select" | "checkbox" | "date" | "datetime-local" | "json" | "password" | "tel" | "customer" | "lines" | "payment" | "subscription" | "multi";
   options?: (string | { value: any; label: string })[]; optionsFrom?: { endpoint: string; label: string; value?: string };
   required?: boolean; hint?: string; placeholder?: string; createOnly?: boolean;
   tax?: boolean;  // "lines": also ask for a tax rate per line
@@ -64,7 +64,7 @@ function FilterSelect({ f, value, onChange }: { f: NonNullable<Props<any>["filte
       .then((d: any) => setOpts((d.results ?? d).map((o: any) => ({ value: o[f.optionsFrom!.value || "id"], label: String(o[f.optionsFrom!.label] ?? o.id) }))))
       .catch(() => setOpts([]));
   }, [f.optionsFrom?.endpoint]);  // eslint-disable-line react-hooks/exhaustive-deps
-  return <Select aria-label={f.label} className="md:w-48" value={value} placeholder={`All ${/^[A-Z0-9]{2,5}$/.test(f.label) ? f.label : f.label.toLowerCase()}`} options={f.options ?? opts} onChange={(e) => onChange(e.target.value)} />;
+  return <Select aria-label={f.label} className="md:w-48" value={value} placeholder={`${f.label}: all`} options={f.options ?? opts} onChange={(e) => onChange(e.target.value)} />;
 }
 
 function OptionsSelect({ def, value, onChange }: { def: FieldDef; value: any; onChange: (v: any) => void }) {
@@ -231,7 +231,7 @@ export function ResourceForm({ fields, initial, onSubmit, submitLabel = "Save" }
       <div className="grid gap-4 sm:grid-cols-2">
         {fields.filter((f) => !(initial?.id && f.createOnly)).map((f) => {
           const v = data[f.name];
-          const wide = f.type === "textarea" || f.type === "json" || f.type === "lines";
+          const wide = f.type === "textarea" || f.type === "json" || f.type === "lines" || f.type === "multi";
           return (
             <Field key={f.name} label={(f.label || titleCase(f.name)) + (f.required ? " *" : "")} error={errors[f.name]} hint={f.hint} className={wide ? "sm:col-span-2" : ""}>
               {f.type === "textarea" ? <Textarea value={v ?? ""} onChange={(e) => set(f.name, e.target.value)} required={f.required} placeholder={f.placeholder} />
@@ -239,6 +239,10 @@ export function ResourceForm({ fields, initial, onSubmit, submitLabel = "Save" }
                 : f.type === "select" ? <OptionsSelect def={f} value={v} onChange={(x) => set(f.name, x)} />
                 : f.type === "customer" ? <CustomerPicker value={v} onChange={(x) => set(f.name, x)} required={f.required} />
                 : f.type === "lines" ? <LinesEditor value={v} onChange={(x) => set(f.name, x)} tax={f.tax} />
+                : f.type === "multi" ? <div className="flex flex-wrap gap-x-4 gap-y-2 py-1" role="group" aria-label={f.label || titleCase(f.name)}>
+                    {(f.options || []).map((o) => { const val = typeof o === "string" ? o : o.value; const lab = typeof o === "string" ? titleCase(o) : o.label; const cur: any[] = Array.isArray(v) ? v : [];
+                      return <label key={val} className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4" checked={cur.includes(val)}
+                        onChange={(e) => set(f.name, e.target.checked ? [...cur, val] : cur.filter((x) => x !== val))} />{lab}</label>; })}</div>
                 : f.type === "subscription" ? <SubscriptionPicker customer={data.customer} value={v} onChange={(x) => set(f.name, x)} />
                 : f.type === "payment" ? <PaymentPicker value={v} onChange={(x) => set(f.name, x)} required={f.required} />
                 : f.type === "checkbox" ? <input type="checkbox" checked={!!v} onChange={(e) => set(f.name, e.target.checked)} className="h-5 w-5 rounded border-slate-300 text-electric-500" />

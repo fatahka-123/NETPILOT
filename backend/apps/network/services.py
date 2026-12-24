@@ -24,11 +24,12 @@ def customer_usage_summary(customer, days=30):
 
 def topology():
     """Graph for the interactive network map: upstream → nodes → routers → APs."""
+    from .freshness import live_status
     from .models import AccessPoint, DistributionNode, Router, StarlinkTerminal
 
     nodes, edges = [], []
     for t in StarlinkTerminal.objects.all():
-        nodes.append({"id": f"sl-{t.id}", "type": "starlink", "label": t.name, "status": t.status})
+        nodes.append({"id": f"sl-{t.id}", "type": "starlink", "label": t.name, "status": live_status("starlink", t.status, t.last_seen_at)})
         if t.node_id:
             edges.append({"from": f"sl-{t.id}", "to": f"node-{t.node_id}"})
     for n in DistributionNode.objects.all():
@@ -37,7 +38,8 @@ def topology():
         if n.parent_id:
             edges.append({"from": f"node-{n.parent_id}", "to": f"node-{n.id}"})
     for r in Router.objects.all():
-        nodes.append({"id": f"r-{r.id}", "type": "router", "label": r.name, "status": r.status, "role": r.role,
+        nodes.append({"id": f"r-{r.id}", "type": "router", "label": r.name, "role": r.role,
+                      "status": live_status("router", r.status, r.agent_reported_at if r.management == "agent" else r.last_seen_at),
                       "lat": r.latitude, "lng": r.longitude, "sessions": r.active_sessions})
         if r.parent_id:
             edges.append({"from": f"r-{r.parent_id}", "to": f"r-{r.id}"})
@@ -46,7 +48,7 @@ def topology():
         if r.uplink_terminal_id:
             edges.append({"from": f"sl-{r.uplink_terminal_id}", "to": f"r-{r.id}"})
     for ap in AccessPoint.objects.all():
-        nodes.append({"id": f"ap-{ap.id}", "type": "access_point", "label": ap.name, "status": ap.status,
+        nodes.append({"id": f"ap-{ap.id}", "type": "access_point", "label": ap.name, "status": live_status("access_point", ap.status, ap.last_seen_at or ap.last_checked_at),
                       "lat": ap.latitude, "lng": ap.longitude, "clients": ap.connected_clients})
         if ap.router_id:
             edges.append({"from": f"r-{ap.router_id}", "to": f"ap-{ap.id}"})

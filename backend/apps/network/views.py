@@ -16,6 +16,9 @@ from apps.core.numbers import to_int
 from apps.core.reports import export
 
 from . import changes, mikrotik, monitoring
+from .freshness import quiet_text
+
+STALE_NOTE = "No recent report — this status may be out of date"
 from .models import ConfigTemplate, SiteCommand, SnmpDevice
 from .models import (
     VLAN,
@@ -112,7 +115,7 @@ class StarlinkTerminalViewSet(NetworkViewSet):
     @decorators.action(detail=True, methods=["post"])
     def control(self, request, pk=None):
         """Restart, stow or unstow the dish (through the site agent next to it)."""
-        _need(request, "network.manage", "control the Starlink dish")
+        _need(request, "network.provision", "restart or stow the Starlink dish")  # same right as restarting routers/APs
         from .devices_extra import ActionError, starlink_action
 
         try:
@@ -270,7 +273,7 @@ class AccessPointViewSet(NetworkViewSet):
 
     @decorators.action(detail=False, methods=["get"])
     def summary(self, request):
-        from django.db.models import Count
+        from django.db.models import Q, Count
 
         qs = self.get_queryset()
         by = {r["status"]: r["n"] for r in qs.filter(monitoring_enabled=True).values("status").annotate(n=Count("id"))}
@@ -280,7 +283,8 @@ class AccessPointViewSet(NetworkViewSet):
         return response.Response({"total": qs.count(), "online": by.get("online", 0), "offline": by.get("offline", 0),
                                   "unknown": by.get("unknown", 0) + by.get("degraded", 0), "nearly_full": full,
                                   "brand_not_chosen": qs.filter(vendor="").count(),
-                                  "devices_connected": sum(a.connected_clients for a in qs.filter(status="online"))})
+                                  # Only APs whose devices are really counted (MikroTik, or read through a controller) — same as the list shows.
+                                  "devices_connected": sum(a.connected_clients for a in qs.filter(status="online").filter(Q(vendor="mikrotik") | Q(checked_via="controller")))})
 
     @decorators.action(detail=False, methods=["post"], url_path="check-now")
     def check_now(self, request):
@@ -921,7 +925,9 @@ class HealthBoardView(views.APIView):
                       .values("router_id").annotate(pending=Count("id", filter=Q(status__in=("queued", "sent"))),
                                                     failed=Count("id", filter=Q(status="failed", updated_at__gte=now - timezone.timedelta(days=1))))}
         alerts = {}
-        for a in NetworkAlert.objects.filter(is_acknowledged=False).values("router_id", "terminal_id", "severity", "message")[:500]:
+        # Only alerts still going on: a resolved alert ("KTG down" from last week) must not sit under a working router.
+        for a in (NetworkAlert.objects.filter(is_acknowledged=False, resolved_at__isnull=True)
+                  .values("router_id", "terminal_id", "severity", "message")[:500]):
             alerts.setdefault(("r", a["router_id"]) if a["router_id"] else ("t", a["terminal_id"]), []).append(
                 {"severity": a["severity"], "message": a["message"]})
 
@@ -934,17 +940,24 @@ class HealthBoardView(views.APIView):
                 router=r, status__in=("queued", "sent"), created_at__lt=now - timezone.timedelta(minutes=10)).exists()
             if light == "green" and (c.get("failed") or late):
                 light = "amber"  # online, but instructions are failing or not getting through
+            seen = r.agent_reported_at if r.management == "agent" else r.last_seen_at
+            quiet = STALE_NOTE if light in ("green", "amber") and quiet_text("router", seen, now) else ""
+            if quiet:
+                light = "amber"
             return {"id": r.pk, "name": r.name, "role": r.get_role_display(), "management": r.management,
                     "status": r.status, "light": light, "last_seen_seconds": ago(r.agent_reported_at if r.management == "agent" else r.last_seen_at),
                     "cpu": r.cpu_load, "memory": r.memory_used_percent, "customers_online": sessions,
                     "wifi_online": len(snap.get("hotspot_active") or []) if r.management == "agent" else None,
                     "pending_instructions": c.get("pending", 0), "failed_instructions": c.get("failed", 0),
-                    "problem": r.last_poll_error or "", "alerts": alerts.get(("r", r.pk), [])}
+                    "problem": "; ".join(x for x in (quiet, r.last_poll_error or "") if x), "alerts": alerts.get(("r", r.pk), [])}
 
         def dish_row(t):
             m = t.latest_metrics or {}
             light = {"online": "green", "degraded": "amber", "unknown": "grey"}.get(t.status, "red")
-            return {"id": t.pk, "name": t.name, "status": t.status, "light": light, "last_seen_seconds": ago(t.last_seen_at),
+            quiet = STALE_NOTE if light in ("green", "amber") and quiet_text("starlink", t.last_seen_at, now) else ""
+            if quiet:
+                light = "amber"
+            return {"id": t.pk, "name": t.name, "status": t.status, "light": light, "last_seen_seconds": ago(t.last_seen_at), "problem": quiet,
                     "latency_ms": m.get("latency_ms"), "packet_loss_percent": m.get("packet_loss_percent"),
                     "download_mbps": round(m["downlink_throughput_bps"] / 1e6, 1) if m.get("downlink_throughput_bps") else None,
                     "upload_mbps": round(m["uplink_throughput_bps"] / 1e6, 1) if m.get("uplink_throughput_bps") else None,
@@ -975,9 +988,10 @@ class HealthBoardView(views.APIView):
             "generated_at": now, "sites": sites,
             "totals": {"sites": len(sites), "red": sum(s["light"] == "red" for s in sites),
                        "amber": sum(s["light"] == "amber" for s in sites),
-                       "routers_online": Router.objects.filter(is_managed=True, status="online").count(),
+                       "routers_online": sum(1 for r in Router.objects.filter(is_managed=True, status="online")
+                                             if not quiet_text("router", r.agent_reported_at if r.management == "agent" else r.last_seen_at, now)),
                        "routers": Router.objects.filter(is_managed=True).count(),
-                       "dishes_online": StarlinkTerminal.objects.filter(status="online").count(),
+                       "dishes_online": sum(1 for t in StarlinkTerminal.objects.filter(status="online") if not quiet_text("starlink", t.last_seen_at, now)),
                        "dishes": StarlinkTerminal.objects.count()},
             "problems": [{"severity": a.severity, "title": a.title, "detail": a.detail, "since": a.created_at,
                           "count": a.count} for a in ops[:30]],

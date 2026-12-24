@@ -95,12 +95,12 @@ export function OnuPage() {
         {provision && oltList.length > 0 && <Button onClick={() => { const o = oltList.length === 1 ? oltList[0] : oltList.find((x) => String(x.id) === findOlt); if (o) findNew(o); else toast("Choose the OLT first", "error"); }}>
           <Search className="h-4 w-4" />Find new boxes</Button>}
         {provision && <Button variant="outline" onClick={() => setAdd(true)}>Add box by serial</Button>}
-        <Button variant="outline" onClick={async () => { try { const r = await post("/ops/onus/sync/"); toast(`${r.count} boxes (${r.mode})`, "success"); reload(); } catch (e) { toast(err(e), "error"); } }}><RefreshCw className="h-4 w-4" />Refresh from SmartOLT</Button>
+        {can("network.manage") && <Button variant="outline" onClick={async () => { try { const r = await post("/ops/onus/sync/"); toast(`${r.count} boxes (${r.mode})`, "success"); reload(); } catch (e) { toast(err(e), "error"); } }}><RefreshCw className="h-4 w-4" />Refresh from SmartOLT</Button>}
         <Button variant="outline" href="/admin/devices/guide#onu">How to install a fibre box</Button>
       </div>} />
     {olts.data && oltList.length === 0 && <Alert tone="warning">Add your OLT first (Devices → OLTs) — NetPilot configures the boxes through it.</Alert>}
-    <ResourcePage key={k} title="Fibre boxes" endpoint="/ops/onus/" filters={[{ name: "status", label: "Status", options: ["online", "offline", "los", "waiting"] },
-      { name: "olt", label: "OLTs", optionsFrom: { endpoint: "/ops/olts/", label: "name" } }]}
+    <ResourcePage key={k} title="Fibre boxes" endpoint="/ops/onus/" filters={[{ name: "status", label: "Status", options: [{ value: "online", label: "Online" }, { value: "offline", label: "Offline" }, { value: "los", label: "Fibre cut (no light)" }, { value: "waiting", label: "Waiting to be authorised" }] },
+      { name: "olt", label: "OLT", optionsFrom: { endpoint: "/ops/olts/", label: "name" } }]}
       columns={[{ key: "serial", label: "Serial", render: (o: any) => <span className="font-mono text-xs">{o.serial}</span> },
         { key: "olt_label", label: "OLT", render: (o: any) => o.olt_label || o.olt_name || "—" },
         { key: "port", label: "Port / ONU", render: (o: any) => o.port ? <span className="font-mono text-xs">{o.port}{o.onu_id != null && `:${o.onu_id}`}</span> : "—" },

@@ -56,7 +56,7 @@ export function SnmpDevicesPage() {
     signal_alert_dbm: String(d.signal_alert_dbm), battery_alert_percent: String(d.battery_alert_percent), extra: Object.entries(d.extra_oids || {}).map(([k, v]) => `${k}=${v}`).join("\n") });
   return (
     <div className="space-y-6">
-      <PageHeader title="Wireless links, switches & UPS" subtitle="The radios that carry internet between towers, the switches in your cabinets and the batteries that keep sites up in a power cut — read every minute (read-only SNMP)."
+      <PageHeader title="Wireless links, switches & UPS" subtitle="The radios that carry internet between towers, the switches in your cabinets and the batteries that keep sites up in a power cut — read every 5 minutes (read-only SNMP)."
         actions={<div className="flex gap-2"><Button variant="outline" href="/admin/devices/guide#links">Install guide</Button>{manage && <Button onClick={() => setForm({ ...empty })}><Plus className="h-4 w-4" />Add device</Button>}</div>} />
       <div className="grid gap-4 sm:grid-cols-4">
         <Stat label="Wireless links" value={rows.filter((d) => d.kind === "wireless_link").length} icon={RadioTower} tone="blue" />

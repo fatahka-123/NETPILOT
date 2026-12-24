@@ -13,6 +13,15 @@ const ACTIONS: [string, string, string][] = [["reboot", "Restart dish", "Restart
   ["stow", "Stow (lay flat)", "Stow the dish? It lies flat and internet at this site STOPS until you unstow it. Use it before moving the dish or in a storm."],
   ["unstow", "Unstow", "Unstow the dish so it goes back to work?"]];
 
+const METRIC_NAMES: Record<string, string> = { obstruction_percent: "how much of the sky is blocked", snr: "signal quality", uptime_seconds: "how long it has been on",
+  latency_ms: "latency", packet_loss_percent: "packet loss", downlink_throughput_bps: "download speed", uplink_throughput_bps: "upload speed" };
+/** "Online" is only trusted while the dish keeps reporting (it is checked every minute). */
+const quiet = (t: any) => {
+  if (t.status !== "online" || !t.last_seen_at) return "";
+  const min = (Date.now() - new Date(t.last_seen_at).getTime()) / 60000;
+  return min > 10 ? `no report for ${min < 120 ? `${Math.round(min)} min` : min < 2880 ? `${Math.round(min / 60)} h` : `${Math.round(min / 1440)} days`}` : "";
+};
+
 function History({ t }: { t: any }) {
   const { data, error, reload } = useApi<any>(`/network/starlink/${t.id}/history/?hours=48`);
   const { can } = useAuth();
@@ -27,8 +36,8 @@ function History({ t }: { t: any }) {
   };
   const last = data.last_action;
   return (
-    <Card title={<span className="flex items-center gap-2">{t.name}<Badge>{t.status}</Badge></span>} subtitle={`${t.service_plan || ""} · kit ${t.kit_number || "—"} · ${data.interruptions} interruptions (48h)`}
-      action={can("network.manage") ? <div className="flex flex-wrap gap-1">{ACTIONS.map(([a, l, ask]) => <Button key={a} size="sm" variant="outline" onClick={() => act(a, ask)}>{l}</Button>)}</div> : undefined}>
+    <Card title={<span className="flex items-center gap-2">{t.name}{quiet(t) ? <Badge tone="amber">Not reporting</Badge> : <Badge>{t.status}</Badge>}</span>} subtitle={[t.service_plan, t.kit_number && `kit ${t.kit_number}`, `${data.interruptions} interruption${data.interruptions === 1 ? "" : "s"} (48h)`, quiet(t)].filter(Boolean).join(" · ")}
+      action={can("network.provision") ? <div className="flex flex-wrap gap-1">{ACTIONS.map(([a, l, ask]) => <Button key={a} size="sm" variant="outline" onClick={() => act(a, ask)}>{l}</Button>)}</div> : undefined}>
       <div className="mb-3 grid grid-cols-3 gap-2 text-xs sm:grid-cols-6">
         {([["Latency", m.latency_ms != null && `${Math.round(m.latency_ms)} ms`], ["Loss", m.packet_loss_percent != null && `${m.packet_loss_percent}%`],
           ["Down", m.downlink_throughput_bps != null && `${(m.downlink_throughput_bps / 1e6).toFixed(1)} Mbps`], ["Up", m.uplink_throughput_bps != null && `${(m.uplink_throughput_bps / 1e6).toFixed(1)} Mbps`],
@@ -41,7 +50,7 @@ function History({ t }: { t: any }) {
       {data.series.obstruction_percent && <Lines data={map("obstruction_percent")} x="t" ys={[{ key: "v", color: "#F59E0B", name: "Obstructed %" }]} height={140} />}
       {data.series.packet_loss_percent && <Lines data={map("packet_loss_percent")} x="t" ys={[{ key: "v", color: "#EF4444", name: "Packet loss %" }]} height={140} />}
       {m.obstruction_percent > t.obstruction_alert_percent && <Alert tone="warning" className="mt-2">The sky view is {m.obstruction_percent}% blocked. Move the dish higher or away from trees / walls (check with the Starlink app → Obstructions).</Alert>}
-      {data.unavailable_metrics?.length > 0 && <p className="mt-2 text-xs text-slate-500">Not available via the supported interface for this terminal: {data.unavailable_metrics.join(", ")}.</p>}
+      {data.unavailable_metrics?.length > 0 && <p className="mt-2 text-xs text-slate-500">This dish doesn't report: {data.unavailable_metrics.map((k: string) => METRIC_NAMES[k] || k.replace(/_/g, " ")).join(", ")}.</p>}
     </Card>
   );
 }
@@ -69,13 +78,14 @@ function AgentToken() {
 
 export default function Starlink() {
   const { data } = useApi<any>("/network/starlink/");
+  const { can } = useAuth();
   return (
     <div className="space-y-6">
       <PageHeader title="Starlink upstream" subtitle="Availability, latency, throughput, obstructions and interruptions — and restart or stow a dish from here (through the site agent next to it)."
         actions={<Button variant="outline" href="/admin/devices/guide#starlink">Install guide</Button>} />
       <div className="grid gap-6 lg:grid-cols-2">{(data?.results ?? []).map((t: any) => <History key={t.id} t={t} />)}</div>
       <AgentToken />
-      <ResourcePage title="Terminals" endpoint="/network/starlink/" canCreate canEdit columns={[{ key: "name", label: "Terminal" }, { key: "kit_number", label: "Kit" }, { key: "service_plan", label: "Plan" }, { key: "is_primary_uplink", label: "Primary", render: (t: any) => t.is_primary_uplink ? "Yes" : "Backup" }, { key: "status", label: "Status", render: (t: any) => <Badge>{t.status}</Badge> }]}
+      <ResourcePage title="Terminals" endpoint="/network/starlink/" canCreate={can("network.manage")} canEdit={can("network.manage")} columns={[{ key: "name", label: "Terminal" }, { key: "kit_number", label: "Kit" }, { key: "service_plan", label: "Plan" }, { key: "is_primary_uplink", label: "Primary", render: (t: any) => t.is_primary_uplink ? "Yes" : "Backup" }, { key: "status", label: "Status", render: (t: any) => <Badge>{t.status}</Badge> }]}
         fields={[{ name: "name", required: true }, { name: "node", label: "Site", type: "select", optionsFrom: { endpoint: "/network/nodes/", label: "name" }, hint: "Needed for restart/stow: the site's agent does it" }, { name: "kit_number" }, { name: "serial_number" }, { name: "service_plan" }, { name: "account_reference" }, { name: "dish_ip" }, { name: "is_primary_uplink", type: "checkbox" }, { name: "latency_alert_ms", type: "number" }, { name: "loss_alert_percent", type: "number" }, { name: "obstruction_alert_percent", type: "number", hint: "Warn when the sky view is blocked more than this %" }]} />
     </div>
   );

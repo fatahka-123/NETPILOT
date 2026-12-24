@@ -6,7 +6,7 @@ import { Suspense, useState } from "react";
 import ResourcePage, { dateCol, statusCol } from "@/components/ResourcePage";
 import TabbedPage from "@/components/TabbedPage";
 import { confirmAction } from "@/components/Dialogs";
-import { Alert, Badge, Button, Card, Field, Input, Loading, Modal, PageHeader, Select, Table, useToast } from "@/components/ui";
+import { Alert, Badge, Button, Card, ErrorState, Field, Input, Loading, Modal, PageHeader, Select, Table, useToast } from "@/components/ui";
 import { api, download, post } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { dt } from "@/lib/format";
@@ -107,12 +107,28 @@ export function Backups() {
     catch (e) { toast(err(e), "error"); }
     setBusy(false);
   };
+  const st = useApi<any[]>("/ops/router-backups/status/");
+  const [k, setK] = useState(0);
+  const now = async (r: any) => {
+    try { const x = await post("/ops/router-backups/", { router: r.router_id }); toast(x.detail || (x.ok ? "Backup saved" : `Backup failed: ${x.error}`), x.detail ? "info" : x.ok ? "success" : "error"); st.reload(); setK(k + 1); }
+    catch (e) { toast(err(e), "error"); }
+  };
+  const STATE: Record<string, [string, string]> = { ok: ["green", "Up to date"], old: ["amber", "Out of date"], never: ["red", "No good backup yet"] };
   return (<>
-    <ResourcePage title="Router backups" subtitle="Each router's settings are saved once a day (the latest 7 are kept). Download one as a script, or put back what a router lost (nothing existing is removed)." endpoint="/ops/router-backups/"
+    <Card title="Each router" subtitle="Every router gets one good backup a day. Routers behind Starlink are read through their site agent, so an agent that isn't running means no backups.">
+      {st.error ? <ErrorState error={st.error} retry={st.reload} /> : !st.data ? <Loading /> :
+        <Table noDetails rows={st.data.map((r: any) => ({ ...r, id: r.router_id }))} empty="No managed routers yet."
+          columns={[{ key: "router", label: "Router", render: (r: any) => <span className="flex items-center gap-1.5">{r.router}{r.sample && <Badge tone="violet">Sample</Badge>}</span> },
+            { key: "state", label: "Backup", render: (r: any) => <Badge tone={STATE[r.state][0]}>{STATE[r.state][1]}</Badge> },
+            { key: "last_good_at", label: "Last good backup", render: (r: any) => (r.last_good_at ? dt(r.last_good_at) : "—") },
+            { key: "last_error", label: "Last problem", render: (r: any) => <span className="text-xs text-slate-500">{r.last_error || "—"}</span> },
+            { key: "act", label: "", render: (r: any) => can("network.manage") ? <Button size="sm" variant="outline" onClick={() => now(r)}>Back up now</Button> : null }]} />}
+    </Card>
+    <ResourcePage key={k} title="Router backups" subtitle="The latest 7 good backups of each router are kept. Download one as a script, or put back what a router lost (nothing existing is removed)." endpoint="/ops/router-backups/"
       filters={[{ name: "router", label: "Router", optionsFrom: { endpoint: "/network/router-choices/", label: "name" } }]}
       columns={[dateCol("created_at", "Saved"), { key: "router_name", label: "Router" }, { key: "sections", label: "Sections" }, { key: "ok", label: "OK", render: (b: any) => b.ok ? <Badge tone="green">yes</Badge> : <Badge tone="red">failed</Badge> }, { key: "error", label: "Problems" }]}
-      actions={[{ label: "Download script", onClick: (b: any) => download(`/ops/router-backups/${b.id}/script/`, `${b.router_name}-backup.rsc`) },
-        { label: "Restore to router", onClick: preview, show: () => can("network.manage") }]} />
+      actions={[{ label: "Download script", onClick: (b: any) => download(`/ops/router-backups/${b.id}/script/`, `${b.router_name}-backup.rsc`), show: (b: any) => b.ok },
+        { label: "Restore to router", onClick: preview, show: (b: any) => b.ok && can("network.change") }]} />
     <Modal open={!!restore} onClose={() => setRestore(null)} title={restore ? `Restore ${restore.b.router_name}` : ""} wide>
       {restore && <div className="space-y-3">
         <Alert tone="info">Only what's missing is added back — entries the router still has stay as they are. Logins with passwords and the RADIUS secret are never in a backup (customers' logins come from RADIUS anyway).</Alert>
@@ -152,16 +168,17 @@ export function Acs() {
 }
 function AcsDevices() {
   const toast = useToast();
+  const { can } = useAuth();
   const [k, setK] = useState(0);
   const [dev, setDev] = useState<any>(null);
   const [f, setF] = useState<any>({ kind: "wifi" });
   return (<div className="space-y-4">
     <PageHeader title="Devices" subtitle="Customer routers managed remotely (GenieACS): online status, fibre signal, Wi-Fi name, and changes sent at their next check-in. Without GenieACS connected you see sample data."
-      actions={<Button onClick={async () => { try { const r = await post("/ops/acs-devices/sync/"); toast(`${r.count} devices (${r.mode})`, "success"); setK(k + 1); } catch (e) { toast(err(e), "error"); } }}>Refresh</Button>} />
+      actions={can("network.manage") && <Button onClick={async () => { try { const r = await post("/ops/acs-devices/sync/"); toast(`${r.count} devices (${r.mode})`, "success"); setK(k + 1); } catch (e) { toast(err(e), "error"); } }}>Refresh</Button>} />
     <ResourcePage key={k} title="Devices" endpoint="/ops/acs-devices/" filters={[{ name: "online", label: "Status", options: [{ value: "true", label: "Online" }, { value: "false", label: "Offline" }] }]}
       columns={[{ key: "serial", label: "Serial" }, { key: "model", label: "Model" }, { key: "ssid", label: "Wi-Fi name" }, { key: "ip_address", label: "IP" }, { key: "rx_power", label: "RX (dBm)" },
         { key: "online", label: "Status", render: (d: any) => d.online ? <Badge tone="green">online</Badge> : <Badge tone="red">offline</Badge> }, dateCol("last_inform_at", "Last check-in"), { key: "customer_name", label: "Customer" }]}
-      actions={[{ label: "Change / restart", onClick: (d: any) => setDev(d) }]} />
+      actions={can("network.provision") || can("network.manage") ? [{ label: "Change / restart", onClick: (d: any) => setDev(d) }] : []} />
     <Modal open={!!dev} onClose={() => setDev(null)} title={`Send to ${dev?.serial}`}>
       <div className="space-y-3"><Field label="What"><Select value={f.kind} onChange={(e) => setF({ kind: e.target.value })} options={[{ value: "wifi", label: "Change Wi-Fi name/password" }, { value: "pppoe", label: "Change PPPoE login" }, { value: "reboot", label: "Restart" }, { value: "factory_reset", label: "Factory reset (owner)" }]} /></Field>
         {f.kind === "wifi" && <><Field label="Wi-Fi name"><Input value={f.ssid || ""} onChange={(e) => setF({ ...f, ssid: e.target.value })} /></Field><Field label="Wi-Fi password"><Input type="password" value={f.wifi_password || ""} onChange={(e) => setF({ ...f, wifi_password: e.target.value })} /></Field></>}

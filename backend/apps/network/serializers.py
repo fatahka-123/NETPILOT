@@ -149,7 +149,12 @@ class AlertRuleSerializer(serializers.ModelSerializer):
         if bad:
             raise serializers.ValidationError(f"Unknown role(s): {', '.join(map(str, bad))}. Use: {', '.join(sorted(STAFF_ROLES))}.")
         return v
-NetworkAlertSerializer = model_serializer(NetworkAlert, read_only=("acknowledged_by", "resolved_at"))
+NetworkAlertSerializer = model_serializer(NetworkAlert, read_only=("acknowledged_by", "resolved_at"), extra={
+    "kind_label": serializers.CharField(source="get_kind_display", read_only=True),
+    "device": serializers.SerializerMethodField(),
+    "get_device": lambda self, a: (a.router.name if a.router_id else a.terminal.name if a.terminal_id
+                                   else a.access_point.name if a.access_point_id else ""),
+})
 IncidentUpdateSerializer = model_serializer(IncidentUpdate, read_only=("author",))
 ProvisioningJobSerializer = model_serializer(ProvisioningJob)
 RadiusAccountSerializer = model_serializer(RadiusAccount)

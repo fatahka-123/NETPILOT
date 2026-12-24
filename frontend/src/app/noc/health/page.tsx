@@ -57,12 +57,12 @@ export default function NetworkHealth() {
                   extra={a.errors?.length ? a.errors.join(" · ") : ""} />
               ))}
               {s.dishes.map((d: any) => (
-                <Row key={`d${d.id}`} light={d.light} icon={Satellite} title={`Starlink · ${d.name}${d.simulated ? " (demo)" : ""}`}
+                <Row key={`d${d.id}`} light={d.light} icon={Satellite} title={`Starlink · ${d.name}${d.simulated && !/demo/i.test(d.name) ? " (demo)" : ""}`}
                   sub={`${d.status} · last report ${ago(d.last_seen_seconds)}`}
                   extra={[d.latency_ms != null && `${Math.round(d.latency_ms)} ms`, d.packet_loss_percent != null && `${d.packet_loss_percent}% loss`,
                     d.download_mbps != null && `↓ ${d.download_mbps} Mbps`, d.upload_mbps != null && `↑ ${d.upload_mbps} Mbps`,
                     d.obstruction_percent != null && `${d.obstruction_percent}% obstructed`].filter(Boolean).join(" · ")}
-                  alerts={d.alerts} />
+                  problem={d.problem} alerts={d.alerts} />
               ))}
               {s.routers.map((r: any) => (
                 <Row key={`r${r.id}`} light={r.light} icon={RouterIcon} title={`${r.name} · ${r.role}`}

@@ -710,7 +710,13 @@ BACKUP_SECTIONS = ("ppp/secret", "ppp/profile", "ip/hotspot", "ip/hotspot/user",
                    "ip/address", "queue/simple", "ip/firewall/nat", "interface/bridge/port", "radius", "ip/dns")
 
 
-def backup_router(router):
+AGENT_PENDING = "Asked the site agent"
+
+
+def backup_router(router, store_pending=True):
+    """Save the router's settings. Routers behind Starlink are read through their site agent: the first call only asks
+    the agent, and the answer is picked up by the next call a few minutes later. ``store_pending=False`` saves nothing
+    while that answer is still on its way (returns None)."""
     from apps.network import mikrotik
 
     data, errors = {}, []
@@ -719,23 +725,64 @@ def backup_router(router):
             data[sec] = mikrotik.call(router, "read_path", sec)
         except Exception as exc:  # noqa: BLE001
             errors.append(f"{sec}: {str(exc)[:60]}")
-    b = RouterConfigBackup.objects.create(router=router, ok=bool(data), sections=len(data), data=data,
-                                          error="; ".join(errors)[:255])
-    for old in RouterConfigBackup.objects.filter(router=router).order_by("-created_at")[7:]:
-        old.delete()  # keep the latest 7
+    if not data and not store_pending and errors and all(AGENT_PENDING in e for e in errors):
+        return None
+    pending_only = not data and errors and all(AGENT_PENDING in e for e in errors)
+    b = RouterConfigBackup.objects.create(
+        router=router, ok=bool(data), sections=len(data), data=data,
+        error=("The site agent hasn't answered — check it is running (Devices → Performance)." if pending_only else "; ".join(errors))[:255])
+    # Keep the latest 7 GOOD backups. Failed attempts never push a good backup out: only the newest failure is kept.
+    for old in RouterConfigBackup.objects.filter(router=router, ok=True).order_by("-created_at")[7:]:
+        old.delete()
+    for old in RouterConfigBackup.objects.filter(router=router, ok=False).order_by("-created_at")[1:]:
+        old.delete()
     return b
 
 
 def backup_all():
+    """Every 5 minutes: each managed router gets one good backup a day. A failed or not-yet-answered try is repeated
+    (agent routers: the answer is collected on the next round), and a failure is written down at most every 6 hours."""
+    from apps.network.models import Router, RouterCommand
+
+    now, out = timezone.now(), 0
+    for r in Router.objects.filter(is_managed=True):
+        if RouterConfigBackup.objects.filter(router=r, ok=True, created_at__gte=now - timedelta(hours=20)).exists():
+            continue
+        last_fail = RouterConfigBackup.objects.filter(router=r, ok=False).order_by("-created_at").first()
+        if r.management != "agent" and last_fail and last_fail.created_at > now - timedelta(hours=1):
+            continue  # a direct router that just failed: try again in an hour, not every 5 minutes
+        if r.management == "agent" and (not r.agent_reported_at or r.agent_reported_at < now - timedelta(minutes=10)):
+            # Its site agent isn't running: asking would only pile up requests. Say so (at most every 6 hours).
+            if not (last_fail and last_fail.created_at > now - timedelta(hours=6)):
+                new = RouterConfigBackup.objects.create(
+                    router=r, ok=False, sections=0, data={},
+                    error="The site agent isn't reporting, so this router can't be backed up. Start the agent (Devices → Install guides → Site agent).")
+                RouterConfigBackup.objects.filter(router=r, ok=False).exclude(pk=new.pk).delete()
+            continue
+        # Agent routers: write "the agent isn't answering" only when a request has waited 15+ minutes (and at most
+        # every 6 hours); a request that is simply on its way is collected next round.
+        waiting_long = r.management == "agent" and RouterCommand.objects.filter(
+            router=r, action="read_path", status__in=("queued", "sent"), created_at__lt=now - timedelta(minutes=15)).exists()
+        b = backup_router(r, store_pending=(r.management != "agent" or waiting_long)
+                          and not (last_fail and last_fail.created_at > now - timedelta(hours=6)))
+        out += b is not None and b.ok
+    return out
+
+
+def backup_status():
+    """For each managed router: when it last got a good backup, and whether that is recent enough."""
     from apps.network.models import Router
 
-    out = 0
-    for r in Router.objects.filter(is_managed=True):
-        if RouterConfigBackup.objects.filter(router=r, created_at__gte=timezone.now() - timedelta(hours=20)).exists():
-            continue
-        backup_router(r)
-        out += 1
-    return out
+    now, rows = timezone.now(), []
+    for r in Router.objects.filter(is_managed=True).order_by("name"):
+        good = RouterConfigBackup.objects.filter(router=r, ok=True).order_by("-created_at").first()
+        fail = RouterConfigBackup.objects.filter(router=r, ok=False).order_by("-created_at").first()
+        state = "never" if not good else "ok" if good.created_at > now - timedelta(hours=30) else "old"
+        rows.append({"router_id": r.pk, "router": r.name, "last_good_at": good.created_at if good else None,
+                     "last_failed_at": fail.created_at if fail and (not good or fail.created_at > good.created_at) else None,
+                     "last_error": fail.error if fail and (not good or fail.created_at > good.created_at) else "", "state": state,
+                     "sample": r.is_demo})
+    return rows
 
 
 def auto_reboots():
