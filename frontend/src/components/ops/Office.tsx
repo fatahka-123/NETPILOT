@@ -75,12 +75,14 @@ export function SalesReports() {
 /* ------------------------------------------------------------------ quotes */
 export function Quotes() {
   const toast = useToast();
-  return <ResourcePage title="Quotes" subtitle="Price offers for installations and business clients. Accepted quotes become invoices in one click." endpoint="/ops/quotes/" canCreate canEdit canDelete createLabel="Create quote"
+  const { can } = useAuth();
+  const m = can("finance.manage");
+  return <ResourcePage title="Quotes" subtitle="Price offers for installations and business clients. Accepted quotes become invoices in one click." endpoint="/ops/quotes/" canCreate={m} canEdit={m} canDelete={m} createLabel="Create quote"
     filters={[{ name: "status", label: "Status", options: ["draft", "sent", "accepted", "rejected", "expired"] }]}
-    columns={[{ key: "number", label: "Quote #" }, dateCol("created_at", "Date"), { key: "client_name", label: "Client" }, { key: "total", label: "Total", render: (q: any) => money(q.total) }, statusCol(), { key: "valid_until", label: "Valid until" }]}
-    actions={[{ label: "Turn into invoice", onClick: async (q: any) => { try { const r = await post(`/ops/quotes/${q.id}/to_invoice/`); toast(`Invoice ${r.invoice} created`, "success"); } catch (e) { toast(err(e), "error"); } }, show: (q: any) => q.status !== "accepted" }]}
+    columns={[{ key: "number", label: "Quote #" }, dateCol("created_at", "Date"), { key: "client_name", label: "Client" }, { key: "total", label: "Total", render: (q: any) => money(q.total) }, statusCol(), { key: "valid_until", label: "Valid until", render: (q: any) => q.valid_until ? new Date(`${q.valid_until}T12:00:00`).toLocaleDateString("en-KE", { day: "numeric", month: "short", year: "numeric" }) : "—" }]}
+    actions={!m ? [] : [{ label: "Turn into invoice", onClick: async (q: any) => { try { const r = await post(`/ops/quotes/${q.id}/to_invoice/`); toast(`Invoice ${r.invoice} created`, "success"); } catch (e) { toast(err(e), "error"); } }, show: (q: any) => q.status !== "accepted" }]}
     fields={[{ name: "client_name", required: true }, { name: "client_phone" }, { name: "client_email", type: "email" }, { name: "customer", type: "customer", hint: "Needed to turn it into an invoice" },
-      { name: "lines", type: "json", label: "Items", hint: '[{"description": "Installation", "quantity": 1, "unit_price": 5000}]' },
+      { name: "lines", type: "lines", label: "Items", required: true },
       { name: "status", type: "select", options: ["draft", "sent", "accepted", "rejected", "expired"] }, { name: "valid_until", type: "date" }, { name: "notes", type: "textarea" }]} />;
 }
 

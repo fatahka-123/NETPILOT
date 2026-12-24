@@ -13,9 +13,10 @@ import { REFRESH_EVENT } from "@/lib/hooks";
 import { Alert, Badge, Button, Card, Column, DemoBadge, ErrorState, Field, Input, Loading, Modal, PageHeader, Pagination, Select, Table, Textarea, useToast } from "./ui";
 
 export type FieldDef = {
-  name: string; label?: string; type?: "text" | "number" | "email" | "textarea" | "select" | "checkbox" | "date" | "datetime-local" | "json" | "password" | "tel" | "customer";
+  name: string; label?: string; type?: "text" | "number" | "email" | "textarea" | "select" | "checkbox" | "date" | "datetime-local" | "json" | "password" | "tel" | "customer" | "lines" | "payment" | "subscription";
   options?: (string | { value: any; label: string })[]; optionsFrom?: { endpoint: string; label: string; value?: string };
   required?: boolean; hint?: string; placeholder?: string; createOnly?: boolean;
+  tax?: boolean;  // "lines": also ask for a tax rate per line
 };
 export type RowAction<T> = { label: string; endpoint?: (row: T) => string; method?: "post" | "patch" | "delete"; body?: (row: T) => any; confirm?: string; show?: (row: T) => boolean; onClick?: (row: T) => void; prompt?: { field: string; label: string; optionsFrom?: { endpoint: string; label: string; value?: string }; when?: { field: string; label: string } } };
 
@@ -78,6 +79,75 @@ function OptionsSelect({ def, value, onChange }: { def: FieldDef; value: any; on
 }
 
 /** Find a customer by account number, name or phone instead of typing an internal ID. */
+/** Items of a quote or invoice: one row each (description, quantity, price, optional tax), with the total. */
+function LinesEditor({ value, onChange, tax }: { value: any; onChange: (v: any[]) => void; tax?: boolean }) {
+  const rows: any[] = Array.isArray(value) && value.length ? value : [{ description: "", quantity: 1, unit_price: "", ...(tax ? { tax_rate: 0 } : {}) }];
+  const put = (i: number, k: string, v: any) => onChange(rows.map((r, j) => (j === i ? { ...r, [k]: v } : r)));
+  const n = (v: any) => Number(v) || 0;
+  const total = rows.reduce((t, r) => t + n(r.quantity) * n(r.unit_price) * (1 + (tax ? n(r.tax_rate) / 100 : 0)), 0);
+  useEffect(() => { if (!Array.isArray(value) || !value.length) onChange(rows); }, []);  // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div className="space-y-2" data-testid="lines-editor">
+      <div className={`grid gap-2 text-xs font-semibold text-slate-500 ${tax ? "grid-cols-[1fr_70px_110px_70px_32px]" : "grid-cols-[1fr_70px_110px_32px]"}`}>
+        <span>Item</span><span>Qty</span><span>Price (KES)</span>{tax && <span>Tax %</span>}<span /></div>
+      {rows.map((r, i) => (
+        <div key={i} className={`grid items-center gap-2 ${tax ? "grid-cols-[1fr_70px_110px_70px_32px]" : "grid-cols-[1fr_70px_110px_32px]"}`}>
+          <Input aria-label={`Item ${i + 1}`} placeholder="e.g. Installation" value={r.description ?? ""} onChange={(e) => put(i, "description", e.target.value)} required />
+          <Input aria-label={`Quantity ${i + 1}`} type="number" min={1} step="any" value={r.quantity ?? 1} onChange={(e) => put(i, "quantity", e.target.value)} required />
+          <Input aria-label={`Price ${i + 1}`} type="number" min={0} step="any" value={r.unit_price ?? ""} onChange={(e) => put(i, "unit_price", e.target.value)} required />
+          {tax && <Input aria-label={`Tax ${i + 1}`} type="number" min={0} max={100} step="any" value={r.tax_rate ?? 0} onChange={(e) => put(i, "tax_rate", e.target.value)} />}
+          <button type="button" aria-label={`Remove item ${i + 1}`} disabled={rows.length === 1} onClick={() => onChange(rows.filter((_, j) => j !== i))}
+            className="rounded-lg px-2 py-1 text-slate-400 hover:bg-red-50 hover:text-red-600 disabled:opacity-30">✕</button>
+        </div>))}
+      <div className="flex items-center justify-between">
+        <Button type="button" size="sm" variant="outline" onClick={() => onChange([...rows, { description: "", quantity: 1, unit_price: "", ...(tax ? { tax_rate: 0 } : {}) }])}>+ Add item</Button>
+        <span className="text-sm">Total <b data-testid="lines-total">KES {total.toLocaleString("en-KE", { maximumFractionDigits: 2 })}</b></span>
+      </div>
+    </div>
+  );
+}
+
+/** Find a completed payment by M-Pesa receipt, reference, phone or account (instead of typing its number). */
+function PaymentPicker({ value, onChange, required }: { value: any; onChange: (v: any) => void; required?: boolean }) {
+  const [q, setQ] = useState("");
+  const [rows, setRows] = useState<any[]>([]);
+  const [chosen, setChosen] = useState("");
+  const label = (p: any) => `${p.mpesa_receipt || p.reference} · KES ${Number(p.amount).toLocaleString()} · ${p.customer_account || p.phone || ""}`;
+  useEffect(() => { if (value && !chosen) api(`/payments/payments/${value}/`).then((p: any) => setChosen(label(p))).catch(() => setChosen(`Payment #${value}`)); }, [value]);  // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (q.trim().length < 3) { setRows([]); return; }
+    const t = setTimeout(() => api(`/payments/payments/?status=completed&search=${encodeURIComponent(q.trim())}&page_size=8`).then((d: any) => setRows(d.results ?? d)).catch(() => setRows([])), 300);
+    return () => clearTimeout(t);
+  }, [q]);
+  if (value && chosen) return (
+    <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 px-3 py-2 text-sm dark:border-white/10">
+      <span className="truncate">{chosen}</span><Button type="button" size="sm" variant="outline" onClick={() => { onChange(null); setChosen(""); setQ(""); }}>Change</Button></div>);
+  return (
+    <div className="relative">
+      <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="M-Pesa receipt, reference, phone or account" required={required && !value} aria-label="Find payment" />
+      {rows.length > 0 && <ul className="absolute z-20 mt-1 max-h-64 w-full overflow-auto rounded-xl border border-slate-200 bg-white shadow-lg dark:border-white/10 dark:bg-slate-900">
+        {rows.map((p) => <li key={p.id}><button type="button" className="w-full px-3 py-2 text-left text-sm hover:bg-slate-100 dark:hover:bg-white/5" onClick={() => { onChange(p.id); setChosen(label(p)); setRows([]); }}>{label(p)} · {p.purpose_label}</button></li>)}
+      </ul>}
+      {q.trim().length >= 3 && !rows.length && <p className="mt-1 text-xs text-slate-500">No completed payment matches.</p>}
+    </div>);
+}
+
+/** The chosen customer's plans, so cash can renew a specific one. Empty = money goes to the customer's balance. */
+function SubscriptionPicker({ customer, value, onChange }: { customer: any; value: any; onChange: (v: any) => void }) {
+  const [rows, setRows] = useState<any[] | null>(null);
+  useEffect(() => {
+    if (!customer) { setRows(null); if (value) onChange(null); return; }
+    api(`/subscriptions/subscriptions/?customer=${customer}&page_size=50`).then((d: any) => setRows(d.results ?? d)).catch(() => setRows([]));
+  }, [customer]);  // eslint-disable-line react-hooks/exhaustive-deps
+  if (!customer) return <p className="py-2 text-sm text-slate-500">Choose the customer first.</p>;
+  return (
+    <select data-testid="subscription-picker" value={value ?? ""} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)}
+      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-white/10 dark:bg-slate-900">
+      <option value="">Add to balance (renews the home plan when enough)</option>
+      {(rows || []).filter((r) => r.status !== "cancelled").map((r) => <option key={r.id} value={r.id}>Renew {r.package_name} · KES {Number(r.package_price).toLocaleString()} · {r.status}</option>)}
+    </select>);
+}
+
 function CustomerPicker({ value, onChange, required }: { value: any; onChange: (v: any) => void; required?: boolean }) {
   const [q, setQ] = useState("");
   const [rows, setRows] = useState<any[]>([]);
@@ -135,6 +205,11 @@ export function ResourceForm({ fields, initial, onSubmit, submitLabel = "Save" }
           try { v = v.trim() ? JSON.parse(v) : (f.name.endsWith("s") ? [] : {}); } catch { setErrors({ [f.name]: "Invalid JSON" }); setBusy(false); return; }
         }
         if (f.type === "number" && v !== "" && v !== undefined && v !== null) v = Number(v);
+        if (f.type === "lines") {
+          v = (Array.isArray(v) ? v : []).filter((l: any) => String(l.description || "").trim() || Number(l.unit_price))
+            .map((l: any) => ({ ...l, description: String(l.description || "").trim(), quantity: Number(l.quantity) || 1, unit_price: Number(l.unit_price) || 0, ...(f.tax ? { tax_rate: Number(l.tax_rate) || 0 } : {}) }));
+          if (f.required && !v.length) { setErrors({ [f.name]: "Add at least one item." }); setBusy(false); return; }
+        }
         if (v === "" && !f.required) v = null;
         if (v !== undefined) payload[f.name] = v;
       }
@@ -156,13 +231,16 @@ export function ResourceForm({ fields, initial, onSubmit, submitLabel = "Save" }
       <div className="grid gap-4 sm:grid-cols-2">
         {fields.filter((f) => !(initial?.id && f.createOnly)).map((f) => {
           const v = data[f.name];
-          const wide = f.type === "textarea" || f.type === "json";
+          const wide = f.type === "textarea" || f.type === "json" || f.type === "lines";
           return (
             <Field key={f.name} label={(f.label || titleCase(f.name)) + (f.required ? " *" : "")} error={errors[f.name]} hint={f.hint} className={wide ? "sm:col-span-2" : ""}>
               {f.type === "textarea" ? <Textarea value={v ?? ""} onChange={(e) => set(f.name, e.target.value)} required={f.required} placeholder={f.placeholder} />
                 : f.type === "json" ? <Textarea value={typeof v === "string" ? v : v ? JSON.stringify(v, null, 2) : ""} onChange={(e) => set(f.name, e.target.value)} className="font-mono text-xs" placeholder={f.placeholder} />
                 : f.type === "select" ? <OptionsSelect def={f} value={v} onChange={(x) => set(f.name, x)} />
                 : f.type === "customer" ? <CustomerPicker value={v} onChange={(x) => set(f.name, x)} required={f.required} />
+                : f.type === "lines" ? <LinesEditor value={v} onChange={(x) => set(f.name, x)} tax={f.tax} />
+                : f.type === "subscription" ? <SubscriptionPicker customer={data.customer} value={v} onChange={(x) => set(f.name, x)} />
+                : f.type === "payment" ? <PaymentPicker value={v} onChange={(x) => set(f.name, x)} required={f.required} />
                 : f.type === "checkbox" ? <input type="checkbox" checked={!!v} onChange={(e) => set(f.name, e.target.checked)} className="h-5 w-5 rounded border-slate-300 text-electric-500" />
                 : <Input type={f.type || "text"} value={v ?? ""} onChange={(e) => set(f.name, e.target.value)} required={f.required} placeholder={f.placeholder} />}
             </Field>

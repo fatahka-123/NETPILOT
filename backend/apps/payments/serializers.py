@@ -32,7 +32,7 @@ class PaymentSerializer(serializers.ModelSerializer):
 
 PaymentCallbackSerializer = model_serializer(PaymentCallback)
 ReceiptSerializer = model_serializer(Receipt)
-InvoiceLineSerializer = model_serializer(InvoiceLine)
+InvoiceLineSerializer = model_serializer(InvoiceLine, read_only=("invoice",))
 RefundSerializer = model_serializer(Refund, read_only=("status", "requested_by", "approved_by", "processed_at",
                                                        "provider_reference"))
 WalletTransactionSerializer = model_serializer(WalletTransaction, exclude=["idempotency_key"])
@@ -44,6 +44,8 @@ ReconciliationRunSerializer = model_serializer(ReconciliationRun)
 class InvoiceSerializer(serializers.ModelSerializer):
     lines = InvoiceLineSerializer(many=True, required=False)
     balance = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
+    customer_account = serializers.CharField(source="customer.account_number", read_only=True, default="")
+    customer_name = serializers.CharField(source="customer.display_name", read_only=True, default="")
 
     class Meta:
         model = Invoice

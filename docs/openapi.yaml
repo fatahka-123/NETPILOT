@@ -69166,6 +69166,14 @@ components:
           format: decimal
           pattern: ^-?\d{0,10}(?:\.\d{0,2})?$
           readOnly: true
+        customer_account:
+          type: string
+          readOnly: true
+          default: ''
+        customer_name:
+          type: string
+          readOnly: true
+          default: ''
         public_id:
           type: string
           format: uuid
@@ -69237,6 +69245,8 @@ components:
       - balance
       - created_at
       - customer
+      - customer_account
+      - customer_name
       - due_date
       - id
       - is_demo
@@ -69273,6 +69283,7 @@ components:
           pattern: ^-?\d{0,3}(?:\.\d{0,2})?$
         invoice:
           type: integer
+          readOnly: true
         product:
           type: integer
           nullable: true
@@ -69303,14 +69314,11 @@ components:
           type: string
           format: decimal
           pattern: ^-?\d{0,3}(?:\.\d{0,2})?$
-        invoice:
-          type: integer
         product:
           type: integer
           nullable: true
       required:
       - description
-      - invoice
       - unit_price
     InvoiceRequest:
       type: object

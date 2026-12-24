@@ -1221,12 +1221,16 @@ def quote_to_invoice(quote, by):
 
     if not quote.customer_id:
         raise ValidationError("Link the quote to a customer first.")
+    if quote.status == "accepted":
+        raise ValidationError("This quote was already turned into an invoice.")
     inv = Invoice.objects.create(number=next_invoice_number(), customer=quote.customer, status="issued",
                                  issue_date=timezone.localdate(), due_date=timezone.localdate() + timedelta(days=14),
                                  notes=f"From quote {quote.number}")
     for l in quote.lines:
         InvoiceLine.objects.create(invoice=inv, description=str(l.get("description") or "Item")[:255],
-                                   quantity=Decimal(str(l.get("quantity") or 1)), unit_price=Decimal(str(l.get("unit_price") or 0)))
+                                   quantity=Decimal(str(l.get("quantity") or 1)), unit_price=Decimal(str(l.get("unit_price") or 0)),
+                                   # The client is billed what they were quoted: tax only where the quote line had it.
+                                   tax_rate=Decimal(str(l.get("tax_rate") or 0)))
     recalc_invoice(inv)
     quote.status = "accepted"
     quote.save(update_fields=["status", "updated_at"])
@@ -1259,6 +1263,13 @@ def approve_salary(sp, by, how="mpesa", reference=""):
                                   "Until they're added, pay by other means and choose 'Paid another way'.")
     sp.approved_by, sp.sent_at = by, timezone.now()
     sp.save()
+    # Pay that went out is a cost: record it under Expenses (Salaries) so net income is right. Demo sends move no
+    # money, so they aren't recorded.
+    if sp.status == "paid_manual" or not sp.reference.startswith("DEMO"):
+        from apps.payments.models import Expense
+
+        Expense.objects.create(category="salaries", amount=sp.amount, expense_date=timezone.localdate(), recorded_by=by,
+                               description=f"Pay: {sp.profile.name}{f' — {sp.period}' if sp.period else ''} ({sp.reference})"[:255])
     audit("ops.salary_paid", category="payment", target=sp, actor=by,
           metadata={"amount": str(sp.amount), "to": sp.profile.name, "how": how, "reference": sp.reference})
     return sp

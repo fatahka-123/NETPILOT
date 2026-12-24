@@ -299,7 +299,7 @@ class MpesaCallbackView(views.APIView):
 
 
 class InvoiceViewSet(NetPilotViewSet):
-    queryset = Invoice.objects.select_related("customer").prefetch_related("lines")
+    queryset = Invoice.objects.select_related("customer__user").prefetch_related("lines")
     serializer_class = InvoiceSerializer
     module = "finance"
     owner_field = "customer__user"
