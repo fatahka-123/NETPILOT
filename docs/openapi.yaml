@@ -38449,6 +38449,41 @@ paths:
               schema:
                 $ref: '#/components/schemas/ManagedDevice'
           description: ''
+  /api/v1/ops/acs-devices/{id}/welcome/:
+    post:
+      operationId: v1_ops_acs_devices_welcome_create
+      description: 'Set up from account: link the router to its customer by serial
+        and put the customer''s PPPoE login on it.'
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this managed device.
+        required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ManagedDeviceRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ManagedDeviceRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ManagedDeviceRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ManagedDevice'
+          description: ''
   /api/v1/ops/acs-devices/connection/:
     get:
       operationId: v1_ops_acs_devices_connection_retrieve
@@ -41110,6 +41145,65 @@ paths:
               schema:
                 $ref: '#/components/schemas/FiberRoute'
           description: ''
+  /api/v1/ops/fibre-care/{tool}/:
+    get:
+      operationId: v1_ops_fibre_care_retrieve
+      description: /ops/fibre-care/<tool>/ — settings, boxes filling up, weak TR-069
+        signal, likely fibre cuts, run the checks now.
+      parameters:
+      - in: path
+        name: tool
+        schema:
+          type: string
+        required: true
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    post:
+      operationId: v1_ops_fibre_care_create
+      description: /ops/fibre-care/<tool>/ — settings, boxes filling up, weak TR-069
+        signal, likely fibre cuts, run the checks now.
+      parameters:
+      - in: path
+        name: tool
+        schema:
+          type: string
+        required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
   /api/v1/ops/fup-profiles/:
     get:
       operationId: v1_ops_fup_profiles_list
@@ -41829,6 +41923,53 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MessageJob'
+          description: ''
+  /api/v1/ops/my-wifi/:
+    get:
+      operationId: v1_ops_my_wifi_retrieve
+      description: /ops/my-wifi/ — a customer sees their home router and changes its
+        Wi-Fi name/password themselves.
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    post:
+      operationId: v1_ops_my_wifi_create
+      description: /ops/my-wifi/ — a customer sees their home router and changes its
+        Wi-Fi name/password themselves.
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
           description: ''
   /api/v1/ops/notes/:
     get:
@@ -67024,6 +67165,11 @@ components:
           type: integer
           maximum: 2147483647
           minimum: 0
+        cut_suspected_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: 'Fibre cut finder: boxes beyond this cable went dark'
         from_node:
           type: integer
           nullable: true
@@ -67031,6 +67177,9 @@ components:
           type: integer
           nullable: true
         customer:
+          type: integer
+          nullable: true
+        cut_incident:
           type: integer
           nullable: true
       required:
@@ -67072,6 +67221,11 @@ components:
           type: integer
           maximum: 2147483647
           minimum: 0
+        cut_suspected_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: 'Fibre cut finder: boxes beyond this cable went dark'
         from_node:
           type: integer
           nullable: true
@@ -67079,6 +67233,9 @@ components:
           type: integer
           nullable: true
         customer:
+          type: integer
+          nullable: true
+        cut_incident:
           type: integer
           nullable: true
       required:
@@ -71567,6 +71724,14 @@ components:
           type: string
           readOnly: true
           description: InternetGatewayDevice (TR-098) or Device (TR-181)
+        welcomed_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: New-router setup done (or checked) at
+        welcome_note:
+          type: string
+          maxLength: 200
         customer:
           type: integer
           nullable: true
@@ -71623,6 +71788,14 @@ components:
         pppoe_username:
           type: string
           maxLength: 64
+        welcomed_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: New-router setup done (or checked) at
+        welcome_note:
+          type: string
+          maxLength: 200
         customer:
           type: integer
           nullable: true
@@ -72854,6 +73027,10 @@ components:
           type: string
           readOnly: true
           default: ''
+        fiber_node_name:
+          type: string
+          readOnly: true
+          default: ''
         public_id:
           type: string
           format: uuid
@@ -72941,11 +73118,17 @@ components:
         olt:
           type: integer
           nullable: true
+        fiber_node:
+          type: integer
+          nullable: true
+          description: The distribution box / splitter this box is fed from (for the
+            fibre cut finder)
       required:
       - authorized_by
       - created_at
       - customer_name
       - external_id
+      - fiber_node_name
       - id
       - is_demo
       - job_at
@@ -73022,6 +73205,11 @@ components:
         olt:
           type: integer
           nullable: true
+        fiber_node:
+          type: integer
+          nullable: true
+          description: The distribution box / splitter this box is fed from (for the
+            fibre cut finder)
       required:
       - serial
     OpticalUnitStatusEnum:
@@ -80075,6 +80263,11 @@ components:
           type: integer
           maximum: 2147483647
           minimum: 0
+        cut_suspected_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: 'Fibre cut finder: boxes beyond this cable went dark'
         from_node:
           type: integer
           nullable: true
@@ -80082,6 +80275,9 @@ components:
           type: integer
           nullable: true
         customer:
+          type: integer
+          nullable: true
+        cut_incident:
           type: integer
           nullable: true
     PatchedFolderRequest:
@@ -81049,6 +81245,14 @@ components:
         pppoe_username:
           type: string
           maxLength: 64
+        welcomed_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: New-router setup done (or checked) at
+        welcome_note:
+          type: string
+          maxLength: 200
         customer:
           type: integer
           nullable: true
@@ -81357,6 +81561,11 @@ components:
         olt:
           type: integer
           nullable: true
+        fiber_node:
+          type: integer
+          nullable: true
+          description: The distribution box / splitter this box is fed from (for the
+            fibre cut finder)
     PatchedOrderRequest:
       type: object
       properties:

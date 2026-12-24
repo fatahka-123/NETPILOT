@@ -110,6 +110,7 @@ export function OnuPage() {
         { key: "status", label: "Status", render: (o: any) => <Badge tone={STATUS[o.status]?.tone}>{STATUS[o.status]?.label || o.status}</Badge> },
         { key: "rx_power", label: "Signal", render: (o: any) => signal(o.rx_power) },
         { key: "vlan", label: "VLAN" }, { key: "customer_name", label: "Customer" },
+        { key: "fiber_node_name", label: "Fed from", render: (o: any) => o.fiber_node_name || <span className="text-slate-400">—</span> },
         { key: "job_state", label: "Last job", render: (o: any) => o.job_state ? <span title={o.job_detail}><Badge tone={JOB[o.job_state]?.tone}>{JOB[o.job_state]?.label || o.job_state}</Badge></span> : "—" },
         dateCol("job_at", "When")]}
       actions={[
@@ -119,6 +120,8 @@ export function OnuPage() {
         { label: "Restart", onClick: (o: any) => job(o, "reboot", `Restart ${o.serial}? The customer is offline for about 2 minutes.`), show: (o: any) => provision && ["online", "offline"].includes(o.status) && onOlt(o) },
         { label: "Remove from OLT", onClick: (o: any) => job(o, "remove", `Remove ${o.serial} from the OLT? The customer loses internet until it is authorised again.`), show: (o: any) => provision && o.onu_id != null },
         { label: "Show last answer", onClick: (o: any) => setOut({ title: o.serial, detail: o.job_detail || "No job yet." }), show: (o: any) => !!o.job_detail },
+        { label: "Set fibre point it's fed from", method: "patch", endpoint: (o: any) => `/ops/onus/${o.id}/`, show: () => can("network.manage"),
+          prompt: { field: "fiber_node", label: "Distribution box / splitter feeding this box (used by the fibre cut finder)", optionsFrom: { endpoint: "/ops/fiber-nodes/", label: "name" } } },
       ]} />
 
     <Modal open={!!auth} onClose={() => setAuth(null)} title={`Authorise ${auth?.serial || ""} on the OLT`} wide>

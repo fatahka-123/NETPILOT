@@ -8,6 +8,7 @@ import { date, dt } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 import OoklaSpeedtest from "@/components/OoklaSpeedtest";
 import NetPilotSpeedtest from "@/components/NetPilotSpeedtest";
+import MyWifi from "@/components/portal/MyWifi";
 
 export default function InternetPage() {
   const toast = useToast();
@@ -66,6 +67,7 @@ export default function InternetPage() {
           <Table rows={history.data?.interruptions ?? []} empty="No interruptions recorded." columns={[{ key: "at", label: "When", render: (r: any) => dt(r.at) }, { key: "detail", label: "Detail" }]} />
         </Card>
       </div>
+      <MyWifi />
     </div>
   );
 }

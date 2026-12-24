@@ -27,6 +27,8 @@ urlpatterns = [
     path("bulk/delete-all/", views.DeleteAllUsersView.as_view()),
     path("renewals/<str:kind>/", views.RenewalsView.as_view()),
     path("customer-map/", views.CustomerMapView.as_view()),
+    path("fibre-care/<str:tool>/", views.FibreCareView.as_view()),
+    path("my-wifi/", views.MyWifiView.as_view()),
     path("customers/bulk/", views.CustomerBulkView.as_view()),
     path("bulk/<str:kind>/", views.BulkView.as_view()),
     path("technicians/locations/", views.TechnicianLocationView.as_view()),

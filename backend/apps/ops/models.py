@@ -213,6 +213,8 @@ class FiberRoute(TimeStampedModel):
     to_node = models.ForeignKey(FiberNode, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     customer = models.ForeignKey("customers.Customer", on_delete=models.SET_NULL, null=True, blank=True)
     length_m = models.PositiveIntegerField(default=0)
+    cut_suspected_at = models.DateTimeField(null=True, blank=True, help_text="Fibre cut finder: boxes beyond this cable went dark")
+    cut_incident = models.ForeignKey("network.NetworkIncident", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
 
 
 class OpticalUnit(TimeStampedModel):
@@ -240,6 +242,8 @@ class OpticalUnit(TimeStampedModel):
     job_state = models.CharField(max_length=10, blank=True, help_text="Last OLT job: waiting / done / failed")
     job_detail = models.TextField(blank=True)
     job_at = models.DateTimeField(null=True, blank=True)
+    fiber_node = models.ForeignKey("ops.FiberNode", on_delete=models.SET_NULL, null=True, blank=True, related_name="onus",
+                                   help_text="The distribution box / splitter this box is fed from (for the fibre cut finder)")
 
 
 class OLT(TimeStampedModel):
@@ -353,6 +357,19 @@ class ManagedDevice(TimeStampedModel):
     pending = models.JSONField(default=list, blank=True, help_text="Changes waiting for the device's next check-in")
     acs_id = models.CharField(max_length=200, blank=True, help_text="The router's id in GenieACS")
     acs_root = models.CharField(max_length=24, blank=True, help_text="InternetGatewayDevice (TR-098) or Device (TR-181)")
+    welcomed_at = models.DateTimeField(null=True, blank=True, help_text="New-router setup done (or checked) at")
+    welcome_note = models.CharField(max_length=200, blank=True)
+
+
+class AcsSignalReading(models.Model):
+    """Fibre light level of a TR-069 customer router, kept to spot ones getting weaker week by week."""
+
+    device = models.ForeignKey(ManagedDevice, on_delete=models.CASCADE, related_name="signal_readings")
+    rx_power = models.FloatField()
+    at = models.DateTimeField(db_index=True)
+
+    class Meta:
+        ordering = ["-at"]
 
 
 class TechnicianLocation(models.Model):

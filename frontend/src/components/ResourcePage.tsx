@@ -72,7 +72,8 @@ function RowMenu({ items }: { items: { label: string; onClick: () => void }[] })
   const [at, setAt] = useState<{ top: number; right: number } | null>(null);
   useEffect(() => {
     if (!at) return;
-    const close = () => setAt(null);
+    const opened = Date.now();
+    const close = () => { if (Date.now() - opened > 400) setAt(null); };  // the tap itself can scroll the button into view
     window.addEventListener("scroll", close, true);
     window.addEventListener("resize", close);
     return () => { window.removeEventListener("scroll", close, true); window.removeEventListener("resize", close); };

@@ -35,6 +35,29 @@ PATHS = {
     },
 }
 
+# Fibre light level: vendors put it in different places, so try the usual ones in order.
+RX_PATHS = {
+    "InternetGatewayDevice": ["InternetGatewayDevice.WANDevice.1.X_GponInterafceConfig.RXPower",  # Huawei (their spelling)
+                              "InternetGatewayDevice.WANDevice.1.X_ZTE-COM_WANPONInterfaceConfig.RXPower",
+                              "InternetGatewayDevice.WANDevice.1.X_CT-COM_GponInterfaceConfig.RXPower"],
+    "Device": ["Device.Optical.Interface.1.OpticalSignalLevel"],
+}
+
+
+def rx_dbm(v):
+    """Turn a reported light level into dBm (it comes as dBm, thousandths of dBm, or tenths of a microwatt)."""
+    import math
+
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        return None
+    if x > 0:  # tenths of a microwatt (Chinese-telecom style)
+        x = 10 * math.log10(x / 10 / 1000)
+    elif x < -100:  # thousandths of a dBm (TR-181)
+        x = x / 1000
+    return round(x, 2) if -45 <= x <= 10 else None
+
 
 class AcsError(Exception):
     pass
@@ -147,7 +170,8 @@ def sync():
     from .models import ManagedDevice
 
     fields = ["_id", "_lastInform", "_deviceId"] + sorted({p for root in PATHS.values() for k, p in root.items()
-                                                          if k not in ("wifi_password", "password")})
+                                                          if k not in ("wifi_password", "password")}
+                                                         | {p for paths in RX_PATHS.values() for p in paths})
     try:
         r = _request("GET", "/devices", params={"projection": ",".join(fields)})
         rows = r.json()
@@ -176,7 +200,19 @@ def sync():
         ip = _val(d, p["ip"])
         if ip:
             values["ip_address"] = str(ip) if _is_ip(str(ip)) else None
-        ManagedDevice.objects.update_or_create(serial=serial, defaults=values)
+        rx = next((x for x in (rx_dbm(_val(d, path)) for path in RX_PATHS[root]) if x is not None), None)
+        if rx is not None:
+            values["rx_power"] = rx
+        dev, _ = ManagedDevice.objects.update_or_create(serial=serial, defaults=values)
+        try:
+            from . import fibre_care
+
+            if rx is not None:
+                fibre_care.record_signal(dev, rx, now)
+            if not dev.welcomed_at:
+                fibre_care.welcome(dev)
+        except Exception:
+            logger.exception("GenieACS sync extras for %s", serial)
         n += 1
     _note(last_sync_at=now.isoformat(), last_error="")
     return {"mode": "live", "count": n}

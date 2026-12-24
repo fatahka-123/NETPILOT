@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta
 
-from django.db.models import Q
+from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import decorators, permissions, response, serializers, views
@@ -455,24 +455,29 @@ class FiberRouteViewSet(NetPilotViewSet):
 
     @decorators.action(detail=False, methods=["get"])
     def geojson(self, request):
-        feats = [{"type": "Feature", "properties": {"name": n.name, "kind": n.kind},
-                  "geometry": {"type": "Point", "coordinates": [float(n.longitude), float(n.latitude)]}} for n in FiberNode.objects.all()]
+        nodes = FiberNode.objects.annotate(boxes=Count("onus", filter=Q(onus__is_demo=False)),
+                                           dark=Count("onus", filter=Q(onus__is_demo=False, onus__status="los")))
+        feats = [{"type": "Feature", "properties": {"id": n.id, "name": n.name, "kind": n.kind, "boxes": n.boxes, "dark": n.dark,
+                                                    "ports": n.ports, "ports_used": n.ports_used},
+                  "geometry": {"type": "Point", "coordinates": [float(n.longitude), float(n.latitude)]}} for n in nodes]
         for r in FiberRoute.objects.all():  # a cable saved with bad points is left off the map instead of breaking it
             try:
                 line = [[float(c[1]), float(c[0])] for c in r.coordinates]
             except (TypeError, ValueError, IndexError, KeyError):
                 continue
             if len(line) >= 2:
-                feats.append({"type": "Feature", "properties": {"name": r.name, "kind": r.kind, "cores": r.cores, "length_m": r.length_m},
+                feats.append({"type": "Feature", "properties": {"id": r.id, "name": r.name, "kind": r.kind, "cores": r.cores,
+                                                                "length_m": r.length_m, "cut": bool(r.cut_suspected_at)},
                               "geometry": {"type": "LineString", "coordinates": line}})
         return response.Response({"type": "FeatureCollection", "features": feats})
 
 
 class OpticalUnitViewSet(NetPilotViewSet):
-    queryset = OpticalUnit.objects.select_related("customer")
+    queryset = OpticalUnit.objects.select_related("customer", "olt", "fiber_node")
     serializer_class = S(OpticalUnit, ("authorized_by", "job_state", "job_detail", "job_at", "external_id"),
                          customer_name=serializers.CharField(source="customer", default="", read_only=True),
-                         olt_label=serializers.CharField(source="olt.name", default="", read_only=True))
+                         olt_label=serializers.CharField(source="olt.name", default="", read_only=True),
+                         fiber_node_name=serializers.CharField(source="fiber_node.name", default="", read_only=True))
     module = "network"
     filterset_fields = ["status", "olt_name", "olt"]
     search_fields = ["serial", "model"]
@@ -574,6 +579,22 @@ class ManagedDeviceViewSet(NetPilotViewSet):
             data["username"] = ""
         real = ManagedDevice.objects.filter(is_demo=False).count()
         return response.Response({**data, "real_devices": real, "sample_devices": ManagedDevice.objects.filter(is_demo=True).count()})
+
+    @decorators.action(detail=True, methods=["post"])
+    def welcome(self, request, pk=None):
+        """Set up from account: link the router to its customer by serial and put the customer's PPPoE login on it."""
+        from . import fibre_care
+
+        need(request.user, "network.provision", "network.manage")
+        d = self.get_object()
+        if request.data.get("customer"):
+            from apps.customers.models import Customer
+
+            d.customer = get_object_or_404(Customer, pk=request.data["customer"])
+        res = fibre_care.welcome(d, force=True, by=request.user)
+        if res["result"] in ("no_customer", "no_pppoe", "failed"):
+            raise ValidationError({"detail": res["detail"]})
+        return response.Response({**self.get_serializer(d).data, **res})
 
     @decorators.action(detail=False, methods=["post"], url_path="connection/test")
     def connection_test(self, request):
@@ -1980,3 +2001,67 @@ class CustomerBulkView(views.APIView):
             bc = services.bulk_apply(action, {"customers": ids}, params, d.get("reason", ""), request.user)
             return response.Response({"affected": bc.affected, "id": bc.id})
         raise ValidationError("Choose what to do.")
+
+
+class FibreCareView(views.APIView):
+    """/ops/fibre-care/<tool>/ — settings, boxes filling up, weak TR-069 signal, likely fibre cuts, run the checks now."""
+
+    def get(self, request, tool):
+        from . import fibre_care as fc
+
+        need(request.user, "network.view")
+        if tool == "settings":
+            return response.Response(fc.settings_get())
+        if tool == "boxes":
+            return response.Response({"rows": fc.box_usage(), "limit": fc.settings_get()["box_free_ports"]})
+        if tool == "weak":
+            return response.Response({"rows": fc.weak_routers()})
+        if tool == "cuts":
+            return response.Response({"rows": fc.cuts_now()})
+        raise ValidationError("Unknown tool.")
+
+    def post(self, request, tool):
+        from . import fibre_care as fc
+
+        need(request.user, "network.manage")
+        if tool == "settings":
+            if "welcome_setup" in request.data and not services.is_owner(request.user):
+                raise PermissionDenied("Only the owner can switch on automatic router set-up.")
+            return response.Response(fc.settings_save(request.data, request.user))
+        if tool == "check":
+            return response.Response(fc.run())
+        raise ValidationError("Unknown tool.")
+
+
+class MyWifiView(views.APIView):
+    """/ops/my-wifi/ — a customer sees their home router and changes its Wi-Fi name/password themselves."""
+
+    def _customer(self, request):
+        c = getattr(request.user, "customer", None)
+        if not c:
+            raise PermissionDenied("This is for customers with a home router.")
+        return c
+
+    def get(self, request):
+        from . import fibre_care as fc
+
+        c = self._customer(request)
+        rows = [{"id": d.id, "ssid": d.ssid, "model": " ".join(x for x in (d.manufacturer, d.model) if x),
+                 "online": bool(d.online) and not _quiet("tr069", d.last_inform_at), "last_inform_at": d.last_inform_at,
+                 "sample": d.is_demo,
+                 "last_change": next(({"at": p.get("at"), "state": p.get("state")} for p in reversed(d.pending or [])
+                                      if p.get("kind") == "wifi"), None)} for d in fc.my_routers(c)]
+        return response.Response({"enabled": fc.settings_get()["self_wifi"], "routers": rows})
+
+    def post(self, request):
+        from . import acs, fibre_care as fc
+
+        self._customer(request)
+        try:
+            d, state = fc.my_wifi_change(request.user, request.data.get("router"), request.data)
+        except acs.AcsError as exc:
+            raise ValidationError({"detail": str(exc)})
+        msg = {"done": "Done — your router has the new Wi-Fi details. Reconnect your phones with the new name/password.",
+               "queued": "Saved — your router will take the new Wi-Fi details as soon as it's back online.",
+               "sample": "Saved (demo router — nothing was sent)."}[state]
+        return response.Response({"state": state, "detail": msg, "ssid": d.ssid})
