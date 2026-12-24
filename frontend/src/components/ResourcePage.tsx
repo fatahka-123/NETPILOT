@@ -67,6 +67,28 @@ function FilterSelect({ f, value, onChange }: { f: NonNullable<Props<any>["filte
   return <Select aria-label={f.label} className="md:w-48" value={value} placeholder={`${f.label}: all`} options={f.options ?? opts} onChange={(e) => onChange(e.target.value)} />;
 }
 
+/** "More ▾" menu for row buttons. Drawn with fixed position so a scrolling table can't cut it off. */
+function RowMenu({ items }: { items: { label: string; onClick: () => void }[] }) {
+  const [at, setAt] = useState<{ top: number; right: number } | null>(null);
+  useEffect(() => {
+    if (!at) return;
+    const close = () => setAt(null);
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("resize", close);
+    return () => { window.removeEventListener("scroll", close, true); window.removeEventListener("resize", close); };
+  }, [at]);
+  return (<>
+    <Button size="sm" variant="outline" aria-haspopup="menu" aria-expanded={!!at}
+      onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt(at ? null : { top: r.bottom + 4, right: window.innerWidth - r.right }); }}>More ▾</Button>
+    {at && <>
+      <div className="fixed inset-0 z-40" onClick={() => setAt(null)} />
+      <div role="menu" className="fixed z-50 min-w-[11rem] rounded-xl border border-slate-200 bg-white py-1 text-left shadow-lg dark:border-white/10 dark:bg-slate-900" style={{ top: at.top, right: at.right }}>
+        {items.map((it) => <button key={it.label} role="menuitem" type="button" className="block w-full px-3 py-2 text-left text-sm hover:bg-slate-100 dark:hover:bg-white/5"
+          onClick={() => { setAt(null); it.onClick(); }}>{it.label}</button>)}
+      </div></>}
+  </>);
+}
+
 /** Tick boxes: several choices from a fixed list or from the server (e.g. routers). Stores a list of values. */
 function MultiPick({ def, value, onChange }: { def: FieldDef; value: any; onChange: (v: any[]) => void }) {
   const [opts, setOpts] = useState<{ value: any; label: string }[] | null>(def.optionsFrom ? null : []);
@@ -352,9 +374,13 @@ export default function ResourcePage<T extends { id?: any; is_demo?: boolean }>(
       key: "_actions", label: "", className: "text-right whitespace-nowrap",
       render: (row: T) => (
         <div className="flex justify-end gap-1" onClick={(e) => e.stopPropagation()}>
-          {p.actions?.filter((a) => !a.show || a.show(row)).map((a) => (
-            <Button key={a.label} size="sm" variant="outline" onClick={() => a.prompt ? setPrompting({ action: a, row }) : runAction(a, row)}>{a.label}</Button>
-          ))}
+          {(() => {
+            const vis = p.actions?.filter((a) => !a.show || a.show(row)) || [];
+            const go = (a: RowAction<T>) => (a.prompt ? setPrompting({ action: a, row }) : runAction(a, row));
+            const shown = vis.length > 2 ? vis.slice(0, 1) : vis;  // more than two: the first stays a button, the rest go under "More"
+            return <>{shown.map((a) => <Button key={a.label} size="sm" variant="outline" onClick={() => go(a)}>{a.label}</Button>)}
+              {vis.length > 2 && <RowMenu items={vis.slice(1).map((a) => ({ label: a.label, onClick: () => go(a) }))} />}</>;
+          })()}
           {p.canEdit && <Button size="sm" variant="ghost" aria-label="Edit" onClick={() => setEditing(row)}><Pencil className="h-4 w-4" /></Button>}
           {p.canDelete && <Button size="sm" variant="ghost" aria-label="Delete" onClick={async () => {
             if (!(await confirmAction("Delete this record? This can't be undone.", { danger: true, okLabel: "Delete" }))) return;

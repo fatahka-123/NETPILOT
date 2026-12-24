@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { RefreshCw, Search } from "lucide-react";
 import ResourcePage, { dateCol } from "@/components/ResourcePage";
 import { confirmAction } from "@/components/Dialogs";
-import { Alert, Badge, Button, Card, Field, Input, Modal, PageHeader, Select, useToast } from "@/components/ui";
+import { Alert, Badge, Button, Card, Field, Input, Modal, Select, useToast } from "@/components/ui";
 import { api, post, results } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useApi } from "@/lib/hooks";
@@ -58,6 +58,7 @@ export function OnuPage() {
   useEffect(() => { const t = setInterval(() => setK((x) => x + 1), 20000); return () => clearInterval(t); }, []);
 
   const oltList = results<any>(olts.data);
+  const onOlt = (o: any) => !!o.olt || oltList.some((x) => x.name === o.olt_name) || (o.is_demo && !o.olt);  // boxes with no OLT can't be reached
   const openAuth = (o: any) => {
     const olt = oltList.find((x) => x.id === o.olt) || oltList.find((x) => x.name === o.olt_name) || oltList[0];
     setF({ olt: olt?.id ? String(olt.id) : "", port: o.port || "", onu_id: o.onu_id ?? "", vlan: o.vlan ?? olt?.default_vlan ?? 100,
@@ -88,8 +89,9 @@ export function OnuPage() {
   };
 
   return (<div className="space-y-4">
-    <PageHeader title="Fibre boxes (ONU)" subtitle="Authorise, restart, read the signal of and remove customers' fibre boxes — directly on your OLT. Each job shows exactly what was sent and what the OLT answered."
-      actions={<div className="flex flex-wrap gap-2">
+    <div className="flex flex-wrap items-start justify-between gap-3">
+      <p className="max-w-2xl text-sm text-slate-500">Authorise, restart, read the signal of and remove customers' fibre boxes — directly on your OLT. Each job shows exactly what was sent and what the OLT answered.</p>
+      <div className="flex flex-wrap gap-2">
         {provision && oltList.length > 1 && <Select aria-label="OLT to search" className="w-48" value={findOlt} onChange={(e) => setFindOlt(e.target.value)}
           options={oltList.map((o) => ({ value: String(o.id), label: o.name }))} placeholder="Choose OLT" />}
         {provision && oltList.length > 0 && <Button onClick={() => { const o = oltList.length === 1 ? oltList[0] : oltList.find((x) => String(x.id) === findOlt); if (o) findNew(o); else toast("Choose the OLT first", "error"); }}>
@@ -97,7 +99,8 @@ export function OnuPage() {
         {provision && <Button variant="outline" onClick={() => setAdd(true)}>Add box by serial</Button>}
         {can("network.manage") && <Button variant="outline" onClick={async () => { try { const r = await post("/ops/onus/sync/"); toast(`${r.count} boxes (${r.mode})`, "success"); reload(); } catch (e) { toast(err(e), "error"); } }}><RefreshCw className="h-4 w-4" />Refresh from SmartOLT</Button>}
         <Button variant="outline" href="/admin/devices/guide#onu">How to install a fibre box</Button>
-      </div>} />
+      </div>
+    </div>
     {olts.data && oltList.length === 0 && <Alert tone="warning">Add your OLT first (Devices → OLTs) — NetPilot configures the boxes through it.</Alert>}
     <ResourcePage key={k} title="Fibre boxes" endpoint="/ops/onus/" filters={[{ name: "status", label: "Status", options: [{ value: "online", label: "Online" }, { value: "offline", label: "Offline" }, { value: "los", label: "Fibre cut (no light)" }, { value: "waiting", label: "Waiting to be authorised" }] },
       { name: "olt", label: "OLT", optionsFrom: { endpoint: "/ops/olts/", label: "name" } }]}
@@ -110,9 +113,10 @@ export function OnuPage() {
         { key: "job_state", label: "Last job", render: (o: any) => o.job_state ? <span title={o.job_detail}><Badge tone={JOB[o.job_state]?.tone}>{JOB[o.job_state]?.label || o.job_state}</Badge></span> : "—" },
         dateCol("job_at", "When")]}
       actions={[
-        { label: "Authorise on OLT", onClick: openAuth, show: (o: any) => provision && o.status !== "online" },
-        { label: "Read signal", onClick: (o: any) => job(o, "signal"), show: (o: any) => o.status !== "waiting" },
-        { label: "Restart", onClick: (o: any) => job(o, "reboot", `Restart ${o.serial}? The customer is offline for about 2 minutes.`), show: (o: any) => provision && o.status !== "waiting" },
+        // Authorise only boxes that aren't on the OLT yet (an offline or cut box that has its ONU number is already authorised).
+        { label: "Authorise on OLT", onClick: openAuth, show: (o: any) => provision && o.status === "waiting" },
+        { label: "Read signal", onClick: (o: any) => job(o, "signal"), show: (o: any) => o.status !== "waiting" && onOlt(o) },
+        { label: "Restart", onClick: (o: any) => job(o, "reboot", `Restart ${o.serial}? The customer is offline for about 2 minutes.`), show: (o: any) => provision && ["online", "offline"].includes(o.status) && onOlt(o) },
         { label: "Remove from OLT", onClick: (o: any) => job(o, "remove", `Remove ${o.serial} from the OLT? The customer loses internet until it is authorised again.`), show: (o: any) => provision && o.onu_id != null },
         { label: "Show last answer", onClick: (o: any) => setOut({ title: o.serial, detail: o.job_detail || "No job yet." }), show: (o: any) => !!o.job_detail },
       ]} />

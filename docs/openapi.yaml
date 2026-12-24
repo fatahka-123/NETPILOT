@@ -38204,10 +38204,6 @@ paths:
         public_queryset     optional callable filtering what anonymous users see.
         audit_category      audit log category.
       parameters:
-      - in: query
-        name: online
-        schema:
-          type: boolean
       - name: ordering
         required: false
         in: query
@@ -38430,6 +38426,85 @@ paths:
           type: integer
         description: A unique integer value identifying this managed device.
         required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ManagedDeviceRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ManagedDeviceRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ManagedDeviceRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ManagedDevice'
+          description: ''
+  /api/v1/ops/acs-devices/connection/:
+    get:
+      operationId: v1_ops_acs_devices_connection_retrieve
+      description: The GenieACS address NetPilot talks to (owner only to change; the
+        password is never sent back).
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ManagedDevice'
+          description: ''
+    put:
+      operationId: v1_ops_acs_devices_connection_update
+      description: The GenieACS address NetPilot talks to (owner only to change; the
+        password is never sent back).
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ManagedDeviceRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ManagedDeviceRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ManagedDeviceRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ManagedDevice'
+          description: ''
+  /api/v1/ops/acs-devices/connection/test/:
+    post:
+      operationId: v1_ops_acs_devices_connection_test_create
+      description: |-
+        Opinionated ModelViewSet. Subclasses set ``module`` and optionally:
+
+        owner_field         ORM path from the model to the owning User (e.g. "customer__user").
+        owner_actions       actions an owner may perform on their own rows.
+        owner_create        whether owners may create rows (owner is set via ``set_owner``).
+        view_code / manage_code override the default "<module>.view" / "<module>.manage".
+        public_actions      actions available without authentication (e.g. public catalog list).
+        public_queryset     optional callable filtering what anonymous users see.
+        audit_category      audit log category.
       tags:
       - v1
       requestBody:
@@ -71484,10 +71559,20 @@ components:
         pending:
           readOnly: true
           description: Changes waiting for the device's next check-in
+        acs_id:
+          type: string
+          readOnly: true
+          description: The router's id in GenieACS
+        acs_root:
+          type: string
+          readOnly: true
+          description: InternetGatewayDevice (TR-098) or Device (TR-181)
         customer:
           type: integer
           nullable: true
       required:
+      - acs_id
+      - acs_root
       - created_at
       - customer_name
       - id

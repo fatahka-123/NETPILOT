@@ -351,6 +351,8 @@ class ManagedDevice(TimeStampedModel):
     customer = models.ForeignKey("customers.Customer", on_delete=models.SET_NULL, null=True, blank=True)
     pppoe_username = models.CharField(max_length=64, blank=True)
     pending = models.JSONField(default=list, blank=True, help_text="Changes waiting for the device's next check-in")
+    acs_id = models.CharField(max_length=200, blank=True, help_text="The router's id in GenieACS")
+    acs_root = models.CharField(max_length=24, blank=True, help_text="InternetGatewayDevice (TR-098) or Device (TR-181)")
 
 
 class TechnicianLocation(models.Model):

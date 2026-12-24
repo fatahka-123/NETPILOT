@@ -337,13 +337,19 @@ def _weekly(now):
 
 
 # ------------------------------------------------------------------------------------------------ scheduler entry
+def _acs_sync():
+    from .acs import auto_sync
+
+    return auto_sync()
+
+
 def run(now=None):
     now = now or timezone.now()
     cfg = settings_get()
     out = {}
     for name, fn in (("agents", lambda: agent_watch(now, cfg)), ("fibre_round", lambda: fibre_round(now, cfg)),
                      ("fibre_report", lambda: bool(fibre_report(now, cfg))),
-                     ("weekly_summary", lambda: bool(_weekly(now)))):
+                     ("weekly_summary", lambda: bool(_weekly(now))), ("tr069_sync", _acs_sync)):
         try:
             out[name] = fn()
         except Exception as exc:  # noqa: BLE001 — one check failing mustn't stop the others

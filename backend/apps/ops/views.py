@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta
 
+from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import decorators, permissions, response, serializers, views
@@ -389,16 +390,66 @@ class RouterConfigBackupViewSet(NetPilotViewSet):
             raise ValidationError({"detail": str(exc)})
 
 
+def _km(a, b):
+    """Distance in metres between two [lat, lng] points."""
+    from math import asin, cos, radians, sin, sqrt
+
+    la1, lo1, la2, lo2 = map(radians, (a[0], a[1], b[0], b[1]))
+    h = sin((la2 - la1) / 2) ** 2 + cos(la1) * cos(la2) * sin((lo2 - lo1) / 2) ** 2
+    return 2 * 6371000 * asin(sqrt(h))
+
+
+class FiberNodeSerializer(S(FiberNode)):
+    def validate(self, attrs):
+        lat = attrs.get("latitude", getattr(self.instance, "latitude", None))
+        lng = attrs.get("longitude", getattr(self.instance, "longitude", None))
+        if lat is not None and not -90 <= float(lat) <= 90:
+            raise ValidationError({"latitude": "Latitude is between −90 and 90 (Busia is about 0.46)."})
+        if lng is not None and not -180 <= float(lng) <= 180:
+            raise ValidationError({"longitude": "Longitude is between −180 and 180 (Busia is about 34.11)."})
+        ports = attrs.get("ports", getattr(self.instance, "ports", None))
+        used = attrs.get("ports_used", getattr(self.instance, "ports_used", 0)) or 0
+        if ports is not None and used > ports:
+            raise ValidationError({"ports_used": f"Only {ports} ports — can't have {used} in use."})
+        return attrs
+
+
+class FiberRouteSerializer(S(FiberRoute)):
+    def validate(self, attrs):
+        coords = attrs.get("coordinates", getattr(self.instance, "coordinates", None)) or []
+        clean = []
+        for c in coords if isinstance(coords, list) else [None]:
+            try:
+                lat, lng = float(c[0]), float(c[1])
+                assert -90 <= lat <= 90 and -180 <= lng <= 180
+                clean.append([lat, lng])
+            except Exception:  # noqa: BLE001
+                raise ValidationError({"coordinates": "Bends must be a list of [latitude, longitude] pairs, e.g. [[0.46, 34.11], [0.47, 34.12]]."})
+        a, b = attrs.get("from_node", getattr(self.instance, "from_node", None)), attrs.get("to_node", getattr(self.instance, "to_node", None))
+        if a and b and a == b:
+            raise ValidationError({"to_node": "A cable joins two different points."})
+        if a and b:  # the cable's path: from the first point, through any bends, to the second point
+            ends = [[float(a.latitude), float(a.longitude)], [float(b.latitude), float(b.longitude)]]
+            if not clean or clean[0] != ends[0]:
+                clean = [ends[0]] + [c for c in clean if c not in ends] + [ends[1]]
+        if len(clean) < 2:
+            raise ValidationError({"to_node": "Choose the two points this cable joins (or draw it with at least two bends)."})
+        attrs["coordinates"] = clean
+        if not attrs.get("length_m"):
+            attrs["length_m"] = int(round(sum(_km(p, q) for p, q in zip(clean, clean[1:]))))
+        return attrs
+
+
 class FiberNodeViewSet(NetPilotViewSet):
     queryset = FiberNode.objects.all()
-    serializer_class = S(FiberNode)
+    serializer_class = FiberNodeSerializer
     module = "network"
     filterset_fields = ["kind"]
 
 
 class FiberRouteViewSet(NetPilotViewSet):
-    queryset = FiberRoute.objects.all()
-    serializer_class = S(FiberRoute)
+    queryset = FiberRoute.objects.select_related("from_node", "to_node")
+    serializer_class = FiberRouteSerializer
     module = "network"
     filterset_fields = ["kind"]
 
@@ -406,8 +457,14 @@ class FiberRouteViewSet(NetPilotViewSet):
     def geojson(self, request):
         feats = [{"type": "Feature", "properties": {"name": n.name, "kind": n.kind},
                   "geometry": {"type": "Point", "coordinates": [float(n.longitude), float(n.latitude)]}} for n in FiberNode.objects.all()]
-        feats += [{"type": "Feature", "properties": {"name": r.name, "kind": r.kind, "cores": r.cores},
-                   "geometry": {"type": "LineString", "coordinates": [[c[1], c[0]] for c in r.coordinates]}} for r in FiberRoute.objects.all()]
+        for r in FiberRoute.objects.all():  # a cable saved with bad points is left off the map instead of breaking it
+            try:
+                line = [[float(c[1]), float(c[0])] for c in r.coordinates]
+            except (TypeError, ValueError, IndexError, KeyError):
+                continue
+            if len(line) >= 2:
+                feats.append({"type": "Feature", "properties": {"name": r.name, "kind": r.kind, "cores": r.cores, "length_m": r.length_m},
+                              "geometry": {"type": "LineString", "coordinates": line}})
         return response.Response({"type": "FeatureCollection", "features": feats})
 
 
@@ -464,39 +521,103 @@ class OpticalUnitViewSet(NetPilotViewSet):
 
 class ManagedDeviceViewSet(NetPilotViewSet):
     queryset = ManagedDevice.objects.select_related("customer")
-    serializer_class = S(ManagedDevice, ("pending",), customer_name=serializers.CharField(source="customer", default="", read_only=True),
+    serializer_class = S(ManagedDevice, ("pending", "acs_id", "acs_root"), customer_name=serializers.CharField(source="customer", default="", read_only=True),
                          # "online" is only true while the router keeps checking in (the saved flag can be days old)
                          online=serializers.SerializerMethodField(),
                          get_online=lambda self, d: bool(d.online) and not _quiet("tr069", d.last_inform_at))
     module = "network"
-    filterset_fields = ["online"]
-    search_fields = ["serial", "ssid", "pppoe_username"]
+    search_fields = ["serial", "ssid", "pppoe_username", "customer__user__first_name", "customer__user__last_name", "customer__account_number"]
+
+    def is_read_only_action(self, action):
+        if action == "connection" and self.request.method == "GET":  # reading the status is for anyone who can see this page
+            return True
+        return super().is_read_only_action(action)
+
+    def get_queryset(self):
+        from apps.network.freshness import QUIET_AFTER
+
+        qs = super().get_queryset()
+        p = self.request.query_params
+        if self.action == "list" and p.get("samples") != "show" and qs.filter(is_demo=False).exists():
+            qs = qs.filter(is_demo=False)  # sample routers step aside once real ones are read from GenieACS
+        if p.get("online") in ("true", "false"):  # same rule as the badge: online = checked in recently
+            fresh = Q(online=True, last_inform_at__gte=timezone.now() - timedelta(seconds=QUIET_AFTER["tr069"]))
+            qs = qs.filter(fresh) if p["online"] == "true" else qs.exclude(fresh)
+        return qs
 
     @decorators.action(detail=False, methods=["post"])
     def sync(self, request):
+        from .acs import AcsError
+
         need(request.user, "network.manage")
-        return response.Response(services.sync_managed_devices())
+        try:
+            return response.Response(services.sync_managed_devices())
+        except AcsError as exc:
+            raise ValidationError({"detail": str(exc)})
+
+    @decorators.action(detail=False, methods=["get", "put"])
+    def connection(self, request):
+        """The GenieACS address NetPilot talks to (owner only to change; the password is never sent back)."""
+        from . import acs
+
+        need(request.user, "network.view")
+        if request.method == "PUT":
+            if not services.is_owner(request.user):
+                raise PermissionDenied("Only the owner can change the GenieACS connection.")
+            try:
+                acs.settings_save(request.data, by=request.user)
+            except acs.AcsError as exc:
+                raise ValidationError({"detail": str(exc)})
+            audit("ops.genieacs_settings", category="network")
+        data = acs.settings_get()
+        if not (request.user.has_code("network.manage") or services.is_owner(request.user)):
+            data["username"] = ""
+        real = ManagedDevice.objects.filter(is_demo=False).count()
+        return response.Response({**data, "real_devices": real, "sample_devices": ManagedDevice.objects.filter(is_demo=True).count()})
+
+    @decorators.action(detail=False, methods=["post"], url_path="connection/test")
+    def connection_test(self, request):
+        from . import acs
+
+        need(request.user, "network.manage")
+        return response.Response(acs.test())
 
     @decorators.action(detail=True, methods=["post"])
     def command(self, request, pk=None):
         """Reboot, change Wi-Fi name/password or PPPoE login — sent at the device's next check-in."""
+        from . import acs
+
         need(request.user, "network.provision", "network.manage")
         d = self.get_object()
         kind = request.data.get("kind")
-        if kind not in ("reboot", "wifi", "pppoe", "factory_reset"):
-            raise ValidationError("Unknown command.")
         if kind == "factory_reset" and not services.is_owner(request.user):
             raise PermissionDenied("Only the owner can factory-reset a customer's router.")
-        payload = {k: str(v)[:64] for k, v in request.data.items() if k in ("ssid", "wifi_password", "username", "password")}
-        d.pending = (d.pending or []) + [{"kind": kind, **{k: ("••••" if "password" in k else v) for k, v in payload.items()},
-                                          "at": timezone.now().isoformat(), "by": str(request.user)}]
+        try:
+            payload = acs.check_command(kind, request.data)
+        except acs.AcsError as exc:
+            raise ValidationError({"detail": str(exc)})
+        entry = {"kind": kind, **{k: ("••••" if "password" in k else v) for k, v in payload.items()},
+                 "at": timezone.now().isoformat(), "by": str(request.user)}
+        if d.is_demo:
+            state, note = "sample", "Sample router — nothing was sent."
+        else:
+            try:
+                state = acs.send(d, kind, payload)
+            except acs.AcsError as exc:
+                entry.update(state="failed", detail=str(exc))
+                d.pending = ((d.pending or []) + [entry])[-20:]
+                d.save(update_fields=["pending", "updated_at"])
+                raise ValidationError({"detail": str(exc)})
+            note = "The router took the change." if state == "done" else "The router is off or busy — GenieACS sends it at its next check-in."
+        entry["state"] = state
+        d.pending = ((d.pending or []) + [entry])[-20:]  # the last 20 changes, newest last
         if kind == "wifi" and payload.get("ssid"):
             d.ssid = payload["ssid"]
         if kind == "pppoe" and payload.get("username"):
             d.pppoe_username = payload["username"]
         d.save()
         audit(f"ops.acs_{kind}", category="network", target=d)
-        return response.Response(self.get_serializer(d).data)
+        return response.Response({**self.get_serializer(d).data, "state": state, "detail": note})
 
 
 class TechnicianLocationView(views.APIView):

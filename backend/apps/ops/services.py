@@ -1442,6 +1442,10 @@ def sync_managed_devices():
 
     cfg = SystemSetting.get("ops.genieacs", {}) or {}
     now = timezone.now()
+    if cfg.get("url"):
+        from .acs import sync
+
+        return sync()
     if not cfg.get("url"):
         if not ManagedDevice.objects.exists():
             for i in range(4):
@@ -1450,19 +1454,6 @@ def sync_managed_devices():
                                              tx_power=2.3, firmware="V9.0.10", online=i != 3,
                                              last_inform_at=now - timedelta(minutes=2 if i != 3 else 300), is_demo=True)
         return {"mode": "demo", "count": ManagedDevice.objects.count()}
-    import requests
-
-    r = requests.get(cfg["url"].rstrip("/") + "/devices", params={"projection": "_id,_lastInform,_deviceId"}, timeout=15)
-    r.raise_for_status()
-    n = 0
-    for d in r.json():
-        di = d.get("_deviceId", {})
-        last = d.get("_lastInform")
-        ManagedDevice.objects.update_or_create(serial=di.get("_SerialNumber") or d.get("_id"), defaults={
-            "model": di.get("_ProductClass", ""), "manufacturer": di.get("_Manufacturer", ""),
-            "last_inform_at": last, "online": bool(last) and (now - datetime.fromisoformat(last.replace("Z", "+00:00"))) < timedelta(minutes=15)})
-        n += 1
-    return {"mode": "live", "count": n}
 
 
 # ------------------------------------------------------------------------------------------------ hotspot portal helpers
