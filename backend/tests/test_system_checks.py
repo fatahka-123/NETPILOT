@@ -17,7 +17,7 @@ pytestmark = pytest.mark.django_db
 def test_menu_pages_reachable_for_finance(seeded):
     fin = login("finance@demo.netpilot.co.ke")
     r = fin.get("/api/v1/network/router-choices/")
-    assert r.status_code == 200 and r.json()["results"] and set(r.json()["results"][0]) == {"id", "name", "role", "status"}
+    assert r.status_code == 200 and r.json()["results"] and set(r.json()["results"][0]) == {"id", "name", "role", "status", "sample"}
     assert fin.get("/api/v1/network/routers/").status_code == 403  # full router details stay with network staff
     assert fin.get("/api/v1/coverage/inventory/").status_code == 200
     assert fin.post("/api/v1/coverage/inventory/", {"sku": "ONU-1", "name": "ONU", "category": "onu"}, format="json").status_code in (201, 400)
