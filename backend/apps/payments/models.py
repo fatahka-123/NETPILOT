@@ -98,6 +98,7 @@ class Invoice(TimeStampedModel):
     status = models.CharField(max_length=15, choices=STATUS_CHOICES, default="draft", db_index=True)
     issue_date = models.DateField()
     due_date = models.DateField()
+    last_reminded_at = models.DateTimeField(null=True, blank=True)
     subtotal = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     tax_amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     total = models.DecimalField(max_digits=12, decimal_places=2, default=0)
@@ -208,6 +209,30 @@ class Expense(TimeStampedModel):
     receipt_file = models.FileField(upload_to="expenses/%Y/%m/", blank=True)
     node = models.ForeignKey("network.DistributionNode", on_delete=models.SET_NULL, null=True, blank=True)
     recorded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True)
+    # Receipt photo kept in the database (the server's disk is wiped on every update), shrunk on the phone first.
+    receipt_image = models.BinaryField(null=True, blank=True, editable=False)
+    receipt_type = models.CharField(max_length=30, blank=True, editable=False)
+
+    @property
+    def has_receipt(self):
+        return bool(self.receipt_type)
+
+
+class CashCount(TimeStampedModel):
+    """End-of-day cash-up: what a staff member handed in, against the cash NetPilot says they took that day."""
+    day = models.DateField(db_index=True)
+    staff = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="cash_counts")
+    expected = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    counted = models.DecimalField(max_digits=12, decimal_places=2)
+    note = models.CharField(max_length=255, blank=True)
+    counted_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+")
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["day", "staff"], name="one_cash_count_per_staff_day")]
+
+    @property
+    def difference(self):
+        return self.counted - self.expected
 
 
 class ReconciliationRun(TimeStampedModel):
@@ -220,3 +245,4 @@ class ReconciliationRun(TimeStampedModel):
     unmatched = models.PositiveIntegerField(default=0)
     discrepancies = models.JSONField(default=list, blank=True)
     statement_file = models.FileField(upload_to="reconciliation/", blank=True, help_text="Optional M-Pesa statement CSV")
+    statement_rows = models.JSONField(default=list, blank=True, help_text="M-Pesa statement check: each money-in line and what NetPilot has for it")

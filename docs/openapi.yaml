@@ -47558,6 +47558,81 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/v1/payments/expenses/{id}/receipt/:
+    get:
+      operationId: v1_payments_expenses_receipt_retrieve
+      description: 'The receipt photo: phone camera picture (shrunk before upload)
+        or a PDF, kept with the expense.'
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this expense.
+        required: true
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Expense'
+          description: ''
+    post:
+      operationId: v1_payments_expenses_receipt_create
+      description: 'The receipt photo: phone camera picture (shrunk before upload)
+        or a PDF, kept with the expense.'
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this expense.
+        required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExpenseRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ExpenseRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ExpenseRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Expense'
+          description: ''
+    delete:
+      operationId: v1_payments_expenses_receipt_destroy
+      description: 'The receipt photo: phone camera picture (shrunk before upload)
+        or a PDF, kept with the expense.'
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this expense.
+        required: true
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
   /api/v1/payments/expenses/export/:
     get:
       operationId: v1_payments_expenses_export_retrieve
@@ -49479,6 +49554,65 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/v1/payments/tools/{tool}/:
+    get:
+      operationId: v1_payments_tools_retrieve
+      description: Cash-up, overdue invoices, profit by area and the M-Pesa statement
+        check (see money_tools.py).
+      parameters:
+      - in: path
+        name: tool
+        schema:
+          type: string
+        required: true
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    post:
+      operationId: v1_payments_tools_create
+      description: Cash-up, overdue invoices, profit by area and the M-Pesa statement
+        check (see money_tools.py).
+      parameters:
+      - in: path
+        name: tool
+        schema:
+          type: string
+        required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
   /api/v1/payments/wallet/:
     get:
       operationId: v1_payments_wallet_list
@@ -66051,6 +66185,9 @@ components:
         id:
           type: integer
           readOnly: true
+        has_receipt:
+          type: boolean
+          readOnly: true
         public_id:
           type: string
           format: uuid
@@ -66085,10 +66222,6 @@ components:
         is_capital:
           type: boolean
           description: Capital expenditure (equipment) vs operating cost
-        receipt_file:
-          type: string
-          format: uri
-          nullable: true
         supplier:
           type: integer
           nullable: true
@@ -66105,6 +66238,7 @@ components:
       - created_at
       - description
       - expense_date
+      - has_receipt
       - id
       - is_demo
       - public_id
@@ -66162,9 +66296,6 @@ components:
         is_capital:
           type: boolean
           description: Capital expenditure (equipment) vs operating cost
-        receipt_file:
-          type: string
-          format: binary
         supplier:
           type: integer
           nullable: true
@@ -69200,6 +69331,10 @@ components:
         due_date:
           type: string
           format: date
+        last_reminded_at:
+          type: string
+          format: date-time
+          nullable: true
         subtotal:
           type: string
           format: decimal
@@ -69335,6 +69470,10 @@ components:
         due_date:
           type: string
           format: date
+        last_reminded_at:
+          type: string
+          format: date-time
+          nullable: true
         currency:
           type: string
           minLength: 1
@@ -79344,9 +79483,6 @@ components:
         is_capital:
           type: boolean
           description: Capital expenditure (equipment) vs operating cost
-        receipt_file:
-          type: string
-          format: binary
         supplier:
           type: integer
           nullable: true
@@ -79964,6 +80100,10 @@ components:
         due_date:
           type: string
           format: date
+        last_reminded_at:
+          type: string
+          format: date-time
+          nullable: true
         currency:
           type: string
           minLength: 1
@@ -85124,6 +85264,9 @@ components:
           format: uri
           nullable: true
           description: Optional M-Pesa statement CSV
+        statement_rows:
+          description: 'M-Pesa statement check: each money-in line and what NetPilot
+            has for it'
         started_by:
           type: integer
           nullable: true
@@ -85168,6 +85311,9 @@ components:
           type: string
           format: binary
           description: Optional M-Pesa statement CSV
+        statement_rows:
+          description: 'M-Pesa statement check: each money-in line and what NetPilot
+            has for it'
         started_by:
           type: integer
           nullable: true

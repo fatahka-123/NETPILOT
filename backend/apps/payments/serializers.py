@@ -37,7 +37,8 @@ RefundSerializer = model_serializer(Refund, read_only=("status", "requested_by",
                                                        "provider_reference"))
 WalletTransactionSerializer = model_serializer(WalletTransaction, exclude=["idempotency_key"])
 SupplierSerializer = model_serializer(Supplier)
-ExpenseSerializer = model_serializer(Expense, read_only=("recorded_by",))
+ExpenseSerializer = model_serializer(Expense, read_only=("recorded_by",), exclude=["receipt_image", "receipt_type", "receipt_file"],
+                                     extra={"has_receipt": serializers.BooleanField(read_only=True)})
 ReconciliationRunSerializer = model_serializer(ReconciliationRun)
 
 

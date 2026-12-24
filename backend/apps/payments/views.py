@@ -452,7 +452,7 @@ class SupplierViewSet(NetPilotViewSet):
 
 
 class ExpenseViewSet(NetPilotViewSet):
-    queryset = Expense.objects.select_related("supplier")
+    queryset = Expense.objects.select_related("supplier").defer("receipt_image")
     serializer_class = ExpenseSerializer
     module = "finance"
     manage_code = "expenses.manage"  # accountants record expenses without being able to touch customer payments
@@ -469,6 +469,94 @@ class ExpenseViewSet(NetPilotViewSet):
         return export(request, "expenses", "Expenses", ["Date", "Category", "Supplier", "Description", "Amount", "Capex"],
                       ((e.expense_date, e.category, getattr(e.supplier, "name", ""), e.description, e.amount, e.is_capital)
                        for e in qs))
+
+    @decorators.action(detail=True, methods=["get", "post", "delete"], url_path="receipt")
+    def receipt(self, request, pk=None):
+        """The receipt photo: phone camera picture (shrunk before upload) or a PDF, kept with the expense."""
+        from django.http import HttpResponse
+
+        e = self.get_object()
+        if request.method == "GET":
+            if not e.receipt_type:
+                raise ValidationError("No receipt photo on this expense.")
+            r = HttpResponse(bytes(e.receipt_image), content_type=e.receipt_type)
+            r["Content-Disposition"] = f'inline; filename="receipt-{e.pk}.{e.receipt_type.split("/")[-1]}"'
+            r["X-Content-Type-Options"], r["Cache-Control"] = "nosniff", "private, max-age=300"
+            return r
+        self.require("expenses.manage")
+        if request.method == "DELETE":
+            Expense.objects.filter(pk=e.pk).update(receipt_image=None, receipt_type="")
+            audit("finance.expense_receipt_removed", category="payment", target=e)
+            return response.Response({"has_receipt": False})
+        f = request.FILES.get("file")
+        if not f:
+            raise ValidationError({"file": "Choose a photo or PDF of the receipt."})
+        if f.size > 3 * 1024 * 1024:
+            raise ValidationError({"file": "That file is over 3 MB. Take the photo again or use a smaller PDF."})
+        raw = f.read()
+        kind = ("image/jpeg" if raw[:3] == b"\xff\xd8\xff" else "image/png" if raw[:8] == b"\x89PNG\r\n\x1a\n"
+                else "image/webp" if raw[:4] == b"RIFF" and raw[8:12] == b"WEBP" else "application/pdf" if raw[:5] == b"%PDF-" else "")
+        if not kind:
+            raise ValidationError({"file": "Only photos (JPG, PNG, WebP) or PDF receipts."})
+        Expense.objects.filter(pk=e.pk).update(receipt_image=raw, receipt_type=kind)
+        audit("finance.expense_receipt_added", category="payment", target=e, metadata={"type": kind, "bytes": len(raw)})
+        return response.Response({"has_receipt": True, "type": kind})
+
+
+class MoneyToolsView(views.APIView):
+    """Cash-up, overdue invoices, profit by area and the M-Pesa statement check (see money_tools.py)."""
+    permission_classes = [HasCode.of("finance.view", "payments.view")]
+
+    def get(self, request, tool):
+        from datetime import date
+
+        from . import money_tools as mt
+
+        q = request.query_params
+        if tool == "cash-up":
+            self._need(request, "finance.view")
+            try:
+                day = date.fromisoformat(q.get("day")) if q.get("day") else timezone.localdate()
+            except ValueError:
+                raise ValidationError({"day": "Use a date like 2026-12-24."})
+            return response.Response(mt.cash_up(day))
+        if tool == "overdue":
+            self._need(request, "finance.view")
+            return response.Response(mt.overdue_invoices())
+        if tool == "profit-by-area":
+            self._need(request, "finance.view")
+            return response.Response(mt.profit_by_area(to_int(q.get("days"), 30)))
+        raise ValidationError("Unknown tool.")
+
+    def post(self, request, tool):
+        from datetime import date
+
+        from . import money_tools as mt
+
+        d = request.data
+        if tool == "cash-up":
+            try:
+                day = date.fromisoformat(str(d.get("day") or timezone.localdate()))
+            except ValueError:
+                raise ValidationError({"day": "Use a date like 2026-12-24."})
+            c = mt.save_cash_count(day, d.get("staff"), d.get("counted"), d.get("note"), request.user)
+            return response.Response({"id": c.pk, "difference": c.difference}, status=201)
+        if tool == "overdue":
+            return response.Response(mt.remind_invoices(d.get("ids"), d.get("channel"), d.get("text"), request.user))
+        if tool == "statement":
+            if not request.FILES.get("statement"):
+                raise ValidationError({"statement": "Choose the M-Pesa statement file (Excel or CSV)."})
+            return response.Response(ReconciliationRunSerializer(mt.check_statement(request.FILES["statement"], request.user)).data, status=201)
+        if tool == "statement-credit":
+            run = get_object_or_404(ReconciliationRun, pk=to_int(d.get("run"), 0))
+            pay = mt.credit_statement_line(run, d.get("receipt"), d.get("customer"), d.get("subscription"), request.user)
+            return response.Response(PaymentSerializer(pay).data, status=201)
+        raise ValidationError("Unknown tool.")
+
+    @staticmethod
+    def _need(request, code):
+        if not request.user.has_code(code):
+            raise PermissionDenied("You don't have access to this.")
 
 
 class ReconciliationViewSet(NetPilotViewSet):

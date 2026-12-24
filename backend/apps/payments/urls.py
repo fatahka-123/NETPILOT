@@ -27,4 +27,5 @@ urlpatterns = [
     path("summary/", views.FinanceSummaryView.as_view()),
     path("cash-flow/", views.CashFlowView.as_view()),
     path("statement/", views.FinancialStatementView.as_view()),
+    path("tools/<slug:tool>/", views.MoneyToolsView.as_view()),
 ] + router.urls

@@ -148,7 +148,7 @@ function SubscriptionPicker({ customer, value, onChange }: { customer: any; valu
     </select>);
 }
 
-function CustomerPicker({ value, onChange, required }: { value: any; onChange: (v: any) => void; required?: boolean }) {
+export function CustomerPicker({ value, onChange, required }: { value: any; onChange: (v: any) => void; required?: boolean }) {
   const [q, setQ] = useState("");
   const [rows, setRows] = useState<any[]>([]);
   const [chosen, setChosen] = useState<string>("");

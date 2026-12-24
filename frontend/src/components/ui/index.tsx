@@ -2,7 +2,7 @@
 import clsx from "clsx";
 import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, Copy, Eye, EyeOff, Info, Loader2, X } from "lucide-react";
 import Link from "next/link";
-import { createContext, isValidElement, useCallback, useContext, useEffect, useState } from "react";
+import { createContext, isValidElement, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { MoneyText, date, dt, title as titleCase } from "@/lib/format";
 import { useHideMoney } from "@/lib/hideMoney";
 import { useSecretsShown } from "@/lib/secrets";
@@ -235,10 +235,21 @@ export function Modal({ open, onClose, title, children, wide }: { open: boolean;
     window.addEventListener("keydown", h);
     return () => window.removeEventListener("keydown", h);
   }, [open, onClose]);
+  // Put the cursor in the first box when a form opens, so typing goes straight in (not to the button behind).
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const t = setTimeout(() => {
+      const el = box.current;
+      if (!el || el.contains(document.activeElement)) return;
+      el.querySelector<HTMLElement>("input:not([type=hidden]):not([type=checkbox]):not([type=file]):not([disabled]), textarea, select")?.focus();
+    }, 30);
+    return () => clearTimeout(t);
+  }, [open]);
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-navy-950/60 p-0 backdrop-blur-sm sm:items-center sm:p-4" onClick={onClose}>
-      <div role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}
+      <div ref={box} role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}
         className={clsx("card max-h-[92vh] w-full overflow-y-auto rounded-b-none p-6 sm:rounded-2xl", wide ? "sm:max-w-3xl" : "sm:max-w-lg")}>
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-lg font-semibold">{title}</h2>
