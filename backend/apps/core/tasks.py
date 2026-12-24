@@ -110,6 +110,14 @@ def ops_auto_reboot():
 
 
 @shared_task
+def device_care():
+    """Every 5 minutes: site agent stopped/back phone alerts, the hourly fibre signal round, Monday's fibre report."""
+    from apps.ops import device_care as dc
+
+    return dc.run()
+
+
+@shared_task
 def router_backups():
     """Every 5 minutes: one good settings backup a day for each router (agent routers answer on the next round)."""
     from apps.ops import services

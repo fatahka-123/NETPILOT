@@ -15,7 +15,8 @@ for prefix, vs in [("blocked", views.BlockedBuyerViewSet), ("agents", views.Vouc
                    ("quotes", views.QuoteViewSet), ("pay-profiles", views.StaffPayProfileViewSet),
                    ("salaries", views.SalaryPaymentViewSet), ("notes", views.StaffNoteViewSet),
                    ("recycle-bin", views.DeletedRecordViewSet), ("pages", views.SitePageViewSet),
-                   ("sms-forwarders", views.SmsForwarderViewSet), ("fup-profiles", views.FupProfileViewSet)]:
+                   ("sms-forwarders", views.SmsForwarderViewSet), ("fup-profiles", views.FupProfileViewSet),
+                   ("spare-plans", views.SparePlanViewSet)]:
     router.register(prefix, vs)
 router.register("bulk-changes", views.BulkChangeViewSet)
 
@@ -37,6 +38,7 @@ urlpatterns = [
     path("agent-sales/", views.AgentSalesView.as_view()),
     path("insights/<str:name>/", views.InsightsView.as_view()),
     path("devices/", views.DevicesView.as_view()),
+    path("device-care/<slug:tool>/", views.DeviceCareView.as_view()),
     path("radius-log/", views.RadiusLogView.as_view()),
     path("reports/<str:name>/", views.ReportsView.as_view()),
     path("sessions/", views.MySessionsView.as_view()),

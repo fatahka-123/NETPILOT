@@ -336,6 +336,7 @@ def finish(olt, onu, job, ok, out, lines=None):
             rx, tx = parse_signal(out)
             if rx is not None:
                 onu.rx_power = rx
+                onu._np_signal_read = True  # history: record this check even if the level hasn't changed
             if tx is not None:
                 onu.tx_power = tx
             res["rx_power"], res["tx_power"] = rx, tx

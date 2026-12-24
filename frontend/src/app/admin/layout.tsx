@@ -146,9 +146,11 @@ const NAV = [
     { href: `${O}/olt`, label: "OLT & fibre boxes (ONU)", icon: Box, code: "network.view" },
     { href: `${O}/acs`, label: "TR-069 customer routers", icon: Cpu, code: "network.view" },
     { href: "/admin/network-health", label: "Performance (live)", icon: Activity, code: "network.view" },
+    { href: "/admin/devices/uptime", label: "Uptime report", icon: Gauge, code: "network.view" },
     { href: "/admin/devices/map", label: "Network map", icon: Map, code: "network.view" },
     { href: "/admin/devices/alerts", label: "Device alerts", icon: AlertTriangle, code: "network.view" },
     { href: `${O}/backups`, label: "Router backups", icon: Database, code: "network.view" },
+    { href: "/admin/devices/spares", label: "Spare parts", icon: Package, code: "network.view" },
   ] },
   { title: "Network", icon: Server, items: [
     { href: "/admin/network", label: "Network overview", icon: Radio, code: "network.view" },

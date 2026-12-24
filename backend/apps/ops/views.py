@@ -13,7 +13,7 @@ from . import reports, services
 from .models import (OLT, Asset, BlockedBuyer, Budget, CashDrawerDay, CompensationRun, DeletedRecord, DeviceBinding, FiberNode,
                      FiberRoute, ForwardedPayment, LoyaltyAccount, ManagedDevice, MessageJob, OpticalUnit, PurchaseOrder,
                      Quote, RecurringExpense, RouterConfigBackup, SalaryPayment, ShopSale, SitePage, SmsForwarder, SmsGroup,
-                     StaffNote, StaffPayProfile, StockMovement, TechnicianLocation, VoucherAgent)
+                     SparePlan, StaffNote, StaffPayProfile, StockMovement, TechnicianLocation, VoucherAgent)
 
 
 def S(model, read_only=(), **extra):
@@ -1530,6 +1530,50 @@ class InsightsView(views.APIView):
         if name == "company-progress":
             return response.Response(insights.company_progress(qp.get("year")))
         raise ValidationError("Unknown report.")
+
+
+class SparePlanViewSet(NetPilotViewSet):
+    """How many spares to keep for each equipment model (Devices → Spare parts)."""
+    queryset = SparePlan.objects.select_related("stock_item")
+    serializer_class = S(SparePlan)
+    module = "network"
+
+
+class DeviceCareView(views.APIView):
+    """/ops/device-care/<tool>/ — automatic checks settings, fibre signal check, uptime report, spare parts."""
+
+    def get(self, request, tool):
+        need(request.user, "network.view")
+        from . import device_care as dc
+
+        if tool == "settings":
+            return response.Response(dc.settings_get())
+        if tool == "fibre":
+            return response.Response(dc.fibre_status())
+        if tool == "uptime":
+            return response.Response(dc.uptime(max(1, min(to_int(request.query_params.get("days"), 7), 90))))
+        if tool == "spares":
+            return response.Response(dc.spares())
+        if tool == "equipment":
+            return response.Response(dc.equipment())
+        raise ValidationError("Unknown tool.")
+
+    def post(self, request, tool):
+        need(request.user, "network.manage")
+        from . import device_care as dc
+
+        if tool == "settings":
+            return response.Response(dc.settings_save(request.data, request.user))
+        if tool == "fibre-check":  # read the next boxes now instead of waiting for the hourly round
+            from .extras import once
+
+            if not once(f"fibre_now:{timezone.localtime():%Y%m%d%H%M}"):
+                raise ValidationError("Already started a minute ago — the readings arrive over the next few minutes.")
+            return response.Response({"asked": dc.fibre_round(force=True)})
+        if tool == "serial":
+            o = dc.set_serial(request.data.get("kind"), to_int(request.data.get("id"), 0), request.data.get("serial"), request.user)
+            return response.Response({"serial": o.serial_number})
+        raise ValidationError("Unknown tool.")
 
 
 class DevicesView(views.APIView):

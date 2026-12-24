@@ -297,6 +297,7 @@ CELERY_BEAT_SCHEDULE = {
     "voucher-stock": {"task": "apps.core.tasks.voucher_stock", "schedule": 300.0},
     "olt-poll": {"task": "apps.core.tasks.poll_olts", "schedule": 300.0},
     "router-backups": {"task": "apps.core.tasks.router_backups", "schedule": 300.0},
+    "device-care": {"task": "apps.core.tasks.device_care", "schedule": 300.0},
     "snmp-devices": {"task": "apps.core.tasks.poll_snmp_devices", "schedule": 300.0},
     "daily-report": {"task": "apps.core.tasks.daily_report", "schedule": 3600.0},
     "sync-hotspot-usage": {"task": "apps.hotspot.tasks.sync_hotspot_usage", "schedule": 180.0},

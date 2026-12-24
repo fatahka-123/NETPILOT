@@ -249,6 +249,8 @@ class OLT(TimeStampedModel):
     STATUS_CHOICES = [("unknown", "Not checked yet"), ("online", "Online"), ("offline", "Not answering")]
     name = models.CharField(max_length=100)
     brand = models.CharField(max_length=10, choices=BRAND_CHOICES, default="generic")
+    model = models.CharField(max_length=60, blank=True)
+    serial_number = models.CharField(max_length=80, blank=True)
     router = models.ForeignKey("network.Router", on_delete=models.PROTECT, related_name="olts", help_text="The BNG router in front of the OLT")
     node = models.ForeignKey("network.DistributionNode", on_delete=models.SET_NULL, null=True, blank=True, related_name="olts",
                              help_text="Branch / site")
@@ -621,3 +623,28 @@ class HotspotPause(TimeStampedModel):
     until = models.DateTimeField()
     reason = models.CharField(max_length=255)
     paused_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+")
+
+
+class OnuSignalReading(models.Model):
+    """Each time a fibre box's light level is read: kept so a line that slowly gets weaker is noticed early."""
+    onu = models.ForeignKey(OpticalUnit, on_delete=models.CASCADE, related_name="signal_readings")
+    rx_power = models.FloatField()
+    tx_power = models.FloatField(null=True, blank=True)
+    at = models.DateTimeField(db_index=True)
+
+    class Meta:
+        ordering = ["-at"]
+
+
+class SparePlan(TimeStampedModel):
+    """How many spares to keep for one equipment model, and how many are on the shelf."""
+    kind = models.CharField(max_length=20, help_text="Device type, e.g. router, starlink, access_point")
+    model = models.CharField(max_length=80)
+    keep = models.PositiveSmallIntegerField(default=1, help_text="Spares to keep on the shelf")
+    in_stock = models.PositiveSmallIntegerField(default=0, help_text="Spares on the shelf (when not linked to Stock & assets)")
+    stock_item = models.ForeignKey("coverage.InventoryItem", on_delete=models.SET_NULL, null=True, blank=True, related_name="+",
+                                   help_text="Optional: read the count from this Stock & assets item instead")
+    notes = models.CharField(max_length=255, blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["kind", "model"], name="one_spare_plan_per_model")]

@@ -116,6 +116,7 @@ class AccessPoint(TimeStampedModel):
     node = models.ForeignKey(DistributionNode, on_delete=models.SET_NULL, null=True, blank=True, related_name="access_points")
     make_model = models.CharField(max_length=80, blank=True)
     mac_address = models.CharField(max_length=17, blank=True)
+    serial_number = models.CharField(max_length=80, blank=True)
     ip_address = models.GenericIPAddressField(null=True, blank=True)
     ssid = models.CharField(max_length=64, blank=True)
     frequency_mhz = models.PositiveIntegerField(null=True, blank=True)
@@ -699,3 +700,18 @@ class ConfigTemplate(TimeStampedModel):
 
     def __str__(self):
         return self.name
+
+
+class DeviceStatusChange(models.Model):
+    """Every time a router or Starlink dish changes status — the uptime report is worked out from these."""
+    KIND_CHOICES = [("router", "MikroTik router"), ("starlink", "Starlink dish")]
+    kind = models.CharField(max_length=10, choices=KIND_CHOICES)
+    object_id = models.PositiveIntegerField()
+    name = models.CharField(max_length=100)
+    status = models.CharField(max_length=20)
+    is_demo = models.BooleanField(default=False)
+    at = models.DateTimeField(db_index=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["kind", "object_id", "at"])]
+        ordering = ["at", "id"]

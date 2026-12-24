@@ -40160,6 +40160,65 @@ paths:
                 type: object
                 additionalProperties: {}
           description: ''
+  /api/v1/ops/device-care/{tool}/:
+    get:
+      operationId: v1_ops_device_care_retrieve
+      description: /ops/device-care/<tool>/ — automatic checks settings, fibre signal
+        check, uptime report, spare parts.
+      parameters:
+      - in: path
+        name: tool
+        schema:
+          type: string
+        required: true
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    post:
+      operationId: v1_ops_device_care_create
+      description: /ops/device-care/<tool>/ — automatic checks settings, fibre signal
+        check, uptime report, spare parts.
+      parameters:
+      - in: path
+        name: tool
+        schema:
+          type: string
+        required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
   /api/v1/ops/device-pass-tools/{tool}/:
     post:
       operationId: v1_ops_device_pass_tools_create
@@ -45769,6 +45828,182 @@ paths:
                 type: object
                 additionalProperties: {}
           description: ''
+  /api/v1/ops/spare-plans/:
+    get:
+      operationId: v1_ops_spare_plans_list
+      description: How many spares to keep for each equipment model (Devices → Spare
+        parts).
+      parameters:
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedSparePlanList'
+          description: ''
+    post:
+      operationId: v1_ops_spare_plans_create
+      description: How many spares to keep for each equipment model (Devices → Spare
+        parts).
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SparePlanRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/SparePlanRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/SparePlanRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SparePlan'
+          description: ''
+  /api/v1/ops/spare-plans/{id}/:
+    get:
+      operationId: v1_ops_spare_plans_retrieve
+      description: How many spares to keep for each equipment model (Devices → Spare
+        parts).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this spare plan.
+        required: true
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SparePlan'
+          description: ''
+    put:
+      operationId: v1_ops_spare_plans_update
+      description: How many spares to keep for each equipment model (Devices → Spare
+        parts).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this spare plan.
+        required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SparePlanRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/SparePlanRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/SparePlanRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SparePlan'
+          description: ''
+    patch:
+      operationId: v1_ops_spare_plans_partial_update
+      description: How many spares to keep for each equipment model (Devices → Spare
+        parts).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this spare plan.
+        required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedSparePlanRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedSparePlanRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedSparePlanRequest'
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SparePlan'
+          description: ''
+    delete:
+      operationId: v1_ops_spare_plans_destroy
+      description: How many spares to keep for each equipment model (Devices → Spare
+        parts).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this spare plan.
+        required: true
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
   /api/v1/ops/stock-movements/:
     get:
       operationId: v1_ops_stock_movements_list
@@ -59463,6 +59698,9 @@ components:
         mac_address:
           type: string
           maxLength: 17
+        serial_number:
+          type: string
+          maxLength: 80
         ip_address:
           type: string
           nullable: true
@@ -59624,6 +59862,9 @@ components:
         mac_address:
           type: string
           maxLength: 17
+        serial_number:
+          type: string
+          maxLength: 80
         ip_address:
           type: string
           nullable: true
@@ -72128,6 +72369,12 @@ components:
           maxLength: 100
         brand:
           $ref: '#/components/schemas/BrandEnum'
+        model:
+          type: string
+          maxLength: 60
+        serial_number:
+          type: string
+          maxLength: 80
         target_host:
           type: string
           description: Address NetPilot polls — blank = the router's address
@@ -72297,6 +72544,12 @@ components:
           maxLength: 100
         brand:
           $ref: '#/components/schemas/BrandEnum'
+        model:
+          type: string
+          maxLength: 60
+        serial_number:
+          type: string
+          maxLength: 80
         target_host:
           type: string
           description: Address NetPilot polls — blank = the router's address
@@ -77097,6 +77350,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/SnmpDevice'
+    PaginatedSparePlanList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/SparePlan'
     PaginatedSpeedTestList:
       type: object
       required:
@@ -78093,6 +78369,9 @@ components:
         mac_address:
           type: string
           maxLength: 17
+        serial_number:
+          type: string
+          maxLength: 80
         ip_address:
           type: string
           nullable: true
@@ -80735,6 +81014,12 @@ components:
           maxLength: 100
         brand:
           $ref: '#/components/schemas/BrandEnum'
+        model:
+          type: string
+          maxLength: 60
+        serial_number:
+          type: string
+          maxLength: 80
         target_host:
           type: string
           description: Address NetPilot polls — blank = the router's address
@@ -82176,6 +82461,38 @@ components:
           type: integer
           nullable: true
           description: Router it hangs off (optional)
+    PatchedSparePlanRequest:
+      type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
+      properties:
+        kind:
+          type: string
+          minLength: 1
+          description: Device type, e.g. router, starlink, access_point
+          maxLength: 20
+        model:
+          type: string
+          minLength: 1
+          maxLength: 80
+        keep:
+          type: integer
+          maximum: 32767
+          minimum: 0
+          description: Spares to keep on the shelf
+        in_stock:
+          type: integer
+          maximum: 32767
+          minimum: 0
+          description: Spares on the shelf (when not linked to Stock & assets)
+        notes:
+          type: string
+          maxLength: 255
+        stock_item:
+          type: integer
+          nullable: true
+          description: 'Optional: read the count from this Stock & assets item instead'
     PatchedStaffNoteRequest:
       type: object
       description: |-
@@ -89198,6 +89515,97 @@ components:
       description: |-
         * `v2c` - v2c
         * `v3` - v3
+    SparePlan:
+      type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        public_id:
+          type: string
+          format: uuid
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+        is_demo:
+          type: boolean
+          readOnly: true
+        kind:
+          type: string
+          description: Device type, e.g. router, starlink, access_point
+          maxLength: 20
+        model:
+          type: string
+          maxLength: 80
+        keep:
+          type: integer
+          maximum: 32767
+          minimum: 0
+          description: Spares to keep on the shelf
+        in_stock:
+          type: integer
+          maximum: 32767
+          minimum: 0
+          description: Spares on the shelf (when not linked to Stock & assets)
+        notes:
+          type: string
+          maxLength: 255
+        stock_item:
+          type: integer
+          nullable: true
+          description: 'Optional: read the count from this Stock & assets item instead'
+      required:
+      - created_at
+      - id
+      - is_demo
+      - kind
+      - model
+      - public_id
+      - updated_at
+    SparePlanRequest:
+      type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
+      properties:
+        kind:
+          type: string
+          minLength: 1
+          description: Device type, e.g. router, starlink, access_point
+          maxLength: 20
+        model:
+          type: string
+          minLength: 1
+          maxLength: 80
+        keep:
+          type: integer
+          maximum: 32767
+          minimum: 0
+          description: Spares to keep on the shelf
+        in_stock:
+          type: integer
+          maximum: 32767
+          minimum: 0
+          description: Spares on the shelf (when not linked to Stock & assets)
+        notes:
+          type: string
+          maxLength: 255
+        stock_item:
+          type: integer
+          nullable: true
+          description: 'Optional: read the count from this Stock & assets item instead'
+      required:
+      - kind
+      - model
     SpeedTest:
       type: object
       properties:

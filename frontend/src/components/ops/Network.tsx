@@ -5,6 +5,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import ResourcePage, { dateCol, statusCol } from "@/components/ResourcePage";
 import TabbedPage from "@/components/TabbedPage";
+import { FibreSignal } from "@/components/ops/DeviceCare";
 import { confirmAction } from "@/components/Dialogs";
 import { Alert, Badge, Button, Card, ErrorState, Field, Input, Loading, Modal, PageHeader, Select, Table, useToast } from "@/components/ui";
 import { api, download, post } from "@/lib/api";
@@ -160,7 +161,10 @@ export function Fiber() {
   ]} />;
 }
 
-export function Olt() { return <OnuPage />; }
+export function Olt() {
+  return <TabbedPage title="OLT & fibre boxes" tabs={[{ value: "boxes", label: "Fibre boxes", render: () => <OnuPage /> },
+    { value: "signal", label: "Signal check", render: () => <FibreSignal /> }]} />;
+}
 
 export function Acs() {
   return <TabbedPage title="TR-069 customer routers" tabs={[{ value: "devices", label: "Devices", render: () => <AcsDevices /> },

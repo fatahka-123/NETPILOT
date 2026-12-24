@@ -3,6 +3,7 @@ import ResourcePage, { dateCol } from "@/components/ResourcePage";
 import TabbedPage from "@/components/TabbedPage";
 import { Badge } from "@/components/ui";
 import { useAuth } from "@/lib/auth";
+import { AutomaticChecks } from "@/components/ops/DeviceCare";
 
 const KINDS = [
   { value: "router_offline", label: "Router offline" }, { value: "cpu", label: "High CPU" }, { value: "memory", label: "High memory" },
@@ -41,5 +42,6 @@ export default function Alerts() {
         { name: "threshold", type: "number", required: true, label: "Alert at", hint: "Alert when the average is at or above this" }, { name: "window_minutes", type: "number", label: "Over the last (minutes)", hint: "The average over this many minutes is compared, so one short spike doesn't alert" },
         { name: "severity", type: "select", options: SEVERITY }, { name: "notify_roles", type: "multi", label: "Also tell", options: ROLES, hint: "These staff get an app and phone notification when the alert starts" }, { name: "is_active", type: "checkbox", label: "On" }]}
       defaults={{ window_minutes: 5, severity: "warning", is_active: true, notify_roles: [] }} /> },
+    { value: "checks", label: "Automatic checks", render: () => <AutomaticChecks /> },
   ]} />;
 }
