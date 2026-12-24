@@ -127,7 +127,7 @@ class StarlinkTerminalViewSet(NetworkViewSet):
 class RouterViewSet(NetworkViewSet):
     queryset = Router.objects.select_related("node", "parent")
     serializer_class = RouterSerializer
-    filterset_fields = ["role", "status", "node", "is_managed"]
+    filterset_fields = ["role", "status", "node", "is_managed", "is_demo"]
     search_fields = ["name", "host", "serial_number", "identity"]
 
     @decorators.action(detail=True, methods=["post"])
@@ -816,7 +816,7 @@ class OverviewView(views.APIView):
     def get(self, request):
         if not request.user.has_code("network.view"):
             raise PermissionDenied()
-        return response.Response(monitoring.network_overview())
+        return response.Response(monitoring.network_overview(hide_samples=request.query_params.get("samples") == "hide"))
 
 
 class TopologyView(views.APIView):
@@ -1385,8 +1385,8 @@ class RouterChoicesView(views.APIView):
 
         if not (request.user.is_authenticated and (request.user.role in STAFF_ROLES or request.user.is_superuser)):
             raise PermissionDenied("This isn't part of your role.")
-        rows = [{"id": r.id, "name": r.name, "role": r.role, "status": r.status}
-                for r in Router.objects.order_by("name").only("id", "name", "role", "status")]
+        rows = [{"id": r.id, "name": r.name, "role": r.role, "status": r.status, "sample": r.is_demo}
+                for r in Router.objects.order_by("is_demo", "name").only("id", "name", "role", "status", "is_demo")]
         return response.Response({"count": len(rows), "results": rows})
 
 

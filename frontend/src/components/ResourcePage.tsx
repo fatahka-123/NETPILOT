@@ -67,6 +67,26 @@ function FilterSelect({ f, value, onChange }: { f: NonNullable<Props<any>["filte
   return <Select aria-label={f.label} className="md:w-48" value={value} placeholder={`${f.label}: all`} options={f.options ?? opts} onChange={(e) => onChange(e.target.value)} />;
 }
 
+/** Tick boxes: several choices from a fixed list or from the server (e.g. routers). Stores a list of values. */
+function MultiPick({ def, value, onChange }: { def: FieldDef; value: any; onChange: (v: any[]) => void }) {
+  const [opts, setOpts] = useState<{ value: any; label: string }[] | null>(def.optionsFrom ? null : []);
+  useEffect(() => {
+    if (!def.optionsFrom) return;
+    api(def.optionsFrom.endpoint + (def.optionsFrom.endpoint.includes("?") ? "&" : "?") + "page_size=200")
+      .then((d: any) => setOpts((d.results ?? d).map((o: any) => ({ value: o[def.optionsFrom!.value || "id"], label: String(o[def.optionsFrom!.label] ?? o.id) }))))
+      .catch(() => setOpts([]));
+  }, [def.optionsFrom?.endpoint]);  // eslint-disable-line react-hooks/exhaustive-deps
+  const list = def.options ? def.options.map((o) => (typeof o === "string" ? { value: o, label: titleCase(o) } : o)) : opts;
+  const cur: any[] = Array.isArray(value) ? value : [];
+  if (list === null) return <p className="py-1 text-sm text-slate-400">Loading…</p>;
+  if (!list.length) return <p className="py-1 text-sm text-slate-400">Nothing to choose yet.</p>;
+  return (
+    <div className="flex max-h-40 flex-wrap gap-x-4 gap-y-2 overflow-y-auto py-1" role="group" aria-label={def.label || titleCase(def.name)}>
+      {list.map((o) => <label key={String(o.value)} className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4" checked={cur.includes(o.value)}
+        onChange={(e) => onChange(e.target.checked ? [...cur, o.value] : cur.filter((x) => x !== o.value))} />{o.label}</label>)}
+    </div>);
+}
+
 function OptionsSelect({ def, value, onChange }: { def: FieldDef; value: any; onChange: (v: any) => void }) {
   const [opts, setOpts] = useState<{ value: any; label: string }[]>([]);
   useEffect(() => {
@@ -239,10 +259,7 @@ export function ResourceForm({ fields, initial, onSubmit, submitLabel = "Save" }
                 : f.type === "select" ? <OptionsSelect def={f} value={v} onChange={(x) => set(f.name, x)} />
                 : f.type === "customer" ? <CustomerPicker value={v} onChange={(x) => set(f.name, x)} required={f.required} />
                 : f.type === "lines" ? <LinesEditor value={v} onChange={(x) => set(f.name, x)} tax={f.tax} />
-                : f.type === "multi" ? <div className="flex flex-wrap gap-x-4 gap-y-2 py-1" role="group" aria-label={f.label || titleCase(f.name)}>
-                    {(f.options || []).map((o) => { const val = typeof o === "string" ? o : o.value; const lab = typeof o === "string" ? titleCase(o) : o.label; const cur: any[] = Array.isArray(v) ? v : [];
-                      return <label key={val} className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4" checked={cur.includes(val)}
-                        onChange={(e) => set(f.name, e.target.checked ? [...cur, val] : cur.filter((x) => x !== val))} />{lab}</label>; })}</div>
+                : f.type === "multi" ? <MultiPick def={f} value={v} onChange={(x) => set(f.name, x)} />
                 : f.type === "subscription" ? <SubscriptionPicker customer={data.customer} value={v} onChange={(x) => set(f.name, x)} />
                 : f.type === "payment" ? <PaymentPicker value={v} onChange={(x) => set(f.name, x)} required={f.required} />
                 : f.type === "checkbox" ? <input type="checkbox" checked={!!v} onChange={(e) => set(f.name, e.target.checked)} className="h-5 w-5 rounded border-slate-300 text-electric-500" />

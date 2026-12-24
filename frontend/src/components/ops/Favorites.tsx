@@ -204,20 +204,21 @@ export function RoutersBoard() {
   const [deleting, setDeleting] = useState<any>(null);
   const diag = useApi<any>(trouble ? `/ops/routers/${trouble.id}/diagnostics/` : null, [trouble?.id]);
   const act = async (fn: () => Promise<any>, ok: string) => { try { await fn(); toast(ok, "success"); reload(); } catch (e) { toast(err(e), "error"); } };
-  const rows = (data?.results || []).filter((r: any) => !q || `${r.name} ${r.host}`.toLowerCase().includes(q.toLowerCase()));
+  const rows = (data?.results || []).filter((r: any) => !q || `${r.name} ${r.host}`.toLowerCase().includes(q.toLowerCase()))
+    .sort((a: any, b: any) => Number(a.is_demo) - Number(b.is_demo));  // real routers first
   const seenAt = (r: any) => (r.management === "agent" ? r.agent_reported_at || r.last_seen_at : r.last_seen_at);
   const quietMin = (t: string | null) => (t ? (Date.now() - new Date(t).getTime()) / 60000 : 0);
   const up = (s: number) => !s ? "—" : s > 86400 ? `${Math.floor(s / 86400)}d ${Math.floor((s % 86400) / 3600)}h` : `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
   return (<div className="space-y-4">
     <PageHeader title="Routers" subtitle="Every MikroTik: status, how NetPilot reaches it, uptime and model — restart, set a daily restart, troubleshoot, replace." actions={<div className="flex gap-2"><div className="w-56"><Input placeholder="Search by name…" value={q} onChange={(e) => setQ(e.target.value)} /></div><Button href="/admin/ops/self-install">New router (self install)</Button></div>} />
-    {loading ? <Loading /> : <Card><Table rows={rows} columns={[{ key: "id", label: "ID" }, { key: "name", label: "Router" }, { key: "host", label: "IP / host" }, { key: "api_username", label: "Username" },
+    {loading ? <Loading /> : <Card><Table rows={rows} columns={[{ key: "name", label: "Router", render: (r: any) => <span className="flex items-center gap-1.5 font-medium">{r.name}{r.is_demo && <Badge tone="violet">Sample</Badge>}</span> }, { key: "host", label: "IP / host" }, { key: "api_username", label: "Username" },
       { key: "is_managed", label: "State", render: (r: any) => r.is_managed ? <Badge tone="green">enabled</Badge> : <Badge>disabled</Badge> },
       { key: "status", label: "Status", render: (r: any) => (r.status === "online" && quietMin(seenAt(r)) > 10 ? <span title="Nothing heard from it for a while — the status may be out of date"><Badge tone="amber">Not reporting</Badge></span> : <Badge>{r.status}</Badge>) },
       { key: "management", label: "Online via", render: (r: any) => r.management === "agent" ? "Site agent" : "Direct / VPN" }, { key: "uptime_seconds", label: "Uptime", render: (r: any) => up(r.uptime_seconds) },
       { key: "model", label: "Model" }, { key: "last_seen_at", label: "Last seen", render: (r: any) => (seenAt(r) ? dt(seenAt(r)) : "Never") }]}
       detailActions={(r: any) => <div className="flex flex-wrap gap-2">
-        <Button size="sm" onClick={() => act(() => post(`/network/routers/${r.id}/poll/`), "Status refreshed")}>Refresh status</Button>
-        {(can("network.change") || can("network.manage")) && <Button size="sm" variant="outline" onClick={async () => { if (await confirmAction(`Restart ${r.name}?`)) act(() => post(`/ops/routers/${r.id}/reboot/`), "Restart sent"); }}>Reboot</Button>}
+        {can("network.manage") && <Button size="sm" onClick={() => act(() => post(`/network/routers/${r.id}/poll/`), "Status refreshed")}>Refresh status</Button>}
+        {(can("network.change") || can("network.provision")) && <Button size="sm" variant="outline" onClick={async () => { if (await confirmAction(`Restart ${r.name}? Everyone on it drops for about a minute.`)) act(() => post(`/ops/routers/${r.id}/reboot/`), "Restart sent"); }}>Reboot</Button>}
         <Button size="sm" variant="outline" href={`/admin/ops/router-tools?router=${r.id}`}>Auto reboot & tools</Button>
         <Button size="sm" variant="outline" href={`/admin/ops/router-tools?router=${r.id}&tab=offline`}>Offline history</Button>
         {can("network.manage") && <Button size="sm" variant="outline" onClick={() => act(() => post(`/ops/router-managed/${r.id}/`, { enabled: !r.is_managed }), r.is_managed ? "Disabled" : "Enabled")}>{r.is_managed ? "Disable" : "Enable"}</Button>}
@@ -279,30 +280,54 @@ export function SelfInstall() {
   return (<div className="space-y-4">
     <PageHeader title="Self install" subtitle="Set up a new MikroTik with one command: it downloads its NetPilot settings (RADIUS, hotspot, PPPoE, NetPilot login) and applies them." />
     <Card title="Which router">
-      <div className="grid gap-3 sm:grid-cols-3"><Field label="Existing router"><Select value={f.router} onChange={(e) => setF({ ...f, router: e.target.value })} placeholder="— a new router —" options={routers.map((r) => ({ value: String(r.id), label: r.name }))} /></Field>
+      <div className="grid gap-3 sm:grid-cols-3"><Field label="Existing router"><Select value={f.router} onChange={(e) => setF({ ...f, router: e.target.value })} placeholder="— a new router —" options={routers.map((r) => ({ value: String(r.id), label: `${r.name}${r.sample ? " (sample)" : ""}` }))} /></Field>
         {!f.router && <Field label="New router's name"><Input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="e.g. Kitengela mall" /></Field>}
-        <div className="flex items-end gap-2"><Button onClick={async () => { try { setData(await post("/ops/self-install/", f.router ? { router: f.router } : { name: f.name })); } catch (e) { toast(err(e), "error"); } }}>{data ? "Force regenerate" : "Get install command"}</Button></div></div>
+        <div className="flex items-end gap-2"><Button disabled={!f.router && !String(f.name || "").trim()} title={!f.router && !String(f.name || "").trim() ? "Choose a router or type the new router's name first" : undefined}
+          onClick={async () => { try { setData(await post("/ops/self-install/", f.router ? { router: f.router } : { name: f.name.trim() })); } catch (e) { toast(err(e), "error"); } }}>{data ? "Make a new command" : "Get install command"}</Button></div></div>
     </Card>
     {data && <Card><InstallSteps data={data} /></Card>}
   </div>);
 }
 
 /* ------------------------------------------------------------------ router tables (IP addresses, PPP) */
+const COLS: Record<string, string> = { address: "Address", interface: "Interface", network: "Network", name: "Name", service: "Service",
+  profile: "Profile", "remote-address": "Customer IP", "local-address": "Router IP", "caller-id": "Device (MAC)", uptime: "Online for",
+  disabled: "Blocked", comment: "Note", "rate-limit": "Speed limit", "last-logged-out": "Last signed out", "only-one": "One device only",
+  dynamic: "Automatic", invalid: "Not working", "actual-interface": "Port", "last-caller-id": "Last device", encoding: "Encoding",
+  "session-id": "Session", "limit-bytes-in": "Data limit in", "limit-bytes-out": "Data limit out", "dns-server": "DNS", "idle-timeout": "Idle timeout" };
+const colName = (k: string) => COLS[k] || k.replace(/[-_]/g, " ").replace(/^./, (c) => c.toUpperCase());
+
 export function RouterTable({ title, paths }: { title: string; paths: [string, string][] }) {
   const routers = useRouters();
   const [rid, setRid] = useState("");
   const [path, setPath] = useState(paths[0][0]);
-  const [load, setLoad] = useState(0);
-  const { data, loading } = useApi<any>(rid && load ? `/ops/routers/${rid}/explore/?path=${path}` : null, [rid, path, load]);
-  const rows = data?.rows || [];
-  const keys = Array.from(new Set(rows.flatMap((r: any) => Object.keys(r)))).filter((k) => k !== "simulated").slice(0, 10) as string[];
+  const [n, setN] = useState(0);
+  const [q, setQ] = useState("");
+  // Pick a router straight away (a real one that's online, if there is one) and read it.
+  useEffect(() => {
+    if (rid || !routers.length) return;
+    const pick = routers.find((r) => !r.sample && r.status === "online") || routers.find((r) => !r.sample) || routers[0];
+    setRid(String(pick.id));
+  }, [routers, rid]);
+  const { data, loading } = useApi<any>(rid ? `/ops/routers/${rid}/explore/?path=${path}` : null, [rid, path, n]);
+  const rows: any[] = data?.rows || [];
+  const keys = Array.from(new Set(rows.flatMap((r: any) => Object.keys(r)))).filter((k) => k !== "simulated" && !k.startsWith(".")).slice(0, 10) as string[];
+  const shown = q ? rows.filter((r) => JSON.stringify(r).toLowerCase().includes(q.toLowerCase())) : rows;
+  const label = paths.find(([v]) => v === path)?.[1] || "";
   return (<div className="space-y-4">
-    <PageHeader title={title} subtitle="Read live from the router (passwords hidden)." />
-    <Card><div className="flex flex-wrap gap-2"><div className="w-56"><Select value={rid} onChange={(e) => setRid(e.target.value)} placeholder="Select router…" options={routers.map((r) => ({ value: String(r.id), label: r.name }))} /></div>
-      {paths.length > 1 && <div className="w-48"><Select value={path} onChange={(e) => setPath(e.target.value)} options={paths.map(([v, l]) => ({ value: v, label: l }))} /></div>}
-      <Button disabled={!rid} onClick={() => setLoad(load + 1)}>Load data</Button></div></Card>
-    {loading ? <Loading /> : data?.error ? <Alert tone="warning">{data.error}</Alert> : rows.length ? <Card><div className="overflow-x-auto"><table className="w-full text-left text-xs"><thead><tr>{keys.map((k) => <th key={k} className="border-b px-2 py-1">{k}</th>)}</tr></thead>
-      <tbody>{rows.map((r: any, i: number) => <tr key={i} className="border-b border-slate-100 dark:border-white/5">{keys.map((k) => <td key={k} className="px-2 py-1 font-mono">{String(r[k] ?? "")}</td>)}</tr>)}</tbody></table></div></Card> : load ? <p className="text-sm text-slate-500">Nothing here.</p> : null}
+    <PageHeader title={title} subtitle="Read straight from the router as it is now. Passwords are never shown." />
+    <Card><div className="flex flex-wrap items-center gap-2">
+      <div className="w-64"><Select aria-label="Router" value={rid} onChange={(e) => setRid(e.target.value)} placeholder="Select router…" options={routers.map((r) => ({ value: String(r.id), label: `${r.name}${r.sample ? " (sample)" : ""} — ${r.status}` }))} /></div>
+      {paths.length > 1 && <div className="w-48"><Select aria-label="What to show" value={path} onChange={(e) => setPath(e.target.value)} options={paths.map(([v, l]) => ({ value: v, label: l }))} /></div>}
+      <Button variant="outline" disabled={!rid} loading={loading} onClick={() => setN(n + 1)}>Refresh</Button>
+      {rows.length > 0 && <Input className="ml-auto max-w-xs" placeholder={`Search ${label.toLowerCase() || "rows"}`} value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search rows" />}
+    </div></Card>
+    {!rid ? <p className="text-sm text-slate-500">Add a router in Network → Routers first.</p>
+      : loading && !data ? <Loading /> : data?.error ? <Alert tone="warning">{data.error}</Alert>
+      : rows.length ? <Card title={`${label}: ${shown.length}${q ? ` of ${rows.length}` : ""}`}><div className="overflow-x-auto"><table className="w-full text-left text-sm">
+        <thead><tr>{keys.map((k) => <th key={k} className="border-b border-slate-200 px-3 py-2 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:border-white/10">{colName(k)}</th>)}</tr></thead>
+        <tbody>{shown.map((r: any, i: number) => <tr key={i} className="border-b border-slate-100 hover:bg-slate-50 dark:border-white/5 dark:hover:bg-white/5">{keys.map((k) => <td key={k} className="whitespace-nowrap px-3 py-2 font-mono text-xs">{r[k] === "true" ? "Yes" : r[k] === "false" ? "No" : String(r[k] ?? "")}</td>)}</tr>)}</tbody></table></div></Card>
+      : <Card><p className="py-6 text-center text-sm text-slate-500">The router has no {label.toLowerCase() || "entries"} right now.</p></Card>}
   </div>);
 }
 
@@ -437,7 +462,7 @@ export function ImportCsv() {
       </tbody></table></div>
       <div className="grid gap-3 sm:grid-cols-3">
         <Field label="CSV file *"><input type="file" accept=".csv" onChange={(e) => setFile(e.target.files?.[0] || null)} /></Field>
-        <Field label="Router *"><Select value={f.router} onChange={(e) => setF({ ...f, router: e.target.value })} placeholder="— Select router —" options={routers.map((r) => ({ value: String(r.id), label: `${r.name} (${r.host})` }))} /></Field>
+        <Field label="Router *"><Select value={f.router} onChange={(e) => setF({ ...f, router: e.target.value })} placeholder="— Select router —" options={routers.map((r) => ({ value: String(r.id), label: `${r.name}${r.sample ? " (sample)" : ""} — ${r.status}` }))} /></Field>
         <Field label="Service type *"><Select value={f.service_type} onChange={(e) => setF({ ...f, service_type: e.target.value })} options={[{ value: "pppoe", label: "PPPoE" }, { value: "hotspot", label: "Hotspot" }]} /></Field>
         <Field label="Default password"><Input value={f.default_password} onChange={(e) => setF({ ...f, default_password: e.target.value })} placeholder="used when a row has none" /></Field>
         <Field label="Default validity for new plans"><div className="flex gap-2"><Input type="number" value={f.default_validity} onChange={(e) => setF({ ...f, default_validity: e.target.value })} /><Select value={f.validity_unit} onChange={(e) => setF({ ...f, validity_unit: e.target.value })} options={["months", "days", "hrs", "mins"]} /></div></Field>
@@ -498,19 +523,25 @@ export function Leads() {
 /* ------------------------------------------------------------------ expired user getting internet */
 export function ExpiredCheck() {
   const toast = useToast();
+  const { can } = useAuth();
   const routers = useRouters();
   const [rid, setRid] = useState("");
   const [n, setN] = useState(0);
+  useEffect(() => {
+    if (rid || !routers.length) return;
+    const pick = routers.find((r) => !r.sample && r.status === "online") || routers.find((r) => !r.sample) || routers[0];
+    setRid(String(pick.id));
+  }, [routers, rid]);
   const { data, loading } = useApi<any>(rid && n ? `/ops/router-expired/${rid}/` : null, [rid, n]);
   return (<div className="space-y-4">
     <PageHeader title="Expired customer still getting internet" subtitle="When a plan ends the customer should reach only your payment page. This reads the router live and shows anyone online who hasn't paid; one button signs them out." />
     <Alert tone="info">Blocking only secure web isn't enough: WhatsApp, YouTube and TikTok switch to other routes, and VPN apps find any gap. The rules below block all of them and leave only DNS and your payment page open.</Alert>
-    <Card><div className="flex gap-2"><div className="w-64"><Select value={rid} onChange={(e) => setRid(e.target.value)} placeholder="— Select router —" options={routers.map((r) => ({ value: String(r.id), label: `${r.name} (${r.host})` }))} /></div><Button disabled={!rid} onClick={() => setN(n + 1)}>Check the router</Button></div></Card>
+    <Card><div className="flex gap-2"><div className="w-64"><Select value={rid} onChange={(e) => setRid(e.target.value)} placeholder="— Select router —" options={routers.map((r) => ({ value: String(r.id), label: `${r.name}${r.sample ? " (sample)" : ""} — ${r.status}` }))} /></div><Button disabled={!rid} onClick={() => setN(n + 1)}>Check the router</Button></div></Card>
     {loading ? <Loading /> : data && <>
       {data.error ? <Alert tone="error">{data.error}</Alert> : data.ok ? <Alert tone="success">Nobody unpaid is online ({data.checked_logins} logins checked).</Alert> :
-        <Card title={`${data.problems.length} problem(s)`} action={<Button onClick={async () => { try { const r = await post(`/ops/router-expired/${rid}/`); toast(`Signed out ${r.signed_out}`, "success"); setN(n + 1); } catch (e) { toast(err(e), "error"); } }}>Sign them out now</Button>}>
+        <Card title={`${data.problems.length} unpaid ${data.problems.length === 1 ? "login is" : "logins are"} online`} action={(can("network.provision") || can("network.manage")) && <Button onClick={async () => { try { const r = await post(`/ops/router-expired/${rid}/`); toast(`Signed out ${r.signed_out}`, "success"); setN(n + 1); } catch (e) { toast(err(e), "error"); } }}>Sign them out now</Button>}>
           <Table rows={data.problems.map((p: any, i: number) => ({ id: i, ...p }))} noDetails columns={[{ key: "who", label: "Who" }, { key: "problem", label: "Problem" }]} /></Card>}
-      <Card title="Payment-page rules for this router" action={<Button size="sm" variant="outline" onClick={() => navigator.clipboard.writeText(data.script)}>Copy</Button>}><pre className="max-h-72 overflow-auto rounded bg-slate-900 p-3 text-xs text-slate-100">{data.script}</pre></Card>
+      <Card title="Payment-page rules for this router" action={<Button size="sm" variant="outline" onClick={() => navigator.clipboard.writeText(data.script).then(() => toast("Copied — paste it in the router's Terminal", "success"), () => toast("Couldn't copy — select the text instead", "error"))}>Copy</Button>}><pre className="max-h-72 overflow-auto rounded bg-slate-900 p-3 text-xs text-slate-100">{data.script}</pre></Card>
     </>}
   </div>);
 }

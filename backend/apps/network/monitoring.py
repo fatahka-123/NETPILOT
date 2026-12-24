@@ -297,7 +297,7 @@ def notify_incident(incident, template):
             continue
         seen.add(sub.customer_id)
         notify(sub.customer.user, template, {"reference": incident.reference, "title": incident.title,
-                                             "eta": incident.expected_resolution_at}, channels=["sms", "in_app", "push"])
+                                             "eta": incident.expected_resolution_at}, channels=["whatsapp", "in_app", "push"])  # WhatsApp: SMS to everyone on a site is costly
     field = "customers_notified_at" if template == "service_interruption" else "restoration_notified_at"
     setattr(incident, field, timezone.now())
     incident.affected_customer_count = max(incident.affected_customer_count, len(seen))
@@ -357,26 +357,58 @@ def prune_samples(days=SAMPLE_RETENTION_DAYS, batch=5000):
         removed += MetricSample.objects.filter(pk__in=ids).delete()[0]
 
 
-def network_overview():
+def network_overview(hide_samples=False):
+    """The Network overview numbers. ``hide_samples``: leave out the demo routers/dishes that came with setup."""
+    from datetime import timedelta
+
+    from django.utils import timezone
+
     from apps.hotspot.models import HotspotSession
     from apps.subscriptions.models import Subscription
 
+    from .freshness import quiet_text
+
+    now = timezone.now()
     routers = Router.objects.all()
     terminals = StarlinkTerminal.objects.all()
-    latest_rx = MetricSample.objects.filter(source_type="router", metric="rx_bps").order_by("-recorded_at")[: max(routers.count(), 1)]
+    samples = routers.filter(is_demo=True).count() + terminals.filter(is_demo=True).count()
+    if hide_samples:
+        routers, terminals = routers.filter(is_demo=False), terminals.filter(is_demo=False)
+    seen = lambda r: r.agent_reported_at if r.management == "agent" else r.last_seen_at  # noqa: E731
+    online = [r for r in routers if r.status == "online" and not quiet_text("router", seen(r), now)]
+    # Throughput: each router's latest reading from the last 10 minutes (old readings don't count).
+    rx = tx = 0
+    for metric in ("rx_bps", "tx_bps"):
+        latest = {}
+        for smp in (MetricSample.objects.filter(source_type="router", metric=metric, source_id__in=[r.pk for r in routers],
+                                                recorded_at__gte=now - timedelta(minutes=10))
+                    .order_by("source_id", "-recorded_at").values("source_id", "value")):
+            latest.setdefault(smp["source_id"], smp["value"])
+        if metric == "rx_bps":
+            rx = int(sum(latest.values()))
+        else:
+            tx = int(sum(latest.values()))
+    pppoe = sum(r.active_sessions or 0 for r in online)  # only routers that are really reporting
+    hotspot = HotspotSession.objects.filter(status="active").count()
     return {
         "routers_total": routers.count(),
-        "routers_online": routers.filter(status="online").count(),
+        "routers_online": len(online),
         "routers_offline": routers.filter(status="offline").count(),
-        "access_points": AccessPoint.objects.count(),
+        "routers_quiet": sum(1 for r in routers if r.status == "online" and quiet_text("router", seen(r), now)),
+        "access_points": AccessPoint.objects.filter(**({"is_demo": False} if hide_samples else {})).count(),
         "distribution_nodes": DistributionNode.objects.count(),
-        "connected_subscribers": Subscription.objects.filter(status="active").count(),
-        "active_pppoe_sessions": sum(routers.values_list("active_sessions", flat=True)),
-        "active_hotspot_sessions": HotspotSession.objects.filter(status="active").count(),
-        "network_throughput_bps": int(sum(s.value for s in latest_rx)),
-        "upstream": [{"id": t.id, "name": t.name, "status": t.status, "metrics": t.latest_metrics,
-                      "unavailable_metrics": t.unavailable_metrics} for t in terminals],
+        "online_now": pppoe + hotspot,
+        "paying_customers": Subscription.objects.filter(status="active").count(),
+        "connected_subscribers": pppoe + hotspot,  # kept for older screens: people online now
+        "active_pppoe_sessions": pppoe,
+        "active_hotspot_sessions": hotspot,
+        "network_throughput_bps": rx,
+        "upload_bps": tx,
+        "upstream": [{"id": t.id, "name": t.name, "status": t.status, "metrics": t.latest_metrics, "sample": t.is_demo,
+                      "quiet": quiet_text("starlink", t.last_seen_at, now), "unavailable_metrics": t.unavailable_metrics} for t in terminals],
         "open_alerts": NetworkAlert.objects.filter(resolved_at__isnull=True).count(),
         "open_incidents": NetworkIncident.objects.exclude(status="resolved").count(),
-        "simulated": MetricSample.objects.filter(is_simulated=True).exists(),
+        "simulated": MetricSample.objects.filter(is_simulated=True).exists() and not hide_samples,
+        "samples": samples,
+        "real": Router.objects.filter(is_demo=False).count() + StarlinkTerminal.objects.filter(is_demo=False).count(),
     }

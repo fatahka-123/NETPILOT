@@ -881,8 +881,11 @@ def diagnostics(router):
         pass
     try:
         dns = (mikrotik.call(router, "read_path", "ip/dns") or [{}])[0]
-        add("Router answers name lookups", str(dns.get("allow-remote-requests", "yes")).lower() in ("true", "yes"),
-            f"servers: {dns.get('servers', '?')}", "IP → DNS: tick Allow Remote Requests and set servers 1.1.1.1,8.8.8.8.")
+        servers = ", ".join(x for x in (dns.get("servers"), dns.get("dynamic-servers")) if x)
+        remote = str(dns.get("allow-remote-requests", "")).lower() in ("true", "yes")
+        add("Router answers name lookups", remote and bool(servers),
+            f"servers: {servers}" if servers else "no name servers set",
+            "IP → DNS: tick Allow Remote Requests and set servers 1.1.1.1,8.8.8.8." if not remote or not servers else "")
     except Exception:  # noqa: BLE001
         pass
     ping = mikrotik.call(router, "ping", "1.1.1.1", 3) or {}

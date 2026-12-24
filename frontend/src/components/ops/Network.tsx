@@ -49,7 +49,7 @@ function RouterToolsInner() {
   const [rid, setRid] = useState(sp.get("router") || "");
   const [path, setPath] = useState("interface");
   const [lb, setLb] = useState<any>({ mode: "failover", wan1: "ether1", wan2: "ether2" });
-  const list = routers.data?.results || [];
+  const list = [...(routers.data?.results || [])].sort((a: any, b: any) => Number(a.is_demo) - Number(b.is_demo));  // real routers first
   const id = rid || (list[0] ? String(list[0].id) : "");
   const r = list.find((x: any) => String(x.id) === id);
   const explore = useApi<any>(id ? `/ops/routers/${id}/explore/?path=${path}` : null, [id, path]);
@@ -65,13 +65,17 @@ function RouterToolsInner() {
   if (!list.length) return <Alert tone="info">Add a MikroTik router in Network first.</Alert>;
   return (<div className="space-y-4">
     <PageHeader title="Router tools" subtitle="Look inside a MikroTik (read-only, passwords hidden), check it, restart it, switch its hotspot, and get ready-made scripts."
-      actions={<div className="w-64"><Select value={id} onChange={(e) => setRid(e.target.value)} options={list.map((x: any) => ({ value: String(x.id), label: `${x.name} (${x.status})` }))} /></div>} />
-    {can("network.change") || can("network.manage") ? <Card title="Actions"><div className="flex flex-wrap gap-2">
-      <Button variant="outline" onClick={() => act("reboot", {}, "Restart sent", `Restart ${r?.name} now? Everyone on it drops for about a minute.`)}>Restart router</Button>
-      <Button variant="outline" onClick={() => act("hotspot", { enabled: true }, "Wi-Fi login page is on")}>Hotspot login page on</Button>
-      <Button variant="outline" href="/admin/ops/hotspot-server">Disable hotspot server…</Button>
-      <div className="flex items-center gap-2"><span className="text-sm">Restart daily at</span><Input type="time" className="w-28" defaultValue={r?.auto_reboot_at?.slice(0, 5) || ""} onBlur={(e) => act("auto-reboot", { time: e.target.value }, e.target.value ? `Will restart daily at ${e.target.value}` : "Daily restart off")} /></div>
-      <Button variant="outline" onClick={async () => { try { await post("/ops/router-backups/", { router: id }); toast("Backup saved", "success"); } catch (e) { toast(err(e), "error"); } }}>Back up now</Button>
+      actions={<div className="w-64"><Select value={id} onChange={(e) => setRid(e.target.value)} options={list.map((x: any) => ({ value: String(x.id), label: `${x.name}${x.is_demo ? " (sample)" : ""} — ${x.status}` }))} /></div>} />
+    {can("network.change") || can("network.manage") || can("network.provision") ? <Card title="Actions"><div className="flex flex-wrap items-center gap-2">
+      {(can("network.change") || can("network.provision")) && <Button variant="outline" onClick={() => act("reboot", {}, "Restart sent — the router is back in about a minute", `Restart ${r?.name} now? Everyone on it drops for about a minute.`)}>Restart router</Button>}
+      {(can("network.change") || can("network.manage")) && <Button variant="outline" onClick={() => act("hotspot", { enabled: true }, "Wi-Fi login page is on")}>Hotspot login page on</Button>}
+      {can("network.manage") && <Button variant="outline" href="/admin/ops/hotspot-server">Disable hotspot server…</Button>}
+      {can("network.manage") && <div className="flex items-center gap-2"><span className="text-sm">Restart daily at</span>
+        <Input key={`${id}-${r?.auto_reboot_at || ""}`} type="time" className="w-28" aria-label="Daily restart time" defaultValue={r?.auto_reboot_at?.slice(0, 5) || ""}
+          onBlur={(e) => { const was = r?.auto_reboot_at?.slice(0, 5) || ""; if (e.target.value !== was) act("auto-reboot", { time: e.target.value }, e.target.value ? `Will restart daily at ${e.target.value}` : "Daily restart off"); }} /></div>}
+      {can("network.manage") && <Button variant="outline" onClick={async () => {
+        try { const x: any = await post("/ops/router-backups/", { router: id }); toast(x.detail || (x.ok ? "Backup saved" : `Backup failed: ${x.error}`), x.detail ? "info" : x.ok ? "success" : "error"); }
+        catch (e) { toast(err(e), "error"); } }}>Back up now</Button>}
     </div></Card> : null}
     <TabbedPage title="" tabs={[
       { value: "diag", label: "Diagnostics", render: () => diag.loading ? <Loading /> : <Card>{diag.data?.error && <Alert tone="error">{diag.data.error}</Alert>}

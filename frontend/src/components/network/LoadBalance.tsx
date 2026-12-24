@@ -294,9 +294,9 @@ function RouterLB({ id }: { id: string }) {
         </div>
 
         <div className="mt-5 grid gap-3 md:grid-cols-2" role="radiogroup" aria-label="How to use the links">
-          <ModeTile active={mode === "share"} onClick={() => setMode("share")} icon={Shuffle} title="Share the load" tag="Recommended"
+          <ModeTile disabled={!manage} active={mode === "share"} onClick={() => setMode("share")} icon={Shuffle} title="Share the load" tag="Recommended"
             text="All links are used at the same time. If one fails, the others carry everything. A customer's visit to one website stays on one link, so banking and video don't break." />
-          <ModeTile active={mode === "backup"} onClick={() => setMode("backup")} icon={ShieldCheck} title="Backup only"
+          <ModeTile disabled={!manage} active={mode === "backup"} onClick={() => setMode("backup")} icon={ShieldCheck} title="Backup only"
             text="Everything uses your main link. The others take over only when it fails, and hand back when it recovers." />
         </div>
         {mode === "backup" && chosen.length > 0 && (
@@ -369,10 +369,10 @@ function Row({ k, a, b }: { k: string; a: string; b: string }) {
     <td className={clsx("py-2", a !== b && "font-semibold text-electric-600 dark:text-electric-300")}>{b}</td></tr>;
 }
 
-function ModeTile({ active, onClick, icon: Icon, title, text, tag }: { active: boolean; onClick: () => void; icon: any; title: string; text: string; tag?: string }) {
+function ModeTile({ active, onClick, icon: Icon, title, text, tag, disabled }: { active: boolean; onClick: () => void; icon: any; title: string; text: string; tag?: string; disabled?: boolean }) {
   return (
-    <button type="button" role="radio" aria-checked={active} onClick={onClick}
-      className={clsx("rounded-2xl border p-4 text-left transition", active ? "border-electric-500 bg-electric-500/5 shadow-card" : "border-slate-200 hover:border-electric-300 dark:border-white/10")}>
+    <button type="button" role="radio" aria-checked={active} onClick={onClick} disabled={disabled}
+      className={clsx("rounded-2xl border p-4 text-left transition disabled:cursor-default", active ? "border-electric-500 bg-electric-500/5 shadow-card" : "border-slate-200 dark:border-white/10", !disabled && !active && "hover:border-electric-300")}>
       <div className="flex items-center gap-2">
         <Icon className={clsx("h-5 w-5", active ? "text-electric-500" : "text-slate-400")} />
         <span className="font-semibold">{title}</span>{tag && <Badge tone="blue">{tag}</Badge>}

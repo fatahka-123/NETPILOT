@@ -34350,6 +34350,10 @@ paths:
         audit_category      audit log category.
       parameters:
       - in: query
+        name: is_demo
+        schema:
+          type: boolean
+      - in: query
         name: is_managed
         schema:
           type: boolean

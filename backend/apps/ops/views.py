@@ -899,7 +899,7 @@ class RouterToolsView(views.APIView):
 
         router = _router(pk)
         if tool == "reboot":
-            need(request.user, "network.change", "network.manage")
+            need(request.user, "network.change", "network.provision")  # same right as restarting dishes and APs
             r = mikrotik.call(router, "reboot")
             audit("network.router_reboot", category="network", target=router)
             return response.Response(r)
