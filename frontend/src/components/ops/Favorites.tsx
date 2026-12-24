@@ -297,7 +297,7 @@ const COLS: Record<string, string> = { address: "Address", interface: "Interface
   "session-id": "Session", "limit-bytes-in": "Data limit in", "limit-bytes-out": "Data limit out", "dns-server": "DNS", "idle-timeout": "Idle timeout" };
 const colName = (k: string) => COLS[k] || k.replace(/[-_]/g, " ").replace(/^./, (c) => c.toUpperCase());
 
-export function RouterTable({ title, paths }: { title: string; paths: [string, string][] }) {
+export function RouterTable({ title, paths, header = true }: { title: string; paths: [string, string][]; header?: boolean }) {
   const routers = useRouters();
   const [rid, setRid] = useState("");
   const [path, setPath] = useState(paths[0][0]);
@@ -315,7 +315,8 @@ export function RouterTable({ title, paths }: { title: string; paths: [string, s
   const shown = q ? rows.filter((r) => JSON.stringify(r).toLowerCase().includes(q.toLowerCase())) : rows;
   const label = paths.find(([v]) => v === path)?.[1] || "";
   return (<div className="space-y-4">
-    <PageHeader title={title} subtitle="Read straight from the router as it is now. Passwords are never shown." />
+    {header ? <PageHeader title={title} subtitle="Read straight from the router as it is now. Passwords are never shown." />
+      : <p className="text-sm text-slate-500">Read straight from the router as it is now. Passwords are never shown.</p>}
     <Card><div className="flex flex-wrap items-center gap-2">
       <div className="w-64"><Select aria-label="Router" value={rid} onChange={(e) => setRid(e.target.value)} placeholder="Select router…" options={routers.map((r) => ({ value: String(r.id), label: `${r.name}${r.sample ? " (sample)" : ""} — ${r.status}` }))} /></div>
       {paths.length > 1 && <div className="w-48"><Select aria-label="What to show" value={path} onChange={(e) => setPath(e.target.value)} options={paths.map(([v, l]) => ({ value: v, label: l }))} /></div>}

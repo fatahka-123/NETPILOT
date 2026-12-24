@@ -868,6 +868,10 @@ class RouterToolsView(views.APIView):
                 return response.Response({"rows": mikrotik.call(router, "read_path", request.query_params.get("path", "interface"))})
             if tool == "discovery":
                 return response.Response({"rows": services.discovery(router)})
+            if tool == "ip-conflicts":
+                from apps.network.care import ip_conflicts
+
+                return response.Response(ip_conflicts(router))
             if tool == "diagnostics":
                 return response.Response({"checks": services.diagnostics(router)})
             if tool == "logs":

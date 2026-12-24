@@ -283,6 +283,7 @@ class PPPoEAccount(TimeStampedModel):
     applied_rate = models.CharField(max_length=64, blank=True)
     # When the 5-minute session check last saw this login online (for "Online" / "Offline since" in the lists).
     last_online_at = models.DateTimeField(null=True, blank=True)
+    session_started_at = models.DateTimeField(null=True, blank=True, help_text="When its current connection started (from the router)")
     last_synced_at = models.DateTimeField(null=True, blank=True)
     last_sync_error = models.CharField(max_length=255, blank=True)
 
@@ -410,6 +411,9 @@ class NetworkIncident(TimeStampedModel):
     assigned_to = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True)
     customers_notified_at = models.DateTimeField(null=True, blank=True)
     restoration_notified_at = models.DateTimeField(null=True, blank=True)
+    notify_at = models.DateTimeField(null=True, blank=True, help_text="Automatic outage: customers are told at this time unless it's back first")
+    messages_held = models.BooleanField(default=False, help_text="Someone pressed Hold: no automatic messages for this incident")
+    prewarned_at = models.DateTimeField(null=True, blank=True, help_text="Planned work: when customers were warned the day before")
     service_credit_applied = models.BooleanField(default=False)
 
     def __str__(self):
@@ -715,3 +719,14 @@ class DeviceStatusChange(models.Model):
     class Meta:
         indexes = [models.Index(fields=["kind", "object_id", "at"])]
         ordering = ["at", "id"]
+
+
+class PPPoEReconnect(models.Model):
+    """A home customer's router started a new connection (it dropped and came back)."""
+    account = models.ForeignKey(PPPoEAccount, on_delete=models.CASCADE, related_name="reconnects")
+    router = models.ForeignKey(Router, on_delete=models.SET_NULL, null=True, blank=True)
+    at = models.DateTimeField(db_index=True)
+    was_up_seconds = models.PositiveIntegerField(null=True, blank=True, help_text="How long the previous connection lasted")
+
+    class Meta:
+        ordering = ["-at"]

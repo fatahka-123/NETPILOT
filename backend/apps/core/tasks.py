@@ -76,8 +76,11 @@ def ops_minutely():
 
     from apps.ops import activations
 
+    from apps.network import care
+
     return {"messages": services.send_due_messages(), "passes": services.sync_bindings(), "reminders": extras.run_reminders(),
-            "hotspot_back_on": activations.restore_expired_pauses()}
+            "hotspot_back_on": activations.restore_expired_pauses(), "outage_messages": care.send_due_outage_messages(),
+            "maintenance_warnings": care.prewarn_planned()}
 
 
 @shared_task

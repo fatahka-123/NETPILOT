@@ -37,6 +37,7 @@ urlpatterns = [
     path("cpe/setup/", views.CPESetupView.as_view()),
     path("cpe/checkin/", views.CPECheckinView.as_view()),
     path("self-heal/", views.SelfHealView.as_view()),
+    path("care/<slug:tool>/", views.NetworkCareView.as_view()),
     path("router-choices/", views.RouterChoicesView.as_view()),
     path("routers/<int:pk>/load-balance/", views.LoadBalanceView.as_view()),
     path("routers/<int:pk>/load-balance/<str:action>/", views.LoadBalanceView.as_view()),

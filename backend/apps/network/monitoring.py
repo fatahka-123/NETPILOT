@@ -282,11 +282,13 @@ def detect_outage(router):
         if router.node.coverage_zone:
             inc.affected_zones.add(router.node.coverage_zone)
     NetworkAlert.objects.filter(router__in=routers, resolved_at__isnull=True).update(incident=inc)
-    notify_incident(inc, "service_interruption")
+    from .care import schedule_outage_messages
+
+    schedule_outage_messages(inc)  # customers are told only if it's still down after the hold time
     return inc
 
 
-def notify_incident(incident, template):
+def notify_incident(incident, template, extra=None):
     from apps.notifications.services import notify
 
     subs = affected_subscriptions(routers=list(incident.affected_routers.all()), nodes=list(incident.affected_nodes.all()),
@@ -297,9 +299,12 @@ def notify_incident(incident, template):
             continue
         seen.add(sub.customer_id)
         notify(sub.customer.user, template, {"reference": incident.reference, "title": incident.title,
-                                             "eta": incident.expected_resolution_at}, channels=["whatsapp", "in_app", "push"])  # WhatsApp: SMS to everyone on a site is costly
-    field = "customers_notified_at" if template == "service_interruption" else "restoration_notified_at"
-    setattr(incident, field, timezone.now())
+                                             "eta": incident.expected_resolution_at, **(extra or {})},
+               channels=["whatsapp", "in_app", "push"])  # WhatsApp: SMS to everyone on a site is costly
+    field = {"service_interruption": "customers_notified_at", "network_restored": "restoration_notified_at",
+             "maintenance_scheduled": "prewarned_at"}.get(template)
+    if field:
+        setattr(incident, field, timezone.now())
     incident.affected_customer_count = max(incident.affected_customer_count, len(seen))
     incident.save()
     return len(seen)
@@ -311,7 +316,8 @@ def auto_resolve_incidents(router):
             inc.status = "resolved"
             inc.resolved_at = timezone.now()
             inc.save()
-            notify_incident(inc, "network_restored")
+            if inc.customers_notified_at and not inc.messages_held:  # only tell "it's back" to people told it was down
+                notify_incident(inc, "network_restored")
             from apps.subscriptions.services import apply_outage_credits
 
             apply_outage_credits(inc)

@@ -57,6 +57,13 @@ export function AutomaticChecks() {
           </div>
         </div>
       </Card>
+      <Card title="Outage messages & weekly summary" subtitle="When NetPilot sees a router go down by itself, it waits before messaging the customers on it — a short blip sends nothing. You get a phone alert straight away with the number of customers and a Hold option (Network → Incidents).">
+        <div className="space-y-3">
+          <Field label="Wait before messaging customers (minutes)" hint="0 = message at once. Usual: 5"><Input type="number" min={0} max={60} disabled={!edit} value={s.outage_hold_minutes} onChange={(e) => setS({ ...s, outage_hold_minutes: e.target.value })} aria-label="Outage hold minutes" /></Field>
+          {tick("planned_warn", "Warn customers the day before planned maintenance (WhatsApp + app)")}
+          {tick("weekly_summary", "Monday morning: send me the weekly network summary (uptime, outages, busiest hour, weakest site)")}
+        </div>
+      </Card>
       {edit ? <Button onClick={save} loading={busy} disabled={!dirty}>Save</Button> : <p className="text-sm text-slate-500">Only network managers can change these.</p>}
     </div>
   );

@@ -31797,6 +31797,29 @@ paths:
               schema:
                 $ref: '#/components/schemas/APController'
           description: ''
+  /api/v1/network/care/{tool}/:
+    get:
+      operationId: v1_network_care_retrieve
+      description: /network/care/<tool>/ — planned maintenance calendar and PPPoE
+        reconnect health (read-only).
+      parameters:
+      - in: path
+        name: tool
+        schema:
+          type: string
+        required: true
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
   /api/v1/network/config-changes/:
     get:
       operationId: v1_network_config_changes_list
@@ -33129,6 +33152,63 @@ paths:
         public_actions      actions available without authentication (e.g. public catalog list).
         public_queryset     optional callable filtering what anonymous users see.
         audit_category      audit log category.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this network incident.
+        required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NetworkIncidentRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/NetworkIncidentRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/NetworkIncidentRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NetworkIncident'
+          description: ''
+  /api/v1/network/incidents/{id}/audience/:
+    get:
+      operationId: v1_network_incidents_audience_retrieve
+      description: How many customers a message about this incident would reach (shown
+        before sending).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this network incident.
+        required: true
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NetworkIncident'
+          description: ''
+  /api/v1/network/incidents/{id}/hold/:
+    post:
+      operationId: v1_network_incidents_hold_create
+      description: Hold (or release) this incident's automatic customer messages.
       parameters:
       - in: path
         name: id
@@ -71892,6 +71972,23 @@ components:
           format: date-time
           readOnly: true
           nullable: true
+        notify_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+          description: 'Automatic outage: customers are told at this time unless it''s
+            back first'
+        messages_held:
+          type: boolean
+          readOnly: true
+          description: 'Someone pressed Hold: no automatic messages for this incident'
+        prewarned_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+          description: 'Planned work: when customers were warned the day before'
         service_credit_applied:
           type: boolean
           readOnly: true
@@ -71915,6 +72012,9 @@ components:
       - customers_notified_at
       - id
       - is_demo
+      - messages_held
+      - notify_at
+      - prewarned_at
       - public_id
       - reference
       - restoration_notified_at
@@ -73102,6 +73202,11 @@ components:
           type: string
           format: date-time
           nullable: true
+        session_started_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: When its current connection started (from the router)
         last_synced_at:
           type: string
           format: date-time

@@ -220,6 +220,7 @@ class NetworkIncidentSerializer(serializers.ModelSerializer):
         model = NetworkIncident
         fields = "__all__"
         read_only_fields = ["reference", "customers_notified_at", "restoration_notified_at", "service_credit_applied",
+                            "notify_at", "messages_held", "prewarned_at",
                             "public_id", "is_demo"]
 
 

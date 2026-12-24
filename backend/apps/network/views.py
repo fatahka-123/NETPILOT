@@ -566,7 +566,20 @@ class NetworkIncidentViewSet(NetworkViewSet):
 
     def perform_create(self, serializer):
         inc = serializer.save(reference=monitoring.next_incident_reference())
+        self._count(inc)
         audit("network.incident_open", category="network", target=inc)
+
+    def perform_update(self, serializer):
+        self._count(serializer.save())
+
+    @staticmethod
+    def _count(inc):
+        """Customers on the incident's routers/sites/areas — shown in the list before anyone is messaged."""
+        from .care import audience
+
+        n = audience(inc)
+        if n != inc.affected_customer_count:
+            NetworkIncident.objects.filter(pk=inc.pk).update(affected_customer_count=n)
 
     @decorators.action(detail=True, methods=["post"])
     def add_update(self, request, pk=None):
@@ -585,6 +598,25 @@ class NetworkIncidentViewSet(NetworkViewSet):
             from apps.subscriptions.services import apply_outage_credits
 
             apply_outage_credits(inc)
+        return response.Response(NetworkIncidentSerializer(inc).data)
+
+    @decorators.action(detail=True, methods=["get"])
+    def audience(self, request, pk=None):
+        """How many customers a message about this incident would reach (shown before sending)."""
+        from .care import audience
+
+        inc = self.get_object()
+        return response.Response({"customers": audience(inc), "notify_at": inc.notify_at, "held": inc.messages_held,
+                                  "told_at": inc.customers_notified_at})
+
+    @decorators.action(detail=True, methods=["post"], url_path="hold")
+    def hold_messages(self, request, pk=None):
+        """Hold (or release) this incident's automatic customer messages."""
+        from .care import hold
+
+        if not request.user.has_code("network.manage"):
+            raise PermissionDenied("Only network managers can hold outage messages.")
+        inc = hold(self.get_object(), request.data.get("held", True) not in (False, "false", 0, "0"), request.user)
         return response.Response(NetworkIncidentSerializer(inc).data)
 
     @decorators.action(detail=True, methods=["post"])
@@ -1375,6 +1407,21 @@ class RadiusServerPublicView(views.APIView):
             radius_server.heartbeat(row, request.data if isinstance(request.data, dict) else {})
             return response.Response({"peers": radius_server.peers()})
         return response.Response(status=404)
+
+
+class NetworkCareView(views.APIView):
+    """/network/care/<tool>/ — planned maintenance calendar and PPPoE reconnect health (read-only)."""
+
+    def get(self, request, tool):
+        if not request.user.is_authenticated or not request.user.has_code("network.view"):
+            raise PermissionDenied("This isn't part of your role.")
+        from . import care
+
+        if tool == "calendar":
+            return response.Response(care.calendar(max(7, min(to_int(request.query_params.get("days"), 60), 365))))
+        if tool == "reconnects":
+            return response.Response(care.reconnect_health(max(1, min(to_int(request.query_params.get("days"), 7), 30))))
+        raise ValidationError("Unknown tool.")
 
 
 class RouterChoicesView(views.APIView):

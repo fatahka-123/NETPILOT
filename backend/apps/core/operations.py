@@ -56,6 +56,12 @@ def audit_router_sessions():
             record_presence(router, names)  # "Online" / "Offline since" in the customer list
         except Exception:  # noqa: BLE001
             logger.exception("presence update failed for %s", router)
+        try:
+            from apps.network.care import record_sessions
+
+            record_sessions(router, ppp)  # reconnects, for Network → PPP → Reconnecting customers
+        except Exception:  # noqa: BLE001
+            logger.exception("reconnect tracking failed for %s", router)
         if router.pk not in audited:
             continue  # RADIUS-run routers enforce payment themselves: only who's online is noted
         accts = {a.username: a for a in PPPoEAccount.objects.filter(username__in=names).select_related("subscription")}

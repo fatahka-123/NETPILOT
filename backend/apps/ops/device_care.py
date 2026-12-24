@@ -13,7 +13,7 @@ from apps.core.audit import audit
 logger = logging.getLogger(__name__)
 
 DEFAULTS = {"agent_alert": True, "agent_minutes": 10, "fibre_check": True, "fibre_report": True,
-            "weak_dbm": -27.0, "drop_db": 3.0}
+            "weak_dbm": -27.0, "drop_db": 3.0, "outage_hold_minutes": 5, "planned_warn": True, "weekly_summary": True}
 SETTING = "ops.device_care"
 
 
@@ -28,11 +28,13 @@ def settings_save(data, by):
     from apps.core.models import SystemSetting
 
     cur = settings_get()
-    for k in ("agent_alert", "fibre_check", "fibre_report"):
+    for k in ("agent_alert", "fibre_check", "fibre_report", "planned_warn", "weekly_summary"):
         if k in data:
             cur[k] = bool(data[k])
     if "agent_minutes" in data:
         cur["agent_minutes"] = max(5, min(120, int(data["agent_minutes"] or 10)))
+    if "outage_hold_minutes" in data:
+        cur["outage_hold_minutes"] = max(0, min(60, int(data["outage_hold_minutes"] or 0)))
     if "weak_dbm" in data:
         cur["weak_dbm"] = max(-35.0, min(-20.0, float(data["weak_dbm"] or -27)))
     if "drop_db" in data:
@@ -328,13 +330,20 @@ def set_serial(kind, pk, serial, by):
     return obj
 
 
+def _weekly(now):
+    from apps.network.care import weekly_summary
+
+    return weekly_summary(now)
+
+
 # ------------------------------------------------------------------------------------------------ scheduler entry
 def run(now=None):
     now = now or timezone.now()
     cfg = settings_get()
     out = {}
     for name, fn in (("agents", lambda: agent_watch(now, cfg)), ("fibre_round", lambda: fibre_round(now, cfg)),
-                     ("fibre_report", lambda: bool(fibre_report(now, cfg)))):
+                     ("fibre_report", lambda: bool(fibre_report(now, cfg))),
+                     ("weekly_summary", lambda: bool(_weekly(now)))):
         try:
             out[name] = fn()
         except Exception as exc:  # noqa: BLE001 — one check failing mustn't stop the others
