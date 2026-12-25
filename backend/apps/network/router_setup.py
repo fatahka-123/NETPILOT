@@ -79,6 +79,77 @@ def core_router_script(router):
         "/ip service set api disabled=yes",
         "/ip service set api-ssl disabled=no address=10.88.0.0/24",
         "",
-        "# 7. Check: /ping 10.88.0.1   (tunnel up)   then connect a test customer and look in NetPilot → Network health.",
+        *lockdown_lines(),
+        "",
+        "# 9. Check: /ping 10.88.0.1   (tunnel up)   then connect a test customer and look in NetPilot → Network health.",
     ]
     return "\n".join(lines) + "\n"
+
+
+def lockdown_lines():
+    """Close the router to customers. Customers — paid or not, PPPoE or Wi-Fi — can never reach the router's own admin
+    (Winbox, web, SSH, API), MAC-Winbox, or proxy/SOCKS that would let them through without paying. Safe to paste more
+    than once, and it can't lock the owner out: devices in the np-admin list (and the NetPilot tunnel) keep access."""
+    admin_ports = "21,22,23,8291,8728,8729,2000"
+    return [
+        "# 8. Lock the router to customers (safe to paste again). Customers — paid or not — can't reach the router's admin,",
+        "#    and nothing on the router lets them through without paying. YOUR devices keep access: put the address of the",
+        "#    computer you manage from in np-admin first, e.g. /ip firewall address-list add list=np-admin address=192.168.88.10",
+        ":if ([:len [/interface list find name=np-customers]] = 0) do={ /interface list add name=np-customers comment=\"NetPilot: customers (PPPoE)\" }",
+        ":if ([:len [/interface list find name=np-manage]] = 0) do={ /interface list add name=np-manage comment=\"NetPilot: where you manage the router from\" }",
+        ":foreach p in=[/ppp profile find] do={ :if ([/ppp profile get $p interface-list] = \"\") do={ /ppp profile set $p interface-list=np-customers } }",
+        "# Old, unencrypted ways in: off. (Winbox and the secure API stay.)",
+        "/ip service set telnet disabled=yes",
+        "/ip service set ftp disabled=yes",
+        "/ip service set api disabled=yes",
+        "# Nothing on the router may relay customers to the internet on its own.",
+        "/ip proxy set enabled=no",
+        "/ip socks set enabled=no",
+        "/tool bandwidth-server set enabled=no",
+        "/ip upnp set enabled=no",
+        "# The router's admin, from customers: closed. (Your np-admin devices and the NetPilot tunnel are exempt.)",
+        ":if ([:len [/ip firewall filter find comment=\"NetPilot lock: PPPoE customers can't reach the router\"]] = 0) do={ "
+        "/ip firewall filter add chain=input in-interface-list=np-customers src-address-list=!np-admin protocol=tcp "
+        f"dst-port={admin_ports},80,443 action=drop comment=\"NetPilot lock: PPPoE customers can't reach the router\" }}",
+        ":if ([:len [/ip firewall filter find comment=\"NetPilot lock: Wi-Fi users can't reach the router admin\"]] = 0) do={ "
+        f"/ip firewall filter add chain=input hotspot=from-client src-address-list=!np-admin protocol=tcp dst-port={admin_ports} "
+        "action=drop comment=\"NetPilot lock: Wi-Fi users can't reach the router admin\" }",
+        ":if ([:len [/ip firewall filter find comment=\"NetPilot lock: no Winbox discovery from customers\"]] = 0) do={ "
+        "/ip firewall filter add chain=input in-interface-list=np-customers protocol=udp dst-port=5678,20561 action=drop "
+        "comment=\"NetPilot lock: no Winbox discovery from customers\" }",
+        "# Put the three lock rules at the very top, above any rule that accepts traffic:",
+        ":foreach r in=[/ip firewall filter find comment~\"^NetPilot lock\"] do={ :do { /ip firewall filter move $r destination=0 } on-error={} }",
+        "# MAC-Winbox works without any IP address, so limit it to your admin port once you've added one to np-manage:",
+        "#    /interface list member add list=np-manage interface=ether5     (the port your laptop plugs into)",
+        ":if ([:len [/interface list member find list=np-manage]] > 0) do={ /tool mac-server set allowed-interface-list=np-manage; "
+        "/tool mac-server mac-winbox set allowed-interface-list=np-manage; /ip neighbor discovery-settings set discover-interface-list=np-manage }",
+        "# Finally: make sure the router's own admin password is long and unique (System → Password). NetPilot never uses it.",
+    ]
+
+
+def ap_lines(router):
+    """Customers can't open the access points' own admin pages either (APs NetPilot knows on this router)."""
+    ips = [ip for ip in router.access_points.exclude(ip_address__isnull=True).values_list("ip_address", flat=True)] if router.pk else []
+    if not ips:
+        return ["# Access points: none with an address in NetPilot for this router yet. Add them in Devices → Access points and",
+                "# download this script again to close their admin pages to customers too."]
+    out = ["# Access points: customers can't open their admin pages (routed traffic; also give every AP its own password,",
+           "# and put AP management on its own VLAN if customers share the AP's network)."]
+    for ip in ips:
+        out.append(f":if ([:len [/ip firewall address-list find list=np-aps address={ip}]] = 0) do={{ /ip firewall address-list add list=np-aps address={ip} comment=NetPilot }}")
+    out += [
+        ":if ([:len [/ip firewall filter find comment=\"NetPilot lock: customers can't reach the access points\"]] = 0) do={ "
+        "/ip firewall filter add chain=forward dst-address-list=np-aps src-address-list=!np-admin in-interface-list=np-customers "
+        "action=drop comment=\"NetPilot lock: customers can't reach the access points\" }",
+        ":if ([:len [/ip firewall filter find comment=\"NetPilot lock: Wi-Fi users can't reach the access points\"]] = 0) do={ "
+        "/ip firewall filter add chain=forward dst-address-list=np-aps src-address-list=!np-admin hotspot=from-client "
+        "action=drop comment=\"NetPilot lock: Wi-Fi users can't reach the access points\" }",
+        ":foreach r in=[/ip firewall filter find comment~\"^NetPilot lock\"] do={ :do { /ip firewall filter move $r destination=0 } on-error={} }",
+    ]
+    return out
+
+
+def lockdown_script(router):
+    return "\n".join([f"# NetPilot security lock-down — {router.name} (NetPilot router #{router.pk})",
+                      "# Paste into Winbox → New Terminal. Read the notes first; it changes nothing customers need.", "",
+                      *lockdown_lines(), "", *ap_lines(router)]) + "\n"

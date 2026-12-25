@@ -430,9 +430,9 @@ class WalletViewSet(NetPilotViewSet):
 
         d = s.validated_data
         customer = get_object_or_404(Customer, pk=d["customer"])
-        limit = Decimal(str(getattr(settings, "NETPILOT_STAFF_CREDIT_LIMIT", 5000)))
-        if d["amount"] > limit and request.user.role not in ("super_admin", "isp_owner"):
-            raise PermissionDenied(f"Staff can give at most KES {limit:,.0f} credit at a time. Ask the owner for more.")
+        if d["amount"] > 0 and request.user.role not in ("super_admin", "isp_owner"):
+            # Credit buys internet, so giving it is giving free internet: the owner decides. Staff can still take credit off.
+            raise PermissionDenied("Only the owner can add credit to a customer's account.")
         if d["amount"] > 0:
             tx = add_credit(customer, d["amount"], "adjustment", d["reason"], expires_at=d.get("expires_at"),
                             created_by=request.user)

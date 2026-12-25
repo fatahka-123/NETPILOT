@@ -243,3 +243,17 @@ def _notify(alert):
                      channels=("in_app", "email"))
     except Exception:  # noqa: BLE001
         logger.exception("Couldn't notify owners about security alert %s", alert.pk)
+    # Fraud / free-internet signs also go to the owner's phone, so they're seen even away from the computer.
+    if alert.severity == "critical" or alert.code in PHONE_CODES:
+        try:
+            from apps.core.alerts import notify_owner
+
+            notify_owner(alert.title, alert.detail[:500], priority="high" if alert.severity == "critical" else "default",
+                         tags="rotating_light" if alert.severity == "critical" else "warning")
+        except Exception:  # noqa: BLE001
+            logger.exception("Couldn't push security alert %s to the owner's phone", alert.pk)
+
+
+PHONE_CODES = {"ops.unpaid_session", "ops.unknown_router_login", "ops.unknown_wifi_login", "ops.unknown_radius_login",
+               "ops.wifi_bypassed", "ops.hotspot_side_door", "ops.hotspot_free_addresses", "ops.hotspot_free_sites",
+               "ops.hotspot_off", "ops.hotspot_reset", "ops.radius_reenabled"}

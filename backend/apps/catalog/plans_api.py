@@ -89,6 +89,34 @@ class _Base(views.APIView):
             raise PermissionDenied("Only the owner or a super admin can change this.")
 
 
+# What a customer gets for their money. Changing any of these (or making a new plan) is the owner's decision — a lower
+# price, longer time, faster speed or bigger cap is internet nobody paid for. Staff can still rename, show/hide, sync.
+VALUE_FIELDS_P = ("price", "duration_minutes", "happy_price", "happy_from", "happy_until", "happy_days")
+VALUE_FIELDS_I = ("download_mbps", "upload_mbps", "data_cap_mb", "max_devices", "time_limit_minutes", "limit_type",
+                  "bandwidth_profile_id", "shared_users")
+
+
+def _norm(v):
+    """Blank, 0 and None mean the same; 500 and 500.00 are the same price."""
+    if v in (None, "", 0):
+        return None
+    try:
+        return Decimal(str(v)).normalize()
+    except Exception:  # noqa: BLE001
+        return str(v)
+
+
+def _value_snapshot(p, i):
+    pv = {f: _norm(getattr(p, f, None)) for f in VALUE_FIELDS_P if f != "duration_minutes"}
+    pv["duration_minutes"] = _norm(p.service_minutes)  # a plan's length, however it was set
+    return (pv, {f: _norm(getattr(i, f, None)) for f in VALUE_FIELDS_I})
+
+
+def _value_changed(before, p, i):
+    after = _value_snapshot(p, i)
+    return [f for f, v in {**before[0], **before[1]}.items() if v != {**after[0], **after[1]}.get(f)]
+
+
 def _qs(kind):
     qs = Product.objects.select_related("internet", "internet__bandwidth_profile", "internet__shared_pool", "internet__fup_profile",
                                         "internet__router")
@@ -298,6 +326,7 @@ class PlansView(_Base):
         if kind not in KINDS:
             raise ValidationError({"kind": "Unknown plan type."})
         self.need_manage(kind)
+        self.need_owner()  # a new plan sets a price and what it buys
         name = _text(d.get("name"), 120)
         code = slugify(f"{'wifi' if kind == 'hotspot' else kind}-{name}")[:40] or f"plan-{timezone.now():%H%M%S}"
         if Product.objects.filter(code=code).exists():
@@ -340,7 +369,12 @@ class PlanDetailView(_Base):
         p, kind = self._get(pk)
         self.need_manage(kind)
         i = p.internet
+        before = _value_snapshot(p, i)
         changed = _apply_fields(p, i, request.data, kind)
+        moved = _value_changed(before, p, i)
+        if moved and getattr(request.user, "role", "") not in OWNER_ROLES:
+            raise PermissionDenied("Only the owner can change a plan's price, time, speed, data or devices "
+                                   f"({', '.join(moved)}). You can still rename it or show/hide it.")
         p.save()
         i.save()
         if kind == "hotspot" and "locations" in request.data:
@@ -969,6 +1003,7 @@ class BulkPriceView(_Base):
             raise ValidationError({"round_to": "Round to 1, 5, 10, 50 or 100."})
         if not d.get("confirm"):
             return response.Response({"preview": True, "results": bulk_preview(products, mode, value, rnd)})
+        self.need_owner()  # new prices for everyone: the owner decides
         return response.Response({"preview": False, "results": bulk_apply(products, mode, value, rnd, request.user)})
 
 

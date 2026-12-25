@@ -45,6 +45,7 @@ export default function RouterDetail() {
       <PageHeader back={back} title={<span className="flex items-center gap-3">{d.name}<Badge>{d.status}</Badge></span>} subtitle={`${d.model || ""} · RouterOS ${d.routeros_version || "?"} · ${d.host}`}
         actions={<><Button variant="outline" onClick={async () => { const x = await post(`/network/routers/${id}/test_connection/`); toast(x.ok ? `Connected: ${x.identity}` : x.error, x.ok ? "success" : "error"); }}>Test connection</Button>
           {can("network.manage") && <Button variant="outline" onClick={() => download(`/network/routers/${id}/setup_script/`, `netpilot-router-${id}.rsc`)}>Setup script</Button>}
+          {can("network.manage") && <Button variant="outline" title="Closes the router's and access points' admin to customers (paid or not). Safe to paste again; your own devices keep access." onClick={() => download(`/network/routers/${id}/lockdown_script/`, `netpilot-lockdown-${id}.rsc`)}>Security lock-down script</Button>}
           <Button onClick={async () => { await post(`/network/routers/${id}/poll/`); r.reload(); m.reload(); ifs.reload(); }}>Poll now</Button>
           {canDelete && <Button variant="danger" onClick={() => setDeleting(true)}>Delete router</Button>}</>} />
       <DeleteRouterDialog router={deleting ? d : null} onClose={() => setDeleting(false)} onDeleted={() => nav.push(back)} />

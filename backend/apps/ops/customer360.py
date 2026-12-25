@@ -603,7 +603,7 @@ def profile(customer, by):
         "health": health(customer, sub, orders, tickets_open), "timeline": timeline,
         "can": {"manage": is_owner(by) or by.has_code("customers.manage"), "finance": is_owner(by) or by.has_code("finance.manage"),
                 "subscriptions": is_owner(by) or by.has_code("subscriptions.manage"), "owner": is_owner(by),
-                "custom_plan": is_owner(by) or (by.has_code("catalog.manage") and by.has_code("subscriptions.manage"))},
+                "custom_plan": is_owner(by)},
     }
 
 
@@ -667,8 +667,8 @@ def custom_plan(customer, data, by):
     from apps.subscriptions.models import ScheduledChange, Subscription
     from apps.subscriptions.services import change_package, log
 
-    if not (is_owner(by) or (by.has_code("catalog.manage") and by.has_code("subscriptions.manage"))):
-        raise PermissionDenied("Only the owner, or staff who manage both plans and subscriptions, can give a custom plan.")
+    if not is_owner(by):  # a plan with its own price, speed and time: the owner decides
+        raise PermissionDenied("Only the owner can give a custom plan.")
     sub = current_sub(customer)
     stype = service_type_of(sub) if sub else (data.get("service_type") or "pppoe")
     if stype not in ("pppoe", "static"):

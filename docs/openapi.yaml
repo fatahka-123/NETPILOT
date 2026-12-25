@@ -34842,6 +34842,29 @@ paths:
                 type: object
                 additionalProperties: {}
           description: ''
+  /api/v1/network/routers/{id}/lockdown_script/:
+    get:
+      operationId: v1_network_routers_lockdown_script_retrieve
+      description: Close the router's admin to customers (paid or not) — no secrets
+        in it.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this router.
+        required: true
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Router'
+          description: ''
   /api/v1/network/routers/{id}/metrics/:
     get:
       operationId: v1_network_routers_metrics_retrieve

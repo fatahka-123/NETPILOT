@@ -137,8 +137,8 @@ def schedule(kind, filters, params, reason, run_at, by):
         raise ValidationError({"reason": "Say why (it's recorded)."})
     if kind == "expiry" and not is_owner(by):
         raise PermissionDenied("Only the owner can change expiry dates in bulk.")
-    if kind == "plan" and not by.has_code("subscriptions.manage"):
-        raise PermissionDenied()
+    if kind == "plan" and not is_owner(by):  # a faster plan is extra speed nobody paid for yet: the owner decides
+        raise PermissionDenied("Only the owner can move customers to another plan in bulk.")
     if kind == "router" and not by.has_code("network.manage"):
         raise PermissionDenied()
     when = run_at if isinstance(run_at, datetime) else _dt(str(run_at or "")) if run_at else None

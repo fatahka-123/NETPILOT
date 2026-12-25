@@ -1,3 +1,4 @@
+from rest_framework.exceptions import PermissionDenied
 from rest_framework import decorators, permissions, response
 
 from apps.core.api import NetPilotViewSet
@@ -18,6 +19,20 @@ class ProductViewSet(NetPilotViewSet):
     search_fields = ["name", "code", "description"]
     ordering_fields = ["price", "sort_order", "name"]
     audit_category = "subscription"
+
+    VALUE_FIELDS = ("price", "duration_minutes", "billing_period", "setup_fee", "happy_price")
+
+    def create(self, request, *args, **kwargs):
+        if getattr(request.user, "role", "") not in ("super_admin", "isp_owner"):
+            raise PermissionDenied("Only the owner can create a package (it sets a price and what it buys).")
+        return super().create(request, *args, **kwargs)
+
+    def perform_update(self, serializer):
+        inst = serializer.instance
+        moved = [f for f in self.VALUE_FIELDS if f in serializer.validated_data and serializer.validated_data[f] != getattr(inst, f, None)]
+        if moved and getattr(self.request.user, "role", "") not in ("super_admin", "isp_owner"):
+            raise PermissionDenied(f"Only the owner can change a package's price or length ({', '.join(moved)}).")
+        super().perform_update(serializer)
 
     def get_serializer_class(self):
         user = self.request.user
@@ -76,3 +91,19 @@ class PromotionViewSet(NetPilotViewSet):
     serializer_class = PromotionSerializer
     module = "catalog"
     filterset_fields = ["is_active", "discount_type"]
+
+    def _owner_only(self):
+        if getattr(self.request.user, "role", "") not in ("super_admin", "isp_owner"):
+            raise PermissionDenied("Only the owner can create or change promotion codes (discounts and free days are money).")
+
+    def create(self, request, *args, **kwargs):
+        self._owner_only()
+        return super().create(request, *args, **kwargs)
+
+    def update(self, request, *args, **kwargs):
+        self._owner_only()
+        return super().update(request, *args, **kwargs)
+
+    def destroy(self, request, *args, **kwargs):
+        self._owner_only()
+        return super().destroy(request, *args, **kwargs)

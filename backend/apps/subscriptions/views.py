@@ -166,8 +166,19 @@ class SubscriptionViewSet(NetPilotViewSet):
     @decorators.action(detail=True, methods=["post"])
     def schedule_change(self, request, pk=None):
         sub = self.get_object()
-        s = ScheduledChangeSerializer(data={"subscription": sub.pk, "new_package": request.data.get("package"),
-                                            "effective_at": request.data.get("effective_at") or sub.expires_at,
+        effective = request.data.get("effective_at") or sub.expires_at
+        if not request.user.is_staff_member:
+            # Customers book a change for their next renewal only (and only to packages they may buy). Moving sooner
+            # is an upgrade, which charges the difference — otherwise a faster plan could be had for free until renewal.
+            new = self._target_package(request)
+            if not sub.expires_at:
+                raise ValidationError({"effective_at": "Your plan isn't running — choose the new package when you renew."})
+            effective = sub.expires_at
+            request_package = new.pk
+        else:
+            request_package = request.data.get("package")
+        s = ScheduledChangeSerializer(data={"subscription": sub.pk, "new_package": request_package,
+                                            "effective_at": effective,
                                             "note": request.data.get("note", "")})
         s.is_valid(raise_exception=True)
         if s.validated_data["effective_at"] <= timezone.now():
@@ -227,8 +238,8 @@ class SubscriptionViewSet(NetPilotViewSet):
     def manual_activate(self, request, pk=None):
         """Activate without payment (e.g. trial, goodwill). Requires both subscription and financial adjustment rights."""
         self.require("subscriptions.manage")
-        if not request.user.has_code("finance.adjust"):
-            raise PermissionDenied("Activating without payment requires finance.adjust.")
+        if request.user.role not in ("super_admin", "isp_owner"):  # internet without payment: the owner decides
+            raise PermissionDenied("Only the owner can activate a plan without payment.")
         reason = request.data.get("reason", "").strip()
         if not reason:
             raise ValidationError({"reason": "A reason is required for manual activation."})

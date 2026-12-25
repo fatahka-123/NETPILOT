@@ -84,6 +84,9 @@ def test_free_activation_is_capped_for_staff_and_alerts_the_owner(manager):
     r = c.post(f"{A}/subscriptions/subscriptions/{sub.pk}/manual_activate/", {"reason": "friend", "days": 365}, format="json")
     assert r.status_code == 403
     r = c.post(f"{A}/subscriptions/subscriptions/{sub.pk}/manual_activate/", {"reason": "goodwill after outage", "days": 7}, format="json")
+    assert r.status_code == 403  # internet without payment is the owner's decision only (Dec 2026 audit)
+    r = login("owner@demo.netpilot.co.ke").post(f"{A}/subscriptions/subscriptions/{sub.pk}/manual_activate/",
+                                                {"reason": "goodwill after outage", "days": 7}, format="json")
     assert r.status_code == 200, r.content
     a = alerts("subscription.manual_activate").get()
     assert a.severity == "critical" and "goodwill after outage" in a.detail
@@ -105,9 +108,11 @@ def test_staff_credit_has_a_limit(seeded):
     fin = login("finance@demo.netpilot.co.ke")
     cust = Customer.objects.first()
     assert fin.post(f"{A}/payments/wallet/adjust/", {"customer": cust.pk, "amount": "20000", "reason": "x"}, format="json").status_code == 403
-    assert fin.post(f"{A}/payments/wallet/adjust/", {"customer": cust.pk, "amount": "500", "reason": "late install"}, format="json").status_code == 201
-    assert alerts("wallet.credit").filter(severity="warning").exists()
+    # Adding credit is the owner's decision only (Dec 2026 audit): staff can't add any, however small.
+    assert fin.post(f"{A}/payments/wallet/adjust/", {"customer": cust.pk, "amount": "500", "reason": "late install"}, format="json").status_code == 403
     owner = login("owner@demo.netpilot.co.ke")
+    assert owner.post(f"{A}/payments/wallet/adjust/", {"customer": cust.pk, "amount": "500", "reason": "late install"}, format="json").status_code == 201
+    assert alerts("wallet.credit").exists()
     assert owner.post(f"{A}/payments/wallet/adjust/", {"customer": cust.pk, "amount": "20000", "reason": "settlement"}, format="json").status_code == 201
     assert alerts("wallet.credit").filter(severity="critical").exists()
 

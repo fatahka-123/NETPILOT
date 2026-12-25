@@ -162,7 +162,9 @@ def process_expirations():
 
     for change in ScheduledChange.objects.filter(status="scheduled", effective_at__lte=now).select_related("subscription"):
         try:
-            change_package(change.subscription, change.new_package, actor=change.requested_by, prorate=False)
+            # Fair either way: at renewal there's (almost) no paid time left; earlier, the remaining paid value is converted
+            # to time on the new package — a faster plan never comes free.
+            change_package(change.subscription, change.new_package, actor=change.requested_by, prorate=True)
             change.status = "applied"
         except Exception as exc:  # noqa: BLE001
             change.status = "failed"

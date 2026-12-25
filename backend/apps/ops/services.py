@@ -464,8 +464,8 @@ def apply_compensation(run, by):
         raise ValidationError("Already applied.")
     if run.status == "dismissed":
         raise ValidationError("This compensation was dismissed. Make a new one if it's needed after all.")
-    if not (by.has_code("subscriptions.manage") or is_owner(by)):
-        raise PermissionDenied("You can't add time to customers' plans.")
+    if not is_owner(by):  # added minutes are internet time nobody paid for: the owner decides
+        raise PermissionDenied("Only the owner can add compensation time to customers' plans.")
     outage_minutes = int((run.outage_end - run.outage_start).total_seconds() // 60)
     if run.minutes <= 0 or run.minutes > max(60, outage_minutes + 60) or run.minutes > 4320:
         raise ValidationError(f"Compensation can't be more than the outage itself (+1 hour), and at most 3 days. "
@@ -737,8 +737,8 @@ def bulk_apply(kind, filters, params, reason, by):
         raise ValidationError("Say why (it's recorded).")
     if kind == "expiry" and not is_owner(by):  # a later end date is internet time without payment
         raise PermissionDenied("Only the owner can change expiry dates in bulk.")
-    if kind == "plan" and not by.has_code("subscriptions.manage"):
-        raise PermissionDenied()
+    if kind == "plan" and not is_owner(by):  # a faster plan is extra speed nobody paid for yet: the owner decides
+        raise PermissionDenied("Only the owner can move customers to another plan in bulk.")
     if kind == "router" and not by.has_code("network.manage"):
         raise PermissionDenied()
     ctx = _bulk_ctx(kind, params, strict=True)

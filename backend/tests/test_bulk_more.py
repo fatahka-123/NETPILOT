@@ -122,21 +122,24 @@ def test_schedule_runs_once_at_its_time(seeded, phone):
 
 
 def test_schedule_cancel_and_permission_rechecked(seeded, phone):
-    owner, ops = login(OWNER), login(OPS)
+    owner, noc = login(OWNER), login(NOC)
     s = _sub()
+    src = s.pppoe.router if getattr(s, "pppoe", None) and s.pppoe.router_id else s.router
+    dest = Router.objects.create(name="Night router", host="10.66.0.5", is_demo=True)
     later = timezone.localtime(timezone.now() + timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M")
-    sid = ops.post(f"{O}/bulk/plan/", {"plan": s.package_id, "params": {"plan": _target(s).pk}, "reason": "ops scheduled it", "run_at": later},
-                   format="json").json()["scheduled"]
-    assert login(NOC).post(f"{O}/bulk-scheduled/{sid}/cancel/").status_code == 403
+    body = {"router": src.pk, "params": {"router": dest.pk}, "reason": "noc scheduled a move", "run_at": later}
+    assert login(OPS).post(f"{O}/bulk/plan/", {"plan": s.package_id, "params": {"plan": _target(s).pk}, "reason": "ops plan move",
+                                               "run_at": later}, format="json").status_code == 403  # plan moves: owner only
+    sid = noc.post(f"{O}/bulk/router/", body, format="json").json()["scheduled"]
+    assert login("tech@demo.netpilot.co.ke").post(f"{O}/bulk-scheduled/{sid}/cancel/").status_code == 403
     assert owner.get(f"{O}/bulk-scheduled/?status=waiting").json()["count"] == 1
     assert owner.post(f"{O}/bulk-scheduled/{sid}/cancel/").status_code == 200
     assert bulk_more.run_due(timezone.now() + timedelta(hours=3)) == 0
     # permission is checked again at run time
-    sid2 = ops.post(f"{O}/bulk/plan/", {"plan": s.package_id, "params": {"plan": _target(s).pk}, "reason": "ops scheduled again", "run_at": later},
-                    format="json").json()["scheduled"]
+    sid2 = noc.post(f"{O}/bulk/router/", body, format="json").json()["scheduled"]
     from apps.accounts.models import User
 
-    User.objects.filter(email=OPS).update(is_active=False)
+    User.objects.filter(email=NOC).update(is_active=False)
     bulk_more.run_due(timezone.now() + timedelta(hours=3))
     assert ScheduledBulkChange.objects.get(pk=sid2).status == "failed" and "failed" in phone[-1][0]
     assert owner.post(f"{O}/bulk-scheduled/", {"kind": "plan"}, format="json").status_code == 400
@@ -294,7 +297,7 @@ def test_makegood_blocks_compensation_for_same_outage(seeded):
     from apps.accounts.models import User
 
     with pytest.raises(Exception) as e:
-        services.apply_compensation(run, User.objects.get(email=OPS))
+        services.apply_compensation(run, User.objects.get(email=OWNER))
     assert "already paid back" in str(e.value)
     run.refresh_from_db()
     assert run.status != "applied"
@@ -307,3 +310,18 @@ def test_auto_credit_blocks_makegood(seeded):
     second = _incident(s)  # same router, overlapping time: the same outage logged twice
     prev = owner.post(f"{O}/bulk/makegood/", {"incident": second.pk, "days": 1, "preview": True}, format="json").json()
     assert first.reference in prev["blocked"]
+
+
+def test_ops_cant_add_time_or_move_plans_in_bulk(seeded):
+    from apps.accounts.models import User
+    from apps.ops import services
+    from apps.ops.models import CompensationRun
+
+    s = _sub()
+    r = login(OPS).post(f"{O}/bulk/plan/", {"plan": s.package_id, "params": {"plan": _target(s).pk}, "reason": "ops plan move"}, format="json")
+    assert r.status_code == 403 and "owner" in str(r.content)
+    run = CompensationRun.objects.create(outage_start=timezone.now() - timedelta(hours=2), outage_end=timezone.now() - timedelta(hours=1),
+                                         minutes=60, reason="ops adds an hour")
+    with pytest.raises(Exception) as e:
+        services.apply_compensation(run, User.objects.get(email=OPS))
+    assert "owner" in str(e.value)

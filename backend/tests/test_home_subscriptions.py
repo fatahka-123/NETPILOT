@@ -191,7 +191,15 @@ def test_renewing_with_a_booked_downgrade_charges_the_new_price(seeded):
 
 
 def test_cancel_and_take_free_days_cannot_be_repeated(seeded):
+    from apps.customers.models import Customer
+    from apps.payments.models import Payment
+
     sub = _home_sub(days_left=5)
+    # The offer is only for real, paying customers (30+ days, 2+ real payments) — see test_fraud_audit.
+    Customer.objects.filter(pk=sub.customer_id).update(created_at=timezone.now() - timedelta(days=90))
+    for i in range(2):
+        Payment.objects.create(customer=sub.customer, amount=Decimal("500"), method="mpesa_stk", purpose="renewal",
+                               status="completed", reference=f"RETOK{i}")
     cust = login("customer@demo.netpilot.co.ke")
     req = cust.post(f"{S}/{sub.id}/cancel/", {"reason": "price"}, format="json").json()
     again = cust.post(f"{S}/{sub.id}/cancel/", {"reason": "price"}, format="json").json()

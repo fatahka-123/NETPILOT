@@ -109,7 +109,7 @@ function BulkEdit({ kind }: { kind: EditKind }) {
   const [stamp, setStamp] = useState(0);
   const cfg = EDIT[kind];
   const owner = OWNER.includes(user?.role || "");
-  const blocked = kind === "expiry" && !owner;
+  const blocked = (kind === "expiry" || kind === "plan") && !owner;
   const later = f.when === "later";
   const runPast = later && (!f.run_at || new Date(f.run_at).getTime() < Date.now() + 5 * 60000);
   const body = () => ({ ...(byList ? { accounts: f.accounts } : { service_type: f.service_type, router: f.router, plan: f.plan, area: f.area }), reason: f.reason,
@@ -148,7 +148,7 @@ function BulkEdit({ kind }: { kind: EditKind }) {
   const set = (k: string, v: string) => { setF({ ...f, [k]: v }); setPrev(null); };
   return (
     <Shell title={cfg.title} note={<><Scheduled kind={cfg.kind} stamp={stamp} /><History kind={cfg.kind} stamp={stamp} /></>}>
-      {blocked && <Alert tone="warning">Only the owner can change expiry dates in bulk (a later date gives free internet time).</Alert>}
+      {blocked && <Alert tone="warning">{kind === "plan" ? "Only the owner can move customers to another plan in bulk (a faster plan is extra speed nobody paid for yet)." : "Only the owner can change expiry dates in bulk (a later date gives free internet time)."} You can still look at who would change.</Alert>}
       {kind === "plan" && <>
         <Field label="Current Plan" hint="Leave on All only if you really mean every plan"><Select value={f.plan} onChange={(e) => set("plan", e.target.value)} options={[{ value: "", label: "All" }, ...plans]} /></Field>
         <Field label="New Plan"><Select value={f.new_plan} onChange={(e) => set("new_plan", e.target.value)} options={[{ value: "", label: "Select New Plan" }, ...plans]} /></Field>

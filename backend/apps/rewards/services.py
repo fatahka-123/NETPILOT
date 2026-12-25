@@ -128,6 +128,10 @@ def record_referral_signup(code, new_customer):
 
 
 def award_for_renewal(customer, payment):
+    if getattr(payment, "method", "") == "wallet":
+        # Paid with NetPilot credit: no new points and no referral reward — otherwise credit could buy points that buy
+        # credit, or a referral could "qualify" without anyone paying real money. (Demo payments can't happen live.)
+        return
     mult, _ = _active_campaign_multiplier()
     for rule in RewardRule.objects.filter(event="renewal", is_active=True, min_amount__lte=payment.amount):
         _apply_rule(rule, customer, f"renewal:{payment.pk}:{rule.pk}", f"Renewal {payment.reference}", payment.amount, mult)
@@ -202,6 +206,8 @@ def retention_offer_for(subscription):
     if CancellationRequest.objects.filter(subscription__customer=subscription.customer, status="retained",
                                           updated_at__gte=timezone.now() - timedelta(days=180)).exists():
         return ""
+    if not retention_eligible(subscription):
+        return ""
     months = (timezone.now() - subscription.customer.created_at).days // 30
     if months >= 6:
         return "Loyal customer offer: 7 free days added to your plan if you stay."
@@ -210,14 +216,47 @@ def retention_offer_for(subscription):
     return "Stay with us: 3 free days added to your plan."
 
 
-def apply_retention_offer(cancel_request):
+def retention_eligible(subscription):
+    """Free days to stay are only for real, paying customers: plan running now, a customer for 30+ days, and at least
+    two real payments (M-Pesa, cash or bank — not credit). Stops "sign up, pay once, ask to cancel, take free days"."""
+    from apps.payments.models import Payment
+
+    now = timezone.now()
+    if subscription.status != "active" or not subscription.expires_at or subscription.expires_at <= now:
+        return False
+    if (now - subscription.customer.created_at).days < 30:
+        return False
+    real = Payment.objects.filter(customer=subscription.customer, status="completed", is_demo=False).exclude(method="wallet").count()
+    return real >= 2
+
+
+def retention_minutes(cancel_request):
+    """3 or 7 days, but never more than one period of the customer's own plan (a daily plan gets 1 day, hourly 1 hour)."""
     sub = cancel_request.subscription
     days = 7 if "7 free days" in cancel_request.retention_offer else 3
+    return min(days * 1440, sub.package.service_minutes or 1440)
+
+
+def apply_retention_offer(cancel_request):
+    sub = cancel_request.subscription
+    if not retention_eligible(sub):
+        from rest_framework.exceptions import ValidationError
+
+        raise ValidationError("This offer is no longer available for this plan.")
+    minutes = retention_minutes(cancel_request)
+    days = round(minutes / 1440, 2)
     key = f"retention:{cancel_request.pk}"
     if PointsTransaction.objects.filter(idempotency_key=key).exists():
         return
     if sub.expires_at:
-        type(sub).objects.filter(pk=sub.pk).update(expires_at=sub.expires_at + timedelta(days=days))
+        type(sub).objects.filter(pk=sub.pk).update(expires_at=sub.expires_at + timedelta(minutes=minutes))
+        try:
+            from apps.network.provisioning import refresh_paid_time
+
+            sub.refresh_from_db()
+            refresh_paid_time(sub)
+        except Exception:  # noqa: BLE001 — the 2-minute network check catches up
+            pass
     PointsTransaction.objects.create(customer=sub.customer, points=0, reason=f"Retention offer: +{days} days", idempotency_key=key)
     audit("rewards.retention_offer_applied", target=sub, metadata={"days": days})
 

@@ -225,6 +225,20 @@ class RouterViewSet(NetworkViewSet):
             return response.Response({"ok": False, "error": str(exc)})
 
     @decorators.action(detail=True, methods=["get"])
+    def lockdown_script(self, request, pk=None):
+        """Close the router's admin to customers (paid or not) — no secrets in it."""
+        from django.http import HttpResponse
+
+        from .router_setup import lockdown_script
+
+        if not request.user.has_code("network.manage"):
+            raise PermissionDenied("Only network managers can download router scripts.")
+        router = self.get_object()
+        resp = HttpResponse(lockdown_script(router), content_type="text/plain; charset=utf-8")
+        resp["Content-Disposition"] = f'attachment; filename="netpilot-lockdown-{router.pk}.rsc"'
+        return resp
+
+    @decorators.action(detail=True, methods=["get"])
     def setup_script(self, request, pk=None):
         """RouterOS commands that set this router up end to end (Starlink WAN, RADIUS tunnel, PPPoE). No secrets."""
         from django.http import HttpResponse

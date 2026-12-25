@@ -311,7 +311,8 @@ export function PlanOptions({ mode }: { mode: "schedule" | "apps" }) {
 function DraftedCompensations({ onDone }: { onDone: () => void }) {
   const toast = useToast();
   const { can, user } = useAuth();
-  const decide = can("subscriptions.manage") || ["super_admin", "isp_owner"].includes(user?.role || "");
+  const owner = ["super_admin", "isp_owner"].includes(user?.role || "");
+  const decide = can("subscriptions.manage") || owner;  // dismiss: managers; add the time: the owner only
   const { data, reload } = useApi<any>("/ops/compensations/?status=preview&drafted_automatically=true&page_size=50");
   const rows: any[] = data?.results || [];
   const [open, setOpen] = useState<number | null>(null);
@@ -327,7 +328,7 @@ function DraftedCompensations({ onDone }: { onDone: () => void }) {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div><p className="text-sm font-semibold">{r.reason}</p>
               <p className="text-xs text-slate-500">+{r.minutes} min for {r.affected_count} customers · <button className="link" onClick={() => setOpen(open === r.id ? null : r.id)}>{open === r.id ? "hide" : "see who"}</button></p></div>
-            {decide ? <div className="flex gap-2"><Button size="sm" onClick={() => act(r, "apply")}>Approve — add the time</Button><Button size="sm" variant="outline" onClick={() => act(r, "dismiss")}>Dismiss</Button></div>
+            {decide ? <div className="flex items-center gap-2">{owner ? <Button size="sm" onClick={() => act(r, "apply")}>Approve — add the time</Button> : <Badge tone="amber">Waiting for the owner</Badge>}<Button size="sm" variant="outline" onClick={() => act(r, "dismiss")}>Dismiss</Button></div>
               : <Badge tone="amber">Waiting for the owner</Badge>}
           </div>
           {open === r.id && <ul className="mt-2 grid gap-1 text-xs text-slate-600 sm:grid-cols-2">{(r.affected || []).map((a: any, i: number) => <li key={i}>{a.who} · {a.plan}</li>)}</ul>}
@@ -339,6 +340,8 @@ function DraftedCompensations({ onDone }: { onDone: () => void }) {
 
 export function Compensate() {
   const toast = useToast();
+  const { user } = useAuth();
+  const owner = ["super_admin", "isp_owner"].includes(user?.role || "");
   const routers = useApi<any>("/network/router-choices/");
   const [f, setF] = useState<any>({ service_type: "all", minutes: 60 });
   const [run, setRun] = useState<any>(null);
@@ -367,9 +370,9 @@ export function Compensate() {
           <Button size="sm" variant="outline" onClick={() => quick(24)}>Last 24 hours</Button><Button onClick={preview} disabled={!f.outage_start || !f.outage_end || (f.reason || "").trim().length < 3}>Preview who's affected</Button>
           {(!f.outage_start || !f.outage_end || (f.reason || "").trim().length < 3) && <span className="self-center text-xs text-slate-500">Fill in when it started and ended (or tap Last 1 hour…) and the reason.</span>}</div>
       </Card>
-      {run && <Card title={`2. ${run.affected_count} affected`} action={run.status === "preview" && <Button onClick={async () => {
+      {run && <Card title={`2. ${run.affected_count} affected`} action={run.status === "preview" && (!owner ? <Badge tone="amber">Only the owner can add the time</Badge> : <Button onClick={async () => {
         if (!(await confirmAction(`Add ${run.minutes} minutes to ${run.affected_count} plans/codes?`))) return;
-        try { setRun(await post(`/ops/compensations/${run.id}/apply/`)); toast("Time added", "success"); setK(k + 1); } catch (e) { toast(err(e), "error"); } }}>Add the time</Button>}>
+        try { setRun(await post(`/ops/compensations/${run.id}/apply/`)); toast("Time added", "success"); setK(k + 1); } catch (e) { toast(err(e), "error"); } }}>Add the time</Button>)}>
         {run.status === "applied" && <Alert tone="success" className="mb-3">Done — {run.affected_count} customers got {run.minutes} minutes.</Alert>}
         {run.skipped?.length > 0 && <Alert tone="info" className="mb-3">Skipped routers offline for more than {run.skip_offline_days} day(s): {run.skipped.join(", ")}.</Alert>}
         <Table rows={run.affected.map((a: any, i: number) => ({ ...a, id: i }))} empty="Nobody was affected." columns={[{ key: "who", label: "Customer / code" }, { key: "type", label: "Type" }, { key: "plan", label: "Plan" }, { key: "router", label: "Router" }, dateCol("expires_at", "Currently ends")]} />

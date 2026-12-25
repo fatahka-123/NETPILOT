@@ -333,6 +333,16 @@ def _alert_review(pay, reason):
     transaction.on_commit(lambda: notify_staff("payments.manage", "payment_review", {"reference": ref, "reason": reason},
                                                channels=("in_app", "email")))
 
+    def phone():  # a reused receipt or a wrong amount may be fraud: the owner's phone hears about it too
+        try:
+            from apps.core.alerts import notify_owner
+
+            notify_owner(f"Payment needs checking: {ref}", reason[:300], priority="high", tags="warning")
+        except Exception:  # noqa: BLE001
+            logger.exception("owner phone alert for %s", ref)
+
+    transaction.on_commit(phone)
+
 
 def _whatsapp_update(pay):
     pid = pay.pk
