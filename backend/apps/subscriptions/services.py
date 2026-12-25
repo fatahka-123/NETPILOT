@@ -326,6 +326,11 @@ def apply_outage_credits(incident):
 
     if BulkChange.objects.filter(kind="makegood", filters__incident=incident.pk, undone_at__isnull=True).exists():
         return 0  # the owner already gave make-good days for this outage: never time twice
+    from apps.ops.services import outage_already_paid
+
+    if outage_already_paid(incident.started_at, incident.resolved_at, list(incident.affected_routers.values_list("id", flat=True)),
+                           skip_incident=incident.pk):
+        return 0  # a compensation run or another credit already paid this outage back
     policy = SystemSetting.get("subscriptions.outage_credit", {"min_hours": 4, "credit_ratio": 1.0}) or {}
     duration_h = (incident.resolved_at - incident.started_at).total_seconds() / 3600
     if duration_h < policy.get("min_hours", 4):

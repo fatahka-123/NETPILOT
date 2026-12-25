@@ -256,3 +256,54 @@ def test_makegood_refuses_planned_and_already_credited(seeded):
     assert "already" in owner.post(f"{O}/bulk/makegood/", {"incident": credited.pk, "days": 1, "preview": True}, format="json").json()["blocked"]
     lst = owner.get(f"{O}/bulk/makegood/").json()["results"]
     assert planned.pk not in [x["id"] for x in lst] and credited.pk in [x["id"] for x in lst]
+
+
+# ---------------------------------------------------------------------------------------------------- one outage, paid once
+def _router_of(s):
+    return s.pppoe.router if getattr(s, "pppoe", None) and s.pppoe.router_id else s.router
+
+
+def test_compensation_blocks_makegood_and_auto_credit(seeded):
+    from apps.ops.models import CompensationRun
+    from apps.subscriptions.services import apply_outage_credits
+
+    owner = login(OWNER)
+    s = _sub()
+    inc = _incident(s)
+    CompensationRun.objects.create(outage_start=inc.started_at, outage_end=timezone.now(), router=_router_of(s), minutes=300,
+                                   reason="Tower down, ops compensated", status="applied")
+    prev = owner.post(f"{O}/bulk/makegood/", {"incident": inc.pk, "days": 1, "preview": True}, format="json").json()
+    assert "already paid back" in prev["blocked"]
+    old = Subscription.objects.get(pk=s.pk).expires_at
+    inc.status, inc.resolved_at = "resolved", timezone.now()
+    inc.save()
+    assert apply_outage_credits(inc) == 0
+    assert Subscription.objects.get(pk=s.pk).expires_at == old
+
+
+def test_makegood_blocks_compensation_for_same_outage(seeded):
+    from apps.ops import services
+    from apps.ops.models import CompensationRun
+
+    owner = login(OWNER)
+    s = _sub()
+    inc = _incident(s)
+    assert owner.post(f"{O}/bulk/makegood/", {"incident": inc.pk, "days": 1, "reason": "made good by owner"}, format="json").status_code == 200
+    run = CompensationRun.objects.create(outage_start=inc.started_at + timedelta(minutes=10), outage_end=timezone.now(), router=_router_of(s),
+                                         minutes=120, reason="Ops tries again for the same outage")
+    from apps.accounts.models import User
+
+    with pytest.raises(Exception) as e:
+        services.apply_compensation(run, User.objects.get(email=OPS))
+    assert "already paid back" in str(e.value)
+    run.refresh_from_db()
+    assert run.status != "applied"
+
+
+def test_auto_credit_blocks_makegood(seeded):
+    owner = login(OWNER)
+    s = _sub()
+    first = _incident(s, service_credit_applied=True)
+    second = _incident(s)  # same router, overlapping time: the same outage logged twice
+    prev = owner.post(f"{O}/bulk/makegood/", {"incident": second.pk, "days": 1, "preview": True}, format="json").json()
+    assert first.reference in prev["blocked"]

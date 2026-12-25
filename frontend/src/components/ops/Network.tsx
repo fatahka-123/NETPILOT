@@ -345,7 +345,7 @@ function AcsCareSettings() {
   return (<Card className="mt-4 space-y-3 p-5">
     <h3 className="font-semibold">New routers, customers &amp; signal</h3>
     {tick("welcome_link", <>Link each new router to its customer automatically (same serial as their fibre box or equipment record)</>)}
-    {tick("welcome_setup", <>Also put the customer&apos;s PPPoE login on a new router, so their internet works straight away <span className="text-slate-500">(owner only; never changes their plan or price)</span></>, owner)}
+    {tick("welcome_setup", <>Also put the customer&apos;s PPPoE login on a new router, so their internet works straight away <span className="text-slate-500">(owner only; never changes their plan or price). Leave this off unless only your own routers can reach GenieACS — a router that copies a customer&apos;s serial number would be given that customer&apos;s login. The “Set up from account” button is the safer way.</span></>, owner)}
     {tick("self_wifi", <>Customers can change their own Wi-Fi name and password in their portal (up to 5 times a day)</>)}
     <label className="flex flex-wrap items-center gap-2 text-sm"><input type="checkbox" disabled={!manage} checked={!!v.weak_alert} onChange={(e) => setF({ ...v, weak_alert: e.target.checked })} />
       Monday phone list of routers whose signal dropped <Input aria-label="Signal drop dB" type="number" step="0.5" min={1} max={10} disabled={!manage} className="w-20" value={v.weak_drop_db} onChange={(e) => setF({ ...v, weak_drop_db: e.target.value })} /> dB or more in a week</label>

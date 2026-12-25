@@ -210,8 +210,14 @@ def makegood_preview(incident, days):
     for s in incident_subs(incident):
         new = (s.expires_at or timezone.now()) + timedelta(days=days)
         rows.append({"id": s.pk, "who": str(s.customer), "plan": s.package.name, "expires_at": s.expires_at, "new_expires_at": new})
+    from .services import outage_already_paid
+
     blocked = ""
-    if incident.service_credit_applied:
+    paid = outage_already_paid(incident.started_at, incident.resolved_at, list(incident.affected_routers.values_list("id", flat=True)),
+                               skip_incident=incident.pk)
+    if paid:
+        blocked = f"This outage was already paid back: {paid}. Customers are never given time twice."
+    elif incident.service_credit_applied:
         blocked = "These customers were already given time for this outage (automatic credit or an earlier make-good)."
     elif incident.is_planned:
         blocked = "This was planned maintenance."

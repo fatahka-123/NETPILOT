@@ -407,6 +407,37 @@ def preview_compensation(run):
     return run
 
 
+def outage_already_paid(start, end, router_ids=None, skip_run=None, skip_incident=None):
+    """Has time already been given back for an outage overlapping start..end on these routers — by a compensation run,
+    the automatic outage credit, or make-good days? Returns a short description, or "". One outage is paid once."""
+    from django.db.models import Q
+
+    from apps.network.models import NetworkIncident
+
+    from .models import BulkChange, CompensationRun
+
+    end = end or timezone.now()
+    ids = [int(i) for i in (router_ids or []) if i]
+    runs = CompensationRun.objects.filter(status="applied", outage_start__lt=end, outage_end__gt=start)
+    if skip_run:
+        runs = runs.exclude(pk=skip_run)
+    if ids:
+        runs = runs.filter(Q(router__isnull=True) | Q(router_id__in=ids))
+    run = runs.order_by("-applied_at").first()
+    if run:
+        return f"compensation “{run.reason}” (+{run.minutes} min)"
+    incs = (NetworkIncident.objects.filter(started_at__lt=end, is_planned=False)
+            .filter(Q(resolved_at__isnull=True) | Q(resolved_at__gt=start)))
+    if skip_incident:
+        incs = incs.exclude(pk=skip_incident)
+    if ids:
+        incs = incs.filter(affected_routers__in=ids).distinct()
+    for inc in incs:
+        if inc.service_credit_applied or BulkChange.objects.filter(kind="makegood", filters__incident=inc.pk, undone_at__isnull=True).exists():
+            return f"time already given for outage {inc.reference} ({inc.title})"
+    return ""
+
+
 def already_compensated(run):
     """An applied compensation for the same time, the same routers and the same kind of customers (so nobody is paid twice
     for one outage, whether by hand or from a draft)."""
@@ -446,6 +477,9 @@ def apply_compensation(run, by):
         when = timezone.localtime(dup.applied_at or dup.created_at)
         raise ValidationError(f"These customers were already compensated for this time: \"{dup.reason}\" "
                               f"(+{dup.minutes} min, {when:%d %b %H:%M}). Nobody is paid twice for one outage.")
+    paid = outage_already_paid(run.outage_start, run.outage_end, [run.router_id] if run.router_id else None, skip_run=run.pk)
+    if paid:
+        raise ValidationError(f"This outage was already paid back: {paid}. Nobody is paid twice for one outage.")
     rows = _comp_targets(run)
     add = timedelta(minutes=run.minutes)
     now = timezone.now()
