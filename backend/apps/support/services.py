@@ -62,7 +62,7 @@ def open_ticket(*, customer, subject, description, category="other", priority="n
 
         notify(customer.user, "ticket_update", {"number": t.number, "status": "received",
                                                 "message": f"Linked to ongoing incident {incident.reference}." if incident else ""},
-               channels=["in_app", "sms", "push"])
+               channels=["in_app", "whatsapp", "push"])
     audit("support.ticket_opened", target=t, actor=author)
     return t
 
@@ -97,7 +97,7 @@ def add_message(ticket, author, body, internal=False, is_ai=False):
         from apps.notifications.services import notify
 
         notify(ticket.customer.user, "ticket_update", {"number": ticket.number, "status": ticket.get_status_display(),
-                                                       "message": body[:120]}, channels=["in_app", "sms", "push"])
+                                                       "message": body[:120]}, channels=["in_app", "whatsapp", "push"])
     return msg
 
 
@@ -110,7 +110,7 @@ def resolve_ticket(ticket, actor, summary):
         from apps.notifications.services import notify
 
         notify(ticket.customer.user, "ticket_update", {"number": ticket.number, "status": "resolved",
-                                                       "message": "Please rate our support in the portal."})
+                                                       "message": "Please rate our support in the portal."}, channels=["in_app", "whatsapp", "push"])
     audit("support.ticket_resolved", target=ticket, actor=actor)
 
 
@@ -138,8 +138,8 @@ def create_work_order(*, work_type, title, customer=None, location=None, ticket=
         from apps.notifications.services import notify
 
         notify(customer.user, "technician_appointment", {"technician": technician.get_full_name(), "job": title,
-                                                         "when": timezone.localtime(scheduled_start).strftime("%a %d %b %H:%M")})
-        notify(technician, "generic", {"title": f"New job {wo.number}", "body": title}, channels=["in_app", "sms", "push"])
+                                                         "when": timezone.localtime(scheduled_start).strftime("%a %d %b %H:%M")}, channels=["in_app", "whatsapp", "push"])
+        notify(technician, "generic", {"title": f"New job {wo.number}", "body": title}, channels=["in_app", "whatsapp", "push"])
     return wo
 
 
@@ -155,9 +155,9 @@ def installation_closed(req, reason, by=None):
         wo.save(update_fields=["status"])
         if wo.technician_id:
             notify(wo.technician, "generic", {"title": f"Job cancelled {wo.number}", "body": f"{wo.title}: {reason}"},
-                   channels=["in_app", "sms", "push"])
+                   channels=["in_app", "whatsapp", "push"])
     if req.customer_id and getattr(by, "pk", None) != req.customer.user_id:
-        notify(req.customer.user, "generic", {"title": f"Installation {req.number}", "body": reason}, channels=["in_app", "sms", "push"])
+        notify(req.customer.user, "generic", {"title": f"Installation {req.number}", "body": reason}, channels=["in_app", "whatsapp", "push"])
     sub = req.subscription
     if sub is not None:
         from apps.payments.models import Payment
@@ -208,7 +208,7 @@ def submit_installation(customer, location, package=None, preferred_date=None, n
         customer.save(update_fields=["status"])
     from apps.notifications.services import notify, notify_staff
 
-    notify(customer.user, "installation_update", {"number": req.number, "status": "received", "message": ""})
+    notify(customer.user, "installation_update", {"number": req.number, "status": "received", "message": ""}, channels=["in_app", "whatsapp", "push"])
     notify_staff("fieldops.manage", "generic", {"title": f"New installation request {req.number}", "body": str(location)})
     return req
 
@@ -253,7 +253,7 @@ def complete_work_order(wo, actor, report, signature_name=""):
 
             message = ("Your connection is installed and your internet is now live — enjoy!" if went_live and not needs_payment
                        else "Your connection is installed. Pay via M-Pesa in the portal to go live.")
-            notify(c.user, "installation_update", {"number": inst.number, "status": "completed", "message": message})
+            notify(c.user, "installation_update", {"number": inst.number, "status": "completed", "message": message}, channels=["in_app", "whatsapp", "push"])
         elif wo.work_type == "site_survey":
             inst.status = "approved" if wo.signal_readings.get("feasible", True) else "not_feasible"
             inst.save()

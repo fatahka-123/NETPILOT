@@ -1,4 +1,5 @@
 "use client";
+import { TICKET_CATEGORY } from "@/lib/support";
 import { Bars, Lines } from "@/components/Charts";
 import { Card, Loading, PageHeader, Stat, Table, ErrorState } from "@/components/ui";
 import { useApi } from "@/lib/hooks";
@@ -22,7 +23,7 @@ export default function SupportAnalytics() {
         <Stat icon={Smile} label="Customer satisfaction" value={s.csat ? `${s.csat.toFixed(2)}/5` : "—"} tone="green" />
       </div>
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
-        <Card title="Common complaints"><Bars data={s.by_category.map((c: any) => ({ name: c.category, n: c.n }))} x="name" y="n" /></Card>
+        <Card title="Common complaints"><Bars data={s.by_category.map((c: any) => ({ name: TICKET_CATEGORY[c.category] || c.category, n: c.n }))} x="name" y="n" /></Card>
         <Card title="Satisfaction trend"><Lines data={s.csat_trend.map((w: any) => ({ week: String(w.week).slice(5, 10), avg: +(+w.avg).toFixed(2) }))} x="week" ys={[{ key: "avg", color: "#10B981", name: "CSAT" }]} /></Card>
         <Card title="Technician workload"><Table rows={data.technicians} columns={[{ key: "technician", label: "Technician" }, { key: "jobs_outstanding", label: "Outstanding" }, { key: "jobs_completed", label: "Completed" }, { key: "tickets_resolved", label: "Tickets resolved" }]} /></Card>
         <Card title="Installations & network complaints"><p className="text-sm">Installations completed: <b>{s.installations.completed}</b> · outstanding: <b>{s.installations.outstanding}</b></p><p className="mt-1 text-sm">Network-related tickets: <b>{s.network_related}</b></p>

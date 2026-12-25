@@ -84,7 +84,7 @@ function SupportInner() {
       const ids: number[] = [];
       for (const f of Array.from(files || [])) { const fd = new FormData(); fd.append("file", f); fd.append("purpose", "ticket"); ids.push((await upload("/core/attachments/", fd)).id); }
       const t = await post("/support/tickets/", { ...form, attachments: ids });
-      toast(`Ticket ${t.number} created`); setOpen(false); tickets.reload(); setView(t.id);
+      toast(t.merged ? `You already have ticket ${t.number} open for this — we added your message to it` : `Ticket ${t.number} created`); setOpen(false); tickets.reload(); setView(t.id);
     } catch (x: any) { toast(x.message, "error"); }
     setBusy(false);
   };

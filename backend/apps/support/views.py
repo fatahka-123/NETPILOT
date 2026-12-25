@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import decorators, parsers, response, views
@@ -62,6 +64,20 @@ class TicketViewSet(NetPilotViewSet):
             if not customer:
                 raise ValidationError("Customer account required.")
             d["channel"] = "portal"
+            if d.get("priority") == "urgent":
+                d["priority"] = "high"  # "urgent" is for staff to decide; customers can't jump the queue
+            # The same problem already reported and still open: add to that ticket instead of a duplicate.
+            same = (Ticket.objects.filter(customer=customer, category=d["category"], created_at__gte=timezone.now() - timedelta(days=3))
+                    .exclude(status__in=("resolved", "closed")).order_by("-created_at").first())
+            if same:
+                services.add_message(same, request.user, f"{d['subject']}\n\n{d['description']}".strip())
+                if d.get("attachments"):
+                    from apps.core.models import Attachment
+
+                    same.attachments.add(*Attachment.objects.filter(pk__in=d["attachments"], owner=request.user))
+                out = TicketSerializer(same, context={"request": request}).data
+                out["merged"] = True
+                return response.Response(out, status=200)
         sub = customer.subscriptions.filter(pk=d.get("subscription")).first() if d.get("subscription") else \
             customer.subscriptions.filter(status__in=["active", "grace", "suspended"]).first()
         report = None
@@ -98,7 +114,10 @@ class TicketViewSet(NetPilotViewSet):
         from apps.accounts.models import User
 
         t = self.get_object()
-        t.assigned_to = get_object_or_404(User, pk=request.data.get("user"), is_active=True)
+        who = get_object_or_404(User, pk=request.data.get("user"), is_active=True)
+        if not (who.is_staff_member and who.has_code("support.view")):
+            raise ValidationError({"user": "Tickets can only be given to staff who work on support."})
+        t.assigned_to = who
         t.status = "assigned" if t.status == "open" else t.status
         t.save()
         audit("support.ticket_assigned", target=t, metadata={"to": t.assigned_to_id})
@@ -163,8 +182,8 @@ class TicketViewSet(NetPilotViewSet):
         qs = self.filter_queryset(self.get_queryset())[:10000]
         return export(request, "tickets", "Support tickets",
                       ["Number", "Customer", "Category", "Priority", "Status", "Opened", "Resolved", "CSAT"],
-                      ((t.number, getattr(t.customer, "account_number", ""), t.category, t.priority, t.status, t.created_at,
-                        t.resolved_at, t.satisfaction_rating) for t in qs))
+                      ((t.number, getattr(t.customer, "account_number", ""), t.get_category_display(), t.get_priority_display(),
+                        t.get_status_display(), t.created_at, t.resolved_at, t.satisfaction_rating) for t in qs))
 
 
 class SLAPolicyViewSet(NetPilotViewSet):
@@ -268,14 +287,24 @@ class InstallationRequestViewSet(NetPilotViewSet):
     def approve(self, request, pk=None):
         self.require("fieldops.manage")
         req = self.get_object()
-        req.status, req.approved_by = "approved", request.user
         if "installation_fee" in request.data:
-            req.installation_fee = request.data["installation_fee"]
+            from decimal import Decimal, InvalidOperation
+
+            try:
+                fee = Decimal(str(request.data["installation_fee"]))
+            except (InvalidOperation, ValueError):
+                raise ValidationError({"installation_fee": "Enter the fee in KES."}) from None
+            if fee < 0:
+                raise ValidationError({"installation_fee": "The fee can't be negative."})
+            if fee < (req.installation_fee or 0) and request.user.role not in ("super_admin", "isp_owner"):
+                raise PermissionDenied("Only the owner can lower an installation fee (it's a discount).")
+            req.installation_fee = fee
+        req.status, req.approved_by = "approved", request.user
         req.save()
         audit("fieldops.installation_approved", target=req)
         from apps.notifications.services import notify
 
-        notify(req.customer.user, "installation_update", {"number": req.number, "status": "approved", "message": ""})
+        notify(req.customer.user, "installation_update", {"number": req.number, "status": "approved", "message": ""}, channels=["in_app", "whatsapp", "push"])
         return response.Response(InstallationRequestSerializer(req).data)
 
     @decorators.action(detail=True, methods=["post"])
@@ -417,7 +446,7 @@ class WorkOrderViewSet(NetPilotViewSet):
             from apps.notifications.services import notify
 
             try:
-                notify(tech, "generic", {"title": f"New job {wo.number}", "body": f"{label} for {name or phone} at {wo.area or 'site'}"})
+                notify(tech, "generic", {"title": f"New job {wo.number}", "body": f"{label} for {name or phone} at {wo.area or 'site'}"}, channels=["in_app", "whatsapp", "push"])
             except Exception:  # noqa: BLE001 — never lose the ticket because a message failed
                 pass
         audit("fieldops.ticket_created", target=wo, metadata={"type": kind})
@@ -460,7 +489,7 @@ class WorkOrderViewSet(NetPilotViewSet):
             tech = wo.technician.get_full_name() if wo.technician else "Our technician"
             notify(wo.customer.user, "generic", {"title": "Your technician is on the way",
                                                  "body": f"{tech} is on the way for {wo.title}. Please make sure someone is available."},
-                   channels=["in_app", "sms", "push"])
+                   channels=["in_app", "whatsapp", "push"])
         return response.Response(WorkOrderSerializer(wo).data)
 
     @decorators.action(detail=True, methods=["post"])
@@ -513,17 +542,19 @@ class WorkOrderViewSet(NetPilotViewSet):
         from apps.accounts.models import User
 
         wo = self.get_object()
-        wo.technician = get_object_or_404(User, pk=request.data.get("technician"), role="field_technician")
+        if wo.status in ("completed", "cancelled"):
+            raise ValidationError("This job is already finished — it can't be re-assigned.")
+        wo.technician = get_object_or_404(User, pk=request.data.get("technician"), role="field_technician", is_active=True)
         if request.data.get("scheduled_start"):
             wo.scheduled_start = parse_datetime(request.data["scheduled_start"])
         wo.status = "scheduled" if wo.scheduled_start else wo.status
         wo.save()
         from apps.notifications.services import notify
 
-        notify(wo.technician, "generic", {"title": f"Job assigned {wo.number}", "body": wo.title}, channels=["in_app", "sms", "push"])
+        notify(wo.technician, "generic", {"title": f"Job assigned {wo.number}", "body": wo.title}, channels=["in_app", "whatsapp", "push"])
         if wo.customer and wo.scheduled_start:
             notify(wo.customer.user, "technician_appointment", {"technician": wo.technician.get_full_name(), "job": wo.title,
-                                                                "when": timezone.localtime(wo.scheduled_start).strftime("%a %d %b %H:%M")})
+                                                                "when": timezone.localtime(wo.scheduled_start).strftime("%a %d %b %H:%M")}, channels=["in_app", "whatsapp", "push"])
         return response.Response(WorkOrderSerializer(wo).data)
 
     @decorators.action(detail=True, methods=["post"])
