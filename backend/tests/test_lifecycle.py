@@ -2,7 +2,7 @@
 import pytest
 from rest_framework.test import APIClient
 
-from .conftest import login, stk_callback
+from .conftest import login, stk_callback, prove_job
 
 
 @pytest.mark.django_db
@@ -40,7 +40,8 @@ def test_customer_lifecycle(seeded, settings):
     t = login("tech@demo.netpilot.co.ke")
     wo = t.get(f"/api/v1/support/work-orders/{wo_id}/").json()
     t.post(f"/api/v1/support/work-orders/{wo_id}/update_checklist/", {"checklist": [dict(i, done=True) for i in wo["checklist"]]}, format="json")
-    r = t.post(f"/api/v1/support/work-orders/{wo_id}/complete/", {"report": "Installed CPE, -58 dBm", "customer_signature_name": "New User"},
+    r = t.post(f"/api/v1/support/work-orders/{wo_id}/complete/", {"report": "Installed CPE, -58 dBm", "customer_signature_name": "New User",
+                                                                 "confirm_code": prove_job(wo_id)},
                format="json")
     assert r.status_code == 200, r.content
     # 8-9 customer subscribes & initiates M-Pesa (demo mode)

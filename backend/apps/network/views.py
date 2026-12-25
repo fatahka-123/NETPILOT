@@ -582,6 +582,9 @@ class NetworkIncidentViewSet(NetworkViewSet):
         inc = serializer.save(reference=monitoring.next_incident_reference())
         self._count(inc)
         audit("network.incident_open", category="network", target=inc)
+        from apps.support.desk import on_outage
+
+        on_outage(inc, True)
 
     def perform_update(self, serializer):
         self._count(serializer.save())
@@ -612,6 +615,9 @@ class NetworkIncidentViewSet(NetworkViewSet):
             from apps.subscriptions.services import apply_outage_credits
 
             apply_outage_credits(inc)
+            from apps.support.desk import on_outage
+
+            on_outage(inc, False)
         return response.Response(NetworkIncidentSerializer(inc).data)
 
     @decorators.action(detail=True, methods=["get"])

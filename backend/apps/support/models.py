@@ -143,6 +143,13 @@ class WorkOrder(TimeStampedModel):
     signal_readings = models.JSONField(default=dict, blank=True)
     customer_confirmed_at = models.DateTimeField(null=True, blank=True)
     customer_signature_name = models.CharField(max_length=120, blank=True)
+    # Proof the visit happened: the customer reads out a code sent to their phone (WhatsApp / app), or a manager closes
+    # the job with a recorded reason.
+    confirm_code_hash = models.CharField(max_length=128, blank=True)
+    confirm_code_sent_at = models.DateTimeField(null=True, blank=True)
+    confirm_code_sends = models.PositiveSmallIntegerField(default=0)
+    confirm_attempts = models.PositiveSmallIntegerField(default=0)
+    proof_override_reason = models.CharField(max_length=255, blank=True)
     fee = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     # Field ticket details (installations and faults, also for people not yet registered as customers)
     contact_name = models.CharField(max_length=120, blank=True)

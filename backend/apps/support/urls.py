@@ -10,4 +10,5 @@ router.register("chats", views.ChatSessionViewSet)
 router.register("installations", views.InstallationRequestViewSet)
 router.register("work-orders", views.WorkOrderViewSet)
 router.register("maintenance-schedules", views.MaintenanceScheduleViewSet)
-urlpatterns = [path("analytics/", views.SupportAnalyticsView.as_view())] + router.urls
+urlpatterns = [path("analytics/", views.SupportAnalyticsView.as_view()),
+               path("rate/<str:token>/", views.RateTicketView.as_view())] + router.urls

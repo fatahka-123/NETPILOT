@@ -1,3 +1,4 @@
+import logging
 from datetime import timedelta
 
 from django.db import transaction
@@ -7,6 +8,8 @@ from django.utils import timezone
 from apps.core.audit import audit
 
 from .models import InstallationRequest, SLAPolicy, Ticket, TicketMessage, WorkOrder
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_SLA = {"urgent": (30, 240), "high": (60, 480), "normal": (240, 1440), "low": (480, 4320)}
 
@@ -56,6 +59,13 @@ def open_ticket(*, customer, subject, description, category="other", priority="n
                               category=category, priority=priority, channel=channel, subscription=subscription,
                               response_due_at=resp_due, resolution_due_at=res_due, network_incident=incident,
                               diagnostic_report=diagnostic_report)
+    if not incident:
+        try:  # also match an outage on the customer's own router, not only by area
+            from .desk import ticket_outage_on_open
+
+            incident = ticket_outage_on_open(t)
+        except Exception:  # noqa: BLE001 — linking is a nicety; never block a ticket
+            logger.exception("ticket outage link failed")
     auto_assign(t)
     if customer and notify_customer:
         from apps.notifications.services import notify
@@ -109,8 +119,11 @@ def resolve_ticket(ticket, actor, summary):
     if ticket.customer:
         from apps.notifications.services import notify
 
+        from .desk import rate_url
+
+        ask = "" if ticket.satisfaction_rating else f"How did we do? Rate us 1-5 here: {rate_url(ticket)}"
         notify(ticket.customer.user, "ticket_update", {"number": ticket.number, "status": "resolved",
-                                                       "message": "Please rate our support in the portal."}, channels=["in_app", "whatsapp", "push"])
+                                                       "message": ask}, channels=["in_app", "whatsapp", "push"])
     audit("support.ticket_resolved", target=ticket, actor=actor)
 
 
@@ -122,7 +135,7 @@ def escalate(ticket, actor, reason):
     add_message(ticket, actor, f"Escalated (level {ticket.escalation_level}): {reason}", internal=True)
     from apps.notifications.services import notify_staff
 
-    notify_staff("support.assign", "generic", {"title": f"Ticket {ticket.number} escalated", "body": reason})
+    notify_staff("support.assign", "generic", {"title": f"Ticket {ticket.number} escalated", "body": reason}, channels=("in_app", "push"))
     audit("support.ticket_escalated", target=ticket, actor=actor, metadata={"reason": reason})
 
 
@@ -218,9 +231,8 @@ def complete_work_order(wo, actor, report, signature_name=""):
     wo.status = "completed"
     wo.completed_at = timezone.now()
     wo.completion_report = report
-    if signature_name:
-        wo.customer_signature_name = signature_name
-        wo.customer_confirmed_at = timezone.now()
+    if signature_name:  # a typed name is a note; "confirmed" only comes from the customer's code
+        wo.customer_signature_name = signature_name[:120]
     wo.save()
     if wo.installation_id:
         inst = wo.installation

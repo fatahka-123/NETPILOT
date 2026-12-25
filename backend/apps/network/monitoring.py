@@ -285,6 +285,9 @@ def detect_outage(router):
     from .care import schedule_outage_messages
 
     schedule_outage_messages(inc)  # customers are told only if it's still down after the hold time
+    from apps.support.desk import on_outage
+
+    on_outage(inc, True)
     return inc
 
 
@@ -321,6 +324,9 @@ def auto_resolve_incidents(router):
             from apps.subscriptions.services import apply_outage_credits
 
             apply_outage_credits(inc)
+            from apps.support.desk import on_outage
+
+            on_outage(inc, False)
 
 
 def availability(source_type, source_id, days=30):

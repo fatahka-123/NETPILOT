@@ -6,6 +6,7 @@ import { Alert, Badge, Button, Card, Field, Input, Loading, PageHeader, Textarea
 import { patch, post, upload } from "@/lib/api";
 import { dt } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
+import { useAuth } from "@/lib/auth";
 
 export default function Job() {
   const { id } = useParams<{ id: string }>();
@@ -13,6 +14,10 @@ export default function Job() {
   const { data: j, loading, reload, error } = useApi<any>(`/support/work-orders/${id}/`);
   const [report, setReport] = useState("");
   const [sig, setSig] = useState("");
+  const [code, setCode] = useState("");
+  const [why, setWhy] = useState("");
+  const [busy, setBusy] = useState(false);
+  const { can } = useAuth();
   const [notes, setNotes] = useState<string | null>(null);
   const [readings, setReadings] = useState({ signal_dbm: "", ccq: "", speed_down: "", speed_up: "" });
   const [ai, setAi] = useState<any>(null);
@@ -22,6 +27,7 @@ export default function Job() {
   const act = async (path: string, body: any = {}) => { try { await post(`/support/work-orders/${id}/${path}/`, body); toast("Updated"); reload(); } catch (e: any) { toast(e.message, "error"); } };
   const toggle = async (i: number) => { const list = j.checklist.map((c: any, k: number) => (k === i ? { ...c, done: !c.done } : c)); await post(`/support/work-orders/${id}/update_checklist/`, { checklist: list }); reload(); };
   const closed = ["completed", "cancelled"].includes(j.status);
+  const needsCode = !!j.customer && ["installation", "repair", "relocation"].includes(j.work_type) && !j.customer_confirmed_at;
   return (
     <div>
       <PageHeader back="/tech" title={<span className="flex items-center gap-3">{j.title}<Badge>{j.status}</Badge></span>} subtitle={`${j.number} · ${j.work_type.replace(/_/g, " ")} · scheduled ${dt(j.scheduled_start)}`}
@@ -47,9 +53,21 @@ export default function Job() {
               <Field label="Completion report"><Textarea value={report} onChange={(e) => setReport(e.target.value)} placeholder="What was found, what was done, final readings…" /></Field>
               <Field label="Customer name (sign-off)" className="mt-3"><Input value={sig} onChange={(e) => setSig(e.target.value)} /></Field>
               {j.checklist.some((c: any) => !c.done) && <Alert tone="warning" className="mt-3">Some checklist items are not ticked.</Alert>}
-              <Button className="mt-4" onClick={() => act("complete", { report, customer_signature_name: sig })} disabled={!report}>Complete job</Button>
+              {["installation", "repair", "relocation", "maintenance"].includes(j.work_type) && !j.photos.length && <Alert tone="warning" className="mt-3">Add at least one photo of the finished work (Photos, above).</Alert>}
+              {needsCode && (
+                <div className="mt-4 rounded-xl border border-slate-200 p-3 dark:border-white/10">
+                  <p className="text-sm font-semibold">Customer's code</p>
+                  <p className="mt-1 text-xs text-slate-500">When the work is done and their internet works, send the customer a code on WhatsApp. They read it to you — that's the proof you were there.</p>
+                  <div className="mt-2 flex flex-wrap items-end gap-2">
+                    <Button size="sm" variant="outline" disabled={busy} onClick={async () => { setBusy(true); try { const r = await post<any>(`/support/work-orders/${id}/send-code/`); toast(r.detail, "success"); reload(); } catch (e: any) { toast(e.message, "error"); } finally { setBusy(false); } }}>{j.confirm_code_sends ? "Send a new code" : "Send code to customer"}</Button>
+                    <Field label="Code from customer"><Input inputMode="numeric" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} placeholder="6 digits" /></Field>
+                  </div>
+                  {j.confirm_code_sent_at && <p className="mt-1 text-xs text-slate-500">Last code sent {dt(j.confirm_code_sent_at)}.</p>}
+                  {can("fieldops.manage") && <Field label="Manager: close without the code (reason)" className="mt-2"><Input value={why} onChange={(e) => setWhy(e.target.value)} placeholder="e.g. customer's phone is off — confirmed by call" /></Field>}
+                </div>)}
+              <Button className="mt-4" onClick={() => act("complete", { report, customer_signature_name: sig, confirm_code: code, override_reason: why, force: false })} disabled={!report || (needsCode && code.length !== 6 && !(can("fieldops.manage") && why.trim().length >= 5))}>Complete job</Button>
             </Card>
-          ) : <Alert tone="success">Completed {dt(j.completed_at)}. {j.customer_signature_name && `Signed off by ${j.customer_signature_name}.`}<span className="mt-1 block whitespace-pre-line">{j.completion_report}</span></Alert>}
+          ) : <Alert tone="success">Completed {dt(j.completed_at)}. {j.customer_confirmed_at ? " Customer confirmed with their code." : j.proof_override_reason ? ` ${j.proof_override_reason}` : ""}{j.customer_signature_name && ` Signed off by ${j.customer_signature_name}.`}<span className="mt-1 block whitespace-pre-line">{j.completion_report}</span></Alert>}
         </div>
         <div className="space-y-6">
           {j.customer_contact && <Card title="Customer"><p className="font-medium">{j.customer_contact.name}</p><p className="text-sm text-slate-500">{j.customer_contact.account_number}</p><a href={`tel:+${j.customer_contact.phone}`} className="link mt-2 flex items-center gap-1 text-sm"><Phone className="h-4 w-4" />{j.customer_contact.phone}</a></Card>}

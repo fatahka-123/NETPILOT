@@ -2,7 +2,7 @@ from datetime import timedelta
 
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
-from rest_framework import decorators, parsers, response, views
+from rest_framework import decorators, parsers, permissions, response, views
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from apps.core.api import HasCode, NetPilotViewSet
@@ -45,6 +45,11 @@ class TicketViewSet(NetPilotViewSet):
     filterset_fields = ["status", "priority", "category", "assigned_to", "customer", "channel"]
     search_fields = ["number", "subject", "customer__account_number"]
     ordering_fields = ["created_at", "priority", "resolution_due_at"]
+
+    def is_read_only_action(self, action):
+        if action == "replies" and getattr(self, "request", None) is not None and self.request.method == "GET":
+            return True
+        return super().is_read_only_action(action)
 
     def staff_queryset(self, qs, user):
         if user.role == "field_technician":
@@ -97,6 +102,34 @@ class TicketViewSet(NetPilotViewSet):
 
             t.attachments.set(Attachment.objects.filter(pk__in=d["attachments"], owner=request.user))
         return response.Response(TicketSerializer(t, context={"request": request}).data, status=201)
+
+    @decorators.action(detail=True, methods=["get"])
+    def summary(self, request, pk=None):
+        """The customer at a glance: plan, online now, last payment, router, signal, outage."""
+        self.require("support.view")
+        from .desk import summary
+
+        return response.Response(summary(self.get_object(), request.user))
+
+    @decorators.action(detail=True, methods=["post"])
+    def fix(self, request, pk=None):
+        """One-tap fixes: line check, reconnect (unpaid customers stay off), M-Pesa prompt for their own plan."""
+        self.require("support.manage")
+        from .desk import fix
+
+        return response.Response(fix(self.get_object(), str(request.data.get("action") or ""), request.user,
+                                     phone=str(request.data.get("phone") or "")))
+
+    @decorators.action(detail=False, methods=["get", "put"])
+    def replies(self, request):
+        """Ready-made replies in English and Swahili."""
+        from .desk import canned_get, canned_save
+
+        if request.method == "PUT":
+            self.require("support.manage")
+            return response.Response(canned_save(request.data.get("replies"), request.user))
+        self.require("support.view")
+        return response.Response(canned_get())
 
     @decorators.action(detail=True, methods=["post"])
     def reply(self, request, pk=None):
@@ -184,6 +217,28 @@ class TicketViewSet(NetPilotViewSet):
                       ["Number", "Customer", "Category", "Priority", "Status", "Opened", "Resolved", "CSAT"],
                       ((t.number, getattr(t.customer, "account_number", ""), t.get_category_display(), t.get_priority_display(),
                         t.get_status_display(), t.created_at, t.resolved_at, t.satisfaction_rating) for t in qs))
+
+
+class RateTicketView(views.APIView):
+    """The 1-5 rating link sent on WhatsApp after a ticket is resolved. The signed link is the only key: it opens one
+    ticket, shows only its number and subject, and can be used once."""
+
+    permission_classes = [permissions.AllowAny]
+    authentication_classes = []
+    throttle_scope = "anon"
+
+    def get(self, request, token):
+        from .desk import ticket_from_token
+
+        t = ticket_from_token(token)
+        return response.Response({"number": t.number, "subject": t.subject, "rated": bool(t.satisfaction_rating),
+                                  "rating": t.satisfaction_rating, "open": t.status not in ("resolved", "closed")})
+
+    def post(self, request, token):
+        from .desk import rate
+
+        t = rate(token, request.data.get("rating"), request.data.get("comment", ""))
+        return response.Response({"number": t.number, "rated": True, "rating": t.satisfaction_rating})
 
 
 class SLAPolicyViewSet(NetPilotViewSet):
@@ -459,7 +514,7 @@ class WorkOrderViewSet(NetPilotViewSet):
         return qs
 
     def is_allowed(self, action, user):
-        tech_actions = {"start", "update_checklist", "add_photo", "complete", "partial_update", "update", "en_route", "ai_help"}
+        tech_actions = {"start", "update_checklist", "add_photo", "complete", "send_code", "partial_update", "update", "en_route", "ai_help"}
         if action in tech_actions and user.has_code("fieldops.view"):
             return True
         return super().is_allowed(action, user)
@@ -531,8 +586,20 @@ class WorkOrderViewSet(NetPilotViewSet):
         undone = [c["item"] for c in wo.checklist if not c.get("done")]
         if undone and not request.data.get("force"):
             raise ValidationError({"checklist": f"Incomplete checklist items: {undone}"})
+        if wo.status in ("completed", "cancelled"):
+            raise ValidationError("This job is already finished.")
+        from .desk import check_proof
+
+        check_proof(wo, request.user, request.data)
         services.complete_work_order(wo, request.user, report, request.data.get("customer_signature_name", ""))
         return response.Response(WorkOrderSerializer(wo).data)
+
+    @decorators.action(detail=True, methods=["post"], url_path="send-code")
+    def send_code(self, request, pk=None):
+        """Send the customer a 6-digit code (WhatsApp + app) that they read to the technician when the job is done."""
+        from .desk import send_code
+
+        return response.Response(send_code(self.get_object(), request.user))
 
     @decorators.action(detail=True, methods=["post"])
     def assign(self, request, pk=None):

@@ -8,6 +8,7 @@ import { useAuth } from "@/lib/auth";
 import { dt } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 import { confirmAction } from "@/components/Dialogs";
+import { CustomerGlance, QuickFixes, ReplyPicker } from "./TicketDesk";
 import { TICKET_CATEGORY, TICKET_PRIORITY, TICKET_STATUS, opts } from "@/lib/support";
 
 export function TicketPanel({ id, close }: { id: number; close: () => void }) {
@@ -24,19 +25,22 @@ export function TicketPanel({ id, close }: { id: number; close: () => void }) {
   return (
     <div className="grid gap-6 lg:grid-cols-3">
       <div className="lg:col-span-2">
-        <div className="mb-3 flex flex-wrap gap-2"><Badge>{TICKET_STATUS[t.status] || t.status}</Badge><Badge tone="blue">{TICKET_CATEGORY[t.category] || t.category}</Badge><Badge tone={t.priority === "urgent" ? "red" : t.priority === "high" ? "amber" : "slate"}>{TICKET_PRIORITY[t.priority] || t.priority}</Badge>{t.network_incident && <Badge tone="amber">Linked incident</Badge>}</div>
+        <div className="mb-3 flex flex-wrap gap-2"><Badge>{TICKET_STATUS[t.status] || t.status}</Badge><Badge tone="blue">{TICKET_CATEGORY[t.category] || t.category}</Badge><Badge tone={t.priority === "urgent" ? "red" : t.priority === "high" ? "amber" : "slate"}>{TICKET_PRIORITY[t.priority] || t.priority}</Badge>{t.network_incident && <Badge tone="amber">Area outage — closes by itself when fixed</Badge>}{t.satisfaction_rating ? <Badge tone={t.satisfaction_rating >= 4 ? "green" : t.satisfaction_rating <= 2 ? "red" : "slate"}>Rated {t.satisfaction_rating}/5</Badge> : null}</div>
         <p className="whitespace-pre-line text-sm">{t.description}</p>
         {t.diagnostic_report && <a className="link mt-2 inline-block text-sm" href={`/api/v1/quality/diagnostics/${t.diagnostic_report}/`} target="_blank">View attached diagnostic report</a>}
         <div className="mt-4 max-h-80 space-y-2 overflow-y-auto">{t.messages.map((m: any) => (
           <div key={m.id} className={`rounded-xl p-3 text-sm ${m.is_internal ? "border border-dashed border-amber-300 bg-amber-50 dark:bg-amber-500/10" : m.is_staff ? "bg-electric-50 dark:bg-electric-500/10" : "bg-slate-100 dark:bg-white/5"}`}>
             <p className="text-xs font-semibold">{m.author_name}{m.is_internal && " · internal note"} · {dt(m.created_at)}</p><p className="mt-1 whitespace-pre-line">{m.body}</p></div>))}</div>
         <form className="mt-4 space-y-2" onSubmit={async (e) => { e.preventDefault(); if (sending || !body.trim()) return; setSending(true); try { await act("reply", { body, is_internal: internal }); setBody(""); } finally { setSending(false); } }}>
+          {!internal && <ReplyPicker name={t.customer_name} account={t.customer_account} onPick={(x) => setBody(x)} />}
           <Textarea rows={3} value={body} onChange={(e) => setBody(e.target.value)} placeholder={internal ? "Internal note — only staff see this" : "Reply to customer (they get it in the app and on WhatsApp)…"} required />
           <div className="flex items-center justify-between"><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={internal} onChange={(e) => setInternal(e.target.checked)} />Internal note</label><Button type="submit" disabled={sending || !body.trim()}>{sending ? "Sending…" : internal ? "Save note" : "Send"}</Button></div>
         </form>
       </div>
       <div className="space-y-4">
         <Card title="Customer"><p className="font-medium">{t.customer_name}</p><p className="text-sm text-slate-500">{t.customer_account}</p>{t.customer && <a className="link text-sm" href={`/admin/customers/${t.customer}`}>Open profile</a>}</Card>
+        {t.customer && <CustomerGlance id={id} />}
+        {t.customer && <QuickFixes id={id} onDone={reload} />}
         <Card title="SLA"><p className="text-sm">Response due {dt(t.response_due_at)}</p><p className="text-sm">Resolution due {dt(t.resolution_due_at)}</p><p className="text-sm text-slate-500">First response {dt(t.first_response_at)}</p></Card>
         <Card title="Actions">
           <div className="space-y-2">

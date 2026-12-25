@@ -79,3 +79,17 @@ def guest_token(phone):
 def send_notifications_inline(settings):
     """Production sends SMS/email in the background; tests send inline so results can be checked straight away."""
     settings.NETPILOT_ASYNC_DELIVERY = False
+
+
+def prove_job(wo_id, code="123456"):
+    """Give a work order a photo and a known customer code, as the technician's visit would (see apps/support/desk.py)."""
+    from django.core.files.uploadedfile import SimpleUploadedFile
+    from django.utils import timezone
+
+    from apps.support import desk
+    from apps.support.models import WorkOrder, WorkOrderPhoto
+
+    wo = WorkOrder.objects.get(pk=wo_id)
+    WorkOrderPhoto.objects.create(work_order=wo, image=SimpleUploadedFile("job.jpg", b"x", content_type="image/jpeg"))
+    WorkOrder.objects.filter(pk=wo.pk).update(confirm_code_hash=desk._code_hash(wo, code), confirm_code_sent_at=timezone.now())
+    return code

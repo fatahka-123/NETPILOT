@@ -13,7 +13,7 @@ from apps.payments.services import simulate_demo_callback
 from apps.subscriptions.models import Subscription
 from apps.support.models import InstallationRequest, WorkOrder
 
-from .conftest import login
+from .conftest import login, prove_job
 
 pytestmark = pytest.mark.django_db
 
@@ -57,7 +57,8 @@ def test_paid_order_reaches_the_field_team_and_goes_live(seeded):
     jobs = t.get("/api/v1/support/work-orders/").json()
     jobs = jobs["results"] if isinstance(jobs, dict) else jobs
     assert any(j["id"] == wo.id for j in jobs)
-    r = t.post(f"/api/v1/support/work-orders/{wo.id}/complete/", {"report": "Dish and router installed, 180 Mbps.", "force": True}, format="json")
+    r = t.post(f"/api/v1/support/work-orders/{wo.id}/complete/", {"report": "Dish and router installed, 180 Mbps.", "force": True,
+                                                                "confirm_code": prove_job(wo.id)}, format="json")
     assert r.status_code == 200, r.content
     sub.refresh_from_db()
     sub.customer.refresh_from_db()

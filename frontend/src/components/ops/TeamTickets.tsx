@@ -1,4 +1,5 @@
 "use client";
+import { ask } from "@/components/Dialogs";
 /** Staff & roles (add staff, role chips, team list) and the Tickets section (field tickets & installations,
  *  support tickets with Speedwave's categories). */
 import { useEffect, useState } from "react";
@@ -138,6 +139,15 @@ export function FieldTickets() {
   const setStatus = async (w: any, status: string) => {
     try { await patch(`/support/work-orders/${w.id}/`, { status }); toast("Updated", "success"); list.reload(); sum.reload(); setView(null); } catch (e: any) { toast(e.message, "error"); }
   };
+  // Finishing goes through "complete" (report + photo + the customer's code, or a manager's reason) — never a plain edit.
+  const finish = async (w: any) => {
+    const report = await ask("What was done? (completion report)", { multiline: true, okLabel: "Next" });
+    if (!report?.trim()) return;
+    const reason = await ask("You're closing this from the office, without the customer's code. Why? (saved on the job)", { okLabel: "Mark resolved" });
+    if (reason === null) return;
+    try { await post(`/support/work-orders/${w.id}/complete/`, { report, override_reason: reason, force: true }); toast("Job closed", "success"); list.reload(); sum.reload(); setView(null); }
+    catch (e: any) { toast(e.message, "error"); }
+  };
   const s = sum.data || {};
   return (
     <div className="space-y-6">
@@ -185,7 +195,8 @@ export function FieldTickets() {
           {view.description && <p className="whitespace-pre-line rounded-lg bg-slate-50 p-3 dark:bg-white/5">{view.description}</p>}
           {manage && <div className="flex flex-wrap gap-2">
             {view.status !== "on_site" && view.status !== "completed" && <Button size="sm" variant="outline" onClick={() => setStatus(view, "on_site")}>Mark in progress</Button>}
-            {view.status !== "completed" && <Button size="sm" onClick={() => setStatus(view, "completed")}>Mark resolved</Button>}
+            {view.status !== "completed" && view.status !== "cancelled" && <Button size="sm" onClick={() => finish(view)}>Mark resolved</Button>}
+            {view.status !== "completed" && view.technician && <a className="link self-center text-sm" href={`/tech/${view.id}`}>Open the technician's job page</a>}
             {view.status === "completed" && <Button size="sm" variant="outline" onClick={() => setStatus(view, "open")}>Reopen</Button>}
           </div>}
         </div>)}</Modal>

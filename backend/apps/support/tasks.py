@@ -35,4 +35,12 @@ def escalate_sla_breaches():
             .exclude(status__in=["resolved", "closed"]):
         escalate(t, None, "First-response SLA breached")
         n += 1
+    try:  # resolution deadlines: escalate 30 minutes before, tell the owner's phone once a ticket is overdue
+        from .desk import sla_watch
+
+        n += sum(sla_watch(now).values())
+    except Exception:  # noqa: BLE001
+        import logging
+
+        logging.getLogger(__name__).exception("sla watch failed")
     return n

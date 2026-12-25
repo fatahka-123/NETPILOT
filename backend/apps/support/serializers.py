@@ -88,8 +88,20 @@ class WorkOrderSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = WorkOrder
-        fields = "__all__"
-        read_only_fields = ["number", "started_at", "completed_at", "customer_confirmed_at", "public_id", "is_demo"]
+        exclude = ["confirm_code_hash"]  # never sent anywhere
+        read_only_fields = ["number", "started_at", "completed_at", "customer_confirmed_at", "public_id", "is_demo",
+                            "confirm_code_sent_at", "confirm_code_sends", "confirm_attempts", "proof_override_reason"]
+
+    def validate_status(self, value):
+        # A job is finished only through "Complete job" (report, photo and the customer's code) — not by editing it.
+        current = self.instance.status if self.instance else None
+        if value == "completed" and current != "completed":
+            raise serializers.ValidationError("Use Complete job to finish a job (it needs a report, a photo and the customer's code).")
+        if current == "cancelled" and value != current:
+            raise serializers.ValidationError("This job was cancelled.")
+        if current == "completed" and value not in ("completed", "open"):
+            raise serializers.ValidationError("This job is finished — reopen it first.")
+        return value
 
     def get_technician_name(self, obj):
         return obj.technician.get_full_name() if obj.technician else None
