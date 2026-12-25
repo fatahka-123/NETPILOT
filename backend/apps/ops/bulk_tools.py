@@ -107,6 +107,8 @@ def transfer_execute(source_id, dest_id, service_type, mapping, transfer_no_plan
 
     if not by.has_code("network.manage") and not is_owner(by):
         raise PermissionDenied("Moving customers between routers needs network management access.")
+    if len((reason or "").strip()) < 5:
+        raise ValidationError({"reason": "Say why (it's recorded)."})
     preview = transfer_preview(source_id, dest_id, service_type)
     src, dest = _router(source_id, "source_router_id"), _router(dest_id, "dest_router_id")
     allowed = {p["id"] for p in preview["dest_plans"]}
@@ -153,11 +155,17 @@ def transfer_execute(source_id, dest_id, service_type, mapping, transfer_no_plan
     if transfer_no_plan:
         for s in subs.exclude(customer_id__in=with_plan):
             acct = getattr(s, "pppoe", None)
+            old_router = acct.router if acct else None
             s.router = dest
             s.save(update_fields=["router", "updated_at"])
             if acct:
                 acct.router = dest
                 acct.save(update_fields=["router"])
+                if old_router and old_router.pk != dest.pk:  # no stale login left behind on the old router
+                    try:
+                        mikrotik.call(old_router, "remove_ppp_secret", acct.username)
+                    except Exception:  # noqa: BLE001
+                        pass
             no_plan += 1
     bc = BulkChange.objects.create(kind="transfer", filters={"source": src.pk, "service_type": service_type or ""},
                                    params={"dest": dest.pk, "mapping": {str(k): v for k, v in plan_map.items()},
@@ -195,6 +203,8 @@ def delete_all(phrase, reason, by):
         raise PermissionDenied("Only the owner can delete all users.")
     if str(phrase or "").strip() != "DELETE ALL":
         raise ValidationError({"confirm_phrase": "Type DELETE ALL (in capitals) to confirm."})
+    if len((reason or "").strip()) < 5:
+        raise ValidationError({"reason": "Say why (it's recorded)."})
     removed = closed = failed = 0
     now = timezone.now()
     for c in _customers().select_related("user"):

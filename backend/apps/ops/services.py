@@ -531,41 +531,132 @@ def _bulk_subs(filters):
     return qs.select_related("customer", "package", "pppoe")
 
 
-def bulk_preview(kind, filters):
+def _sub_router(s):
+    acct = getattr(s, "pppoe", None)
+    return acct.router if acct and acct.router_id else s.router
+
+
+def _bulk_check(kind, s, params, ctx):
+    """What will happen to one plan in a bulk change: (change text, skip reason or ""). ``ctx`` holds the looked-up target."""
+    from django.utils.dateformat import format as dformat
+
+    if kind == "plan":
+        new = ctx.get("plan")
+        if not new:
+            return "", ""
+        if s.package_id == new.pk:
+            return "", "already on this plan"
+        cur_type = getattr(getattr(s.package, "internet", None), "service_type", "")
+        new_type = getattr(getattr(new, "internet", None), "service_type", "")
+        if cur_type and new_type and cur_type != new_type:
+            return "", f"{cur_type.upper()} customer can't move to a {new_type.upper()} plan"
+        plan_router = getattr(getattr(new, "internet", None), "router", None)
+        r = _sub_router(s)
+        if plan_router and r and plan_router.pk != r.pk:
+            return "", f"{new.name} only works on {plan_router.name}"
+        return f"{s.package.name} → {new.name}", ""
+    if kind == "router":
+        new = ctx.get("router")
+        if not new:
+            return "", ""
+        r = _sub_router(s)
+        if r and r.pk == new.pk:
+            return "", "already on this router"
+        plan_router = getattr(getattr(s.package, "internet", None), "router", None)
+        note = f" (plan {s.package.name} is set for {plan_router.name} — check it works on {new.name})" if plan_router and plan_router.pk != new.pk else ""
+        return f"{r.name if r else '—'} → {new.name}{note}", ""
+    if kind == "expiry":
+        new = ctx.get("expires_at")
+        if not new:
+            return "", ""
+        if s.expires_at:
+            days = (new - s.expires_at).total_seconds() / 86400
+            delta = f"+{days:.1f} days" if days >= 0 else f"{days:.1f} days (shorter)"
+        else:
+            delta = "new end date"
+        return f"{dformat(timezone.localtime(new), 'j M Y H:i')} ({delta})", ""
+    return "", ""
+
+
+def _bulk_ctx(kind, params, strict=False):
+    from apps.catalog.models import Product
+    from apps.network.models import Router
+
+    params = params or {}
+    if kind == "plan":
+        p = Product.objects.filter(pk=params.get("plan") or None, category="internet").select_related("internet__router").first() if str(params.get("plan") or "").isdigit() else None
+        if strict and not p:
+            raise ValidationError({"plan": "Choose the new plan."})
+        return {"plan": p}
+    if kind == "router":
+        r = Router.objects.filter(pk=params.get("router")).first() if str(params.get("router") or "").isdigit() else None
+        if strict and not r:
+            raise ValidationError({"router": "Choose the new router."})
+        return {"router": r}
+    if kind == "expiry":
+        new = None
+        try:
+            if params.get("expires_at"):
+                new = datetime.fromisoformat(str(params.get("expires_at")))
+                new = timezone.make_aware(new) if timezone.is_naive(new) else new
+        except (TypeError, ValueError):
+            new = None
+        if strict:
+            if not new:
+                raise ValidationError({"expires_at": "Pick the new expiry date and time."})
+            if new < timezone.now() + timedelta(minutes=5):
+                raise ValidationError({"expires_at": "Pick a time in the future — a past date would cut everyone off at once."})
+            if new > timezone.now() + timedelta(days=366):
+                raise ValidationError({"expires_at": "At most a year ahead."})
+        return {"expires_at": new}
+    raise ValidationError("Unknown change.")
+
+
+def _bulk_scope(kind, filters):
     qs = _bulk_subs(filters)
     if kind == "expiry":
         qs = qs.filter(status__in=("active", "grace"))
-    return [{"id": s.pk, "who": str(s.customer), "plan": s.package.name, "status": s.status,
-             "expires_at": s.expires_at} for s in qs[:2000]]
+    if kind == "router" and not filters.get("router") and not filters.get("customers"):
+        raise ValidationError({"router": "Choose the router to move customers FROM (moving every router's customers at once is almost always a mistake)."})
+    return qs.select_related("package__internet__router", "router", "pppoe__router")
+
+
+def bulk_preview(kind, filters, params=None):
+    qs = _bulk_scope(kind, filters)
+    ctx = _bulk_ctx(kind, params)
+    rows = []
+    for s in qs[:2000]:
+        change, skip = _bulk_check(kind, s, params, ctx)
+        rows.append({"id": s.pk, "who": str(s.customer), "plan": s.package.name, "status": s.status,
+                     "expires_at": s.expires_at, "change": change, "skip": skip})
+    return rows
 
 
 def bulk_apply(kind, filters, params, reason, by):
-    from apps.catalog.models import Product
     from apps.network import provisioning
-    from apps.network.models import Router
     from apps.subscriptions.models import Subscription
     from apps.subscriptions.services import _network, log
 
     if len((reason or "").strip()) < 5:
         raise ValidationError("Say why (it's recorded).")
-    found = _bulk_subs(filters)
-    if kind == "expiry":
-        found = found.filter(status__in=("active", "grace"))
+    if kind == "expiry" and not is_owner(by):  # a later end date is internet time without payment
+        raise PermissionDenied("Only the owner can change expiry dates in bulk.")
+    if kind == "plan" and not by.has_code("subscriptions.manage"):
+        raise PermissionDenied()
+    if kind == "router" and not by.has_code("network.manage"):
+        raise PermissionDenied()
+    ctx = _bulk_ctx(kind, params, strict=True)
+    found = _bulk_scope(kind, filters)
     if not found.exists():
         raise ValidationError("No customers with a plan match the selected criteria.")
+    todo = [s for s in found[:2000] if not _bulk_check(kind, s, params, ctx)[1]]
+    skipped = min(found.count(), 2000) - len(todo)
+    if not todo:
+        raise ValidationError("Nothing to change — every matching customer is skipped (see the reasons in the list).")
     details = []
     if kind == "expiry":
-        # Setting a later expiry gives internet time without payment: the owner only.
-        if not is_owner(by):
-            raise PermissionDenied("Only the owner can change expiry dates in bulk.")
-        try:
-            new = datetime.fromisoformat(str(params.get("expires_at")))
-            new = timezone.make_aware(new) if timezone.is_naive(new) else new
-        except (TypeError, ValueError):
-            raise ValidationError({"expires_at": "Pick the new expiry date and time."})
-        if new > timezone.now() + timedelta(days=366):
-            raise ValidationError({"expires_at": "At most a year ahead."})
-        for s in _bulk_subs(filters).filter(status__in=("active", "grace"))[:2000]:
+        new = ctx["expires_at"]
+        for s in todo:
             Subscription.objects.filter(pk=s.pk).update(expires_at=new)
             log(s, "extended", actor=by, reason=f"Bulk change: {reason}"[:200], expires_at=new.isoformat())
             try:
@@ -575,12 +666,8 @@ def bulk_apply(kind, filters, params, reason, by):
                 pass
             details.append(s.pk)
     elif kind == "plan":
-        if not by.has_code("subscriptions.manage"):
-            raise PermissionDenied()
-        new = Product.objects.filter(pk=params.get("plan"), category="internet").first()
-        if not new:
-            raise ValidationError({"plan": "Choose the new plan."})
-        for s in _bulk_subs(filters)[:2000]:
+        new = ctx["plan"]
+        for s in todo:
             Subscription.objects.filter(pk=s.pk).update(package=new)
             log(s, "plan_changed", actor=by, reason=f"Bulk change: {reason}"[:200], to=new.name)
             s.refresh_from_db()
@@ -588,12 +675,8 @@ def bulk_apply(kind, filters, params, reason, by):
                 _network(s, "change_profile")
             details.append(s.pk)
     elif kind == "router":
-        if not by.has_code("network.manage"):
-            raise PermissionDenied()
-        router = Router.objects.filter(pk=params.get("router")).first()
-        if not router:
-            raise ValidationError({"router": "Choose the new router."})
-        for s in _bulk_subs(filters)[:2000]:
+        router = ctx["router"]
+        for s in todo:
             acct = getattr(s, "pppoe", None)
             if s.router_id != router.pk:
                 Subscription.objects.filter(pk=s.pk).update(router=router)
@@ -620,7 +703,8 @@ def bulk_apply(kind, filters, params, reason, by):
         raise ValidationError("Unknown change.")
     bc = BulkChange.objects.create(kind=kind, filters=filters, params={k: str(v) for k, v in params.items()},
                                    reason=reason[:255], affected=len(details), details=details, by=by)
-    audit(f"ops.bulk_{kind}", category="subscription", target=bc, actor=by, metadata={"count": len(details), "reason": reason})
+    audit(f"ops.bulk_{kind}", category="subscription", target=bc, actor=by, metadata={"count": len(details), "skipped": skipped, "reason": reason})
+    bc.skipped = skipped
     return bc
 
 

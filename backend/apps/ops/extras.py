@@ -12,13 +12,14 @@ from decimal import Decimal
 from django.conf import settings
 from django.core import signing
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 from django.utils.text import slugify
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from apps.core.audit import audit
 
-from .models import SentReminder
+from .models import BulkChange, SentReminder
 from .services import _norm_phone, is_owner
 
 # ------------------------------------------------------------------------------------------------ automatic messages
@@ -654,8 +655,8 @@ def cleanup_candidates(criteria, service_type="", router=None, older_days=90):
         qs = qs.exclude(subscriptions__status__in=("expired", "suspended")).filter(payments__isnull=True)
     if service_type in ("pppoe", "static", "hotspot"):
         qs = qs.filter(subscriptions__package__internet__service_type=service_type)
-    if router:
-        qs = qs.filter(subscriptions__pppoe__router=router)
+    if router:  # PPPoE login on that router, or a hotspot/static plan set for it
+        qs = qs.filter(Q(subscriptions__pppoe__router=router) | Q(subscriptions__router=router))
     qs = qs.exclude(account_balance__gt=0).distinct()
     return qs
 
@@ -665,12 +666,23 @@ def cleanup_accounts(criteria, service_type, router, older_days, by, commit=Fals
     if not is_owner(by):
         raise PermissionDenied("Only the owner can delete accounts in bulk.")
     qs = cleanup_candidates(criteria, service_type, router, older_days)
-    rows = [{"id": c.pk, "customer": str(c), "account": c.account_number, "created_at": c.created_at} for c in qs[:500]]
+    total = qs.count()
+    picked = list(qs.prefetch_related("subscriptions__package")[:500])
+    rows = []
+    for c in picked:
+        last = max(c.subscriptions.all(), key=lambda x: x.expires_at or x.created_at, default=None)
+        rows.append({"id": c.pk, "customer": str(c), "account": c.account_number, "created_at": c.created_at,
+                     "last_plan": last.package.name if last else "", "last_expired": last.expires_at if last else None,
+                     "has_payments": c.payments.exists()})
     if not commit:
-        return {"count": len(rows), "rows": rows}
+        return {"count": len(rows), "total": total, "rows": rows}
+    from apps.subscriptions.services import _network
+
     n = 0
-    for c in qs[:500]:
+    for c in picked:
         try:
+            for sub in c.subscriptions.filter(status__in=("suspended", "expired")):
+                _network(sub, "deprovision")  # take any leftover login off the router first
             with transaction.atomic():
                 u = c.user
                 c.delete()
@@ -680,6 +692,9 @@ def cleanup_accounts(criteria, service_type, router, older_days, by, commit=Fals
             n += 1
         except Exception:  # noqa: BLE001 — has payments/invoices that must be kept
             continue
+    BulkChange.objects.create(kind="mass_delete", filters={"criteria": criteria, "service_type": service_type or "", "router": router,
+                                                           "older_days": older_days}, params={},
+                              reason=f"Mass delete: {criteria}, {older_days}+ days", affected=n, details=[r["id"] for r in rows][:500], by=by)
     audit("ops.accounts_cleaned", category="customer", actor=by, metadata={"criteria": criteria, "removed": n})
     return {"removed": n, "kept_because_of_history": len(rows) - n}
 

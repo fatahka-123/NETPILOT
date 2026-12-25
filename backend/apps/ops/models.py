@@ -118,7 +118,7 @@ class CompensationRun(TimeStampedModel):
 
 class BulkChange(TimeStampedModel):
     KIND_CHOICES = [("expiry", "Change expiry dates"), ("plan", "Change plan"), ("router", "Move to another router"),
-                    ("transfer", "Transfer router"), ("delete_all", "Delete ALL users")]
+                    ("transfer", "Transfer router"), ("delete_all", "Delete ALL users"), ("mass_delete", "Mass delete users")]
     kind = models.CharField(max_length=12, choices=KIND_CHOICES)
     filters = models.JSONField(default=dict)
     params = models.JSONField(default=dict)

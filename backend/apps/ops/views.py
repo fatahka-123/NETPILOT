@@ -242,9 +242,11 @@ class BulkView(views.APIView):
         d = request.data
         filters = {k: d.get(k) for k in ("service_type", "router", "plan", "status") if d.get(k)}
         if d.get("preview"):
-            return response.Response({"results": services.bulk_preview(kind, filters)})
+            rows = services.bulk_preview(kind, filters, d.get("params") or {})
+            return response.Response({"results": rows, "change": sum(1 for r in rows if not r["skip"]),
+                                      "skipped": sum(1 for r in rows if r["skip"]), "capped": len(rows) >= 2000})
         bc = services.bulk_apply(kind, filters, d.get("params") or {}, d.get("reason", ""), request.user)
-        return response.Response({"affected": bc.affected, "id": bc.id})
+        return response.Response({"affected": bc.affected, "skipped": getattr(bc, "skipped", 0), "id": bc.id})
 
 
 class BulkChangeViewSet(NetPilotViewSet):
@@ -253,7 +255,8 @@ class BulkChangeViewSet(NetPilotViewSet):
     from .models import BulkChange as _BC
 
     queryset = _BC.objects.select_related("by")
-    serializer_class = S(_BC, by_name=serializers.CharField(source="by", default="", read_only=True))
+    serializer_class = S(_BC, by_name=serializers.CharField(source="by", default="", read_only=True),
+                         kind_label=serializers.CharField(source="get_kind_display", read_only=True))
     module = "subscriptions"
     filterset_fields = ["kind"]
     http_method_names = ["get", "head", "options"]
@@ -1999,7 +2002,7 @@ class CustomerBulkView(views.APIView):
             need(request.user, "subscriptions.manage", "network.manage")
             params = {"router": d.get("router")} if action == "router" else {"plan": d.get("plan")}
             bc = services.bulk_apply(action, {"customers": ids}, params, d.get("reason", ""), request.user)
-            return response.Response({"affected": bc.affected, "id": bc.id})
+            return response.Response({"affected": bc.affected, "skipped": getattr(bc, "skipped", 0), "id": bc.id})
         raise ValidationError("Choose what to do.")
 
 

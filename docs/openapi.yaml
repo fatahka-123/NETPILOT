@@ -39759,6 +39759,7 @@ paths:
           enum:
           - delete_all
           - expiry
+          - mass_delete
           - plan
           - router
           - transfer
@@ -39768,6 +39769,7 @@ paths:
           * `router` - Move to another router
           * `transfer` - Transfer router
           * `delete_all` - Delete ALL users
+          * `mass_delete` - Mass delete users
       - name: ordering
         required: false
         in: query
@@ -61568,6 +61570,9 @@ components:
           type: string
           readOnly: true
           default: ''
+        kind_label:
+          type: string
+          readOnly: true
         public_id:
           type: string
           format: uuid
@@ -61604,6 +61609,7 @@ components:
       - id
       - is_demo
       - kind
+      - kind_label
       - public_id
       - reason
       - updated_at
@@ -61614,6 +61620,7 @@ components:
       - router
       - transfer
       - delete_all
+      - mass_delete
       type: string
       description: |-
         * `expiry` - Change expiry dates
@@ -61621,6 +61628,7 @@ components:
         * `router` - Move to another router
         * `transfer` - Transfer router
         * `delete_all` - Delete ALL users
+        * `mass_delete` - Mass delete users
     Bundle:
       type: object
       properties:
