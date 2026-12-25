@@ -1,4 +1,5 @@
 "use client";
+import { dt } from "@/lib/format";
 /** Bulk Actions — the same six pages as Fast Hotspot (same names, fields and order), each improved:
  *  every page shows WHO will be changed before anything happens, asks for a reason that is recorded, and changes
  *  the routers too (no manual sync). Mass Delete Users / Delete ALL Users keep a copy in the Recycle bin and never
@@ -44,11 +45,46 @@ function History({ kind, stamp = 0 }: { kind?: string; stamp?: number }) {
   return <Card title="Recent bulk changes" subtitle="Who changed what, when and why."><BulkHistory key={stamp} kind={kind} /></Card>;
 }
 function BulkHistory({ kind }: { kind?: string }) {
+  const toast = useToast();
+  const { user } = useAuth();
+  const owner = OWNER.includes(user?.role || "");
   const h = useApi<any>(`/ops/bulk-changes/?page_size=10${kind ? `&kind=${kind}` : ""}`);
   if (h.error) return <p className="text-sm text-slate-500">History isn't available.</p>;
   if (!h.data) return <Loading />;
+  const undo = async (r: any) => {
+    const back = r.kind === "expiry" || r.kind === "makegood" ? " Their end dates go back to what they were — anyone whose old date has passed will go into their normal expiry." : "";
+    if (!(await confirmAction(`Undo “${r.kind_label}” for ${r.affected} customer(s)?${back} Customers changed again since then are left alone.`, { okLabel: "Undo" }))) return;
+    try { const res = await post(`/ops/bulk-changes/${r.id}/undo/`, { reason: `Undo: ${r.reason}`.slice(0, 200) });
+      toast(`Put back ${res.restored} customer(s)${res.changed_since ? `, ${res.changed_since} left alone (changed since)` : ""}`, "success"); h.reload(); }
+    catch (e) { toast(err(e), "error"); }
+  };
   return <Table rows={results<any>(h.data)} noDetails empty="Nothing yet." columns={[dateCol("created_at", "When"), { key: "kind", label: "Change", render: (r: any) => r.kind_label || r.kind },
-    { key: "affected", label: "Customers" }, { key: "reason", label: "Reason" }, { key: "by_name", label: "By" }]} />;
+    { key: "affected", label: "Customers", render: (r: any) => <span>{r.affected}{r.notified ? <span className="text-xs text-slate-500"> · {r.notified} told</span> : null}</span> },
+    { key: "reason", label: "Reason" }, { key: "by_name", label: "By" },
+    { key: "undo_ok", label: "", render: (r: any) => r.undone_at ? <Badge tone="slate">Undone</Badge>
+      : r.undo_ok && owner ? <Button size="sm" variant="outline" onClick={() => undo(r)}>Undo</Button> : null }]} />;
+}
+
+function Scheduled({ kind, stamp }: { kind?: string; stamp?: number }) {
+  const toast = useToast();
+  const h = useApi<any>(`/ops/bulk-scheduled/?status=waiting&page_size=20${kind ? `&kind=${kind}` : ""}`, [stamp]);
+  const rows = results<any>(h.data);
+  if (!rows.length) return null;
+  const cancel = async (r: any) => {
+    if (!(await confirmAction(`Cancel the ${r.kind_label} planned for ${dt(r.run_at)}?`, { okLabel: "Cancel it" }))) return;
+    try { await post(`/ops/bulk-scheduled/${r.id}/cancel/`); toast("Cancelled", "success"); h.reload(); } catch (e) { toast(err(e), "error"); }
+  };
+  return <Card title="Waiting to run" subtitle="These run by themselves at the time shown. Cancel any you no longer want.">
+    <Table rows={rows} noDetails columns={[dateCol("run_at", "Runs at"), { key: "kind_label", label: "Change" }, { key: "reason", label: "Reason" }, { key: "by_name", label: "By" },
+      { key: "id", label: "", render: (r: any) => <Button size="sm" variant="outline" onClick={() => cancel(r)}>Cancel</Button> }]} /></Card>;
+}
+
+/** A date-time box value as an exact moment (with time zone), so the server and the screen always agree. */
+const exact = (v: string) => { const d = v ? new Date(v) : null; return d && !isNaN(d.getTime()) ? d.toISOString() : v; };
+
+function useAreas() {
+  const a = useApi<any>("/coverage/zones/?page_size=200");
+  return results<any>(a.data).map((x) => ({ value: String(x.id), label: x.name }));
 }
 
 /* --------------------------------------------------------------------- Bulk Edit Plans / Routers / Expiry */
@@ -64,7 +100,9 @@ function BulkEdit({ kind }: { kind: EditKind }) {
   const { user } = useAuth();
   const routers = useRouters();
   const plans = usePlans();
-  const [f, setF] = useState<any>({ service_type: "", router: "", plan: "", new_plan: "", new_router: "", expires_at: "", reason: "" });
+  const areas = useAreas();
+  const [f, setF] = useState<any>({ service_type: "", router: "", plan: "", new_plan: "", new_router: "", expires_at: "", reason: "", area: "", accounts: "", notify: false, when: "now", run_at: "" });
+  const [byList, setByList] = useState(false);
   const [prev, setPrev] = useState<any>(null);
   const [busy, setBusy] = useState(false);
   const [checking, setChecking] = useState(false);
@@ -72,10 +110,13 @@ function BulkEdit({ kind }: { kind: EditKind }) {
   const cfg = EDIT[kind];
   const owner = OWNER.includes(user?.role || "");
   const blocked = kind === "expiry" && !owner;
-  const body = () => ({ service_type: f.service_type, router: f.router, plan: f.plan, reason: f.reason,
-    params: kind === "expiry" ? { expires_at: f.expires_at } : kind === "plan" ? { plan: f.new_plan } : { router: f.new_router } });
+  const later = f.when === "later";
+  const runPast = later && (!f.run_at || new Date(f.run_at).getTime() < Date.now() + 5 * 60000);
+  const body = () => ({ ...(byList ? { accounts: f.accounts } : { service_type: f.service_type, router: f.router, plan: f.plan, area: f.area }), reason: f.reason,
+    params: { ...(kind === "expiry" ? { expires_at: exact(f.expires_at) } : kind === "plan" ? { plan: f.new_plan } : { router: f.new_router }), ...(f.notify ? { notify: true } : {}) },
+    ...(later ? { run_at: exact(f.run_at) } : {}) });
   const pastDate = kind === "expiry" && !!f.expires_at && new Date(f.expires_at).getTime() < Date.now() + 5 * 60000;
-  const ready = (kind === "plan" ? f.new_plan : kind === "router" ? f.new_router && f.router : f.expires_at && !pastDate) && !blocked;
+  const ready = (kind === "plan" ? f.new_plan : kind === "router" ? f.new_router && (f.router || byList) : f.expires_at && !pastDate) && !blocked && !(later && runPast) && !(byList && !f.accounts.trim());
   const rows = (prev?.results || []) as any[];
   const changing = prev?.change || 0;
   const preview = async () => {
@@ -93,33 +134,51 @@ function BulkEdit({ kind }: { kind: EditKind }) {
       : kind === "router" ? `Move ${changing} customer(s) to ${routers.find((r) => r.value === f.new_router)?.label}? NetPilot sets their logins up there and removes them from the old router.`
       : `Set a new end date for ${changing} customer(s)?`;
     const money = kind === "plan" ? " Nothing is charged now — they pay the new plan's price from their next renewal." : " Nothing is charged and prices don't change.";
-    if (!(await confirmAction(`${what}${warn}${prev.skipped ? ` ${prev.skipped} will be skipped.` : ""}${money}`, { okLabel: cfg.button }))) return;
+    const tell = f.notify ? ` They'll get a WhatsApp message (not SMS).` : "";
+    const when = later ? ` This runs by itself on ${dt(exact(f.run_at))} for whoever matches then — you can cancel it before.` : "";
+    if (!(await confirmAction(`${what}${warn}${prev.skipped ? ` ${prev.skipped} will be skipped.` : ""}${money}${tell}${when}`, { okLabel: later ? "Schedule" : cfg.button }))) return;
     setBusy(true);
-    try { const r = await post(`/ops/bulk/${cfg.kind}/`, body()); toast(`Changed ${r.affected} customer(s)${r.skipped ? `, ${r.skipped} skipped` : ""}`, "success"); setPrev(null); setStamp(stamp + 1); }
+    try { const r = await post(`/ops/bulk/${cfg.kind}/`, body());
+      if (r.scheduled) toast(`Scheduled for ${dt(r.run_at)}`, "success");
+      else toast(`Changed ${r.affected} customer(s)${r.skipped ? `, ${r.skipped} skipped` : ""}${r.notified ? `, ${r.notified} told on WhatsApp` : ""}`, "success");
+      setPrev(null); setStamp(stamp + 1); }
     catch (e) { toast(err(e), "error"); }
     setBusy(false);
   };
   const set = (k: string, v: string) => { setF({ ...f, [k]: v }); setPrev(null); };
   return (
-    <Shell title={cfg.title} note={<History kind={cfg.kind} stamp={stamp} />}>
+    <Shell title={cfg.title} note={<><Scheduled kind={cfg.kind} stamp={stamp} /><History kind={cfg.kind} stamp={stamp} /></>}>
       {blocked && <Alert tone="warning">Only the owner can change expiry dates in bulk (a later date gives free internet time).</Alert>}
       {kind === "plan" && <>
         <Field label="Current Plan" hint="Leave on All only if you really mean every plan"><Select value={f.plan} onChange={(e) => set("plan", e.target.value)} options={[{ value: "", label: "All" }, ...plans]} /></Field>
         <Field label="New Plan"><Select value={f.new_plan} onChange={(e) => set("new_plan", e.target.value)} options={[{ value: "", label: "Select New Plan" }, ...plans]} /></Field>
       </>}
       {kind === "router" && <>
-        <Field label="Current Router"><Select value={f.router} onChange={(e) => set("router", e.target.value)} options={[{ value: "", label: "Select Current Router" }, ...routers]} /></Field>
+        {!byList && <Field label="Current Router"><Select value={f.router} onChange={(e) => set("router", e.target.value)} options={[{ value: "", label: "Select Current Router" }, ...routers]} /></Field>}
         <Field label="New Router"><Select value={f.new_router} onChange={(e) => set("new_router", e.target.value)} options={[{ value: "", label: "Select New Router" }, ...routers.filter((r) => r.value !== f.router)]} /></Field>
       </>}
       {kind === "expiry" && <Field label="New Expiry Date" hint="Running plans (active or in grace) get this end date. Must be in the future." error={pastDate ? "Pick a time in the future — a past date would cut everyone off at once." : undefined}><Input type="datetime-local" value={f.expires_at} onChange={(e) => set("expires_at", e.target.value)} /></Field>}
-      <Field label="Service Type"><Select value={f.service_type} onChange={(e) => set("service_type", e.target.value)} options={SERVICE} /></Field>
-      {kind !== "router" && <Field label="Router"><Select value={f.router} onChange={(e) => set("router", e.target.value)} options={[{ value: "", label: "All" }, ...routers]} /></Field>}
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={byList} onChange={(e) => { setByList(e.target.checked); setPrev(null); }} /> Choose customers by pasting their account numbers instead</label>
+      {byList ? <Field label="Account numbers" hint="One per line, or separated by commas or spaces"><textarea className="input min-h-[110px] font-mono text-sm" value={f.accounts} placeholder={"NP26000004\nNP26000011"} onChange={(e) => set("accounts", e.target.value)} /></Field> : <>
+        <Field label="Service Type"><Select value={f.service_type} onChange={(e) => set("service_type", e.target.value)} options={SERVICE} /></Field>
+        {kind !== "router" && <Field label="Router"><Select value={f.router} onChange={(e) => set("router", e.target.value)} options={[{ value: "", label: "All" }, ...routers]} /></Field>}
+        {areas.length > 0 && <Field label="Area"><Select value={f.area} onChange={(e) => set("area", e.target.value)} options={[{ value: "", label: "All areas" }, ...areas]} /></Field>}
+      </>}
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!f.notify} onChange={(e) => setF({ ...f, notify: e.target.checked })} /> Tell these customers on WhatsApp (no SMS)</label>
+      <div className="flex flex-wrap items-center gap-3 text-sm">
+        <span className="font-medium">When:</span>
+        <label className="flex items-center gap-1"><input type="radio" checked={!later} onChange={() => setF({ ...f, when: "now" })} /> Now</label>
+        <label className="flex items-center gap-1"><input type="radio" checked={later} onChange={() => setF({ ...f, when: "later" })} /> Later</label>
+        {later && <Input aria-label="Run at" type="datetime-local" className="w-56" value={f.run_at} onChange={(e) => setF({ ...f, run_at: e.target.value })} />}
+        {later && f.run_at && runPast && <span className="text-xs text-red-600">At least 5 minutes from now</span>}
+      </div>
       <Field label="Reason (recorded)" hint="At least 5 characters, e.g. Moving Tower B customers to the new router"><Input value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} /></Field>
       <div className="flex flex-wrap gap-2">
-        <Button variant="outline" loading={checking} disabled={kind === "router" && !f.router} onClick={preview}>See who will change</Button>
-        <Button disabled={!ready || !changing || (f.reason || "").trim().length < 5} loading={busy} onClick={apply}>{cfg.button}{changing ? ` (${changing})` : ""}</Button>
+        <Button variant="outline" loading={checking} disabled={(kind === "router" && !f.router && !byList) || (byList && !f.accounts.trim())} onClick={preview}>See who will change</Button>
+        <Button disabled={!ready || !changing || (f.reason || "").trim().length < 5} loading={busy} onClick={apply}>{later ? "Schedule" : cfg.button}{changing ? ` (${changing})` : ""}</Button>
       </div>
       {prev && !prev.results.length && <p className="text-sm text-slate-500">No customers with a plan match these choices.</p>}
+      {prev?.missing?.length > 0 && <Alert tone="warning">Not found: {prev.missing.slice(0, 20).join(", ")}{prev.missing.length > 20 ? ` and ${prev.missing.length - 20} more` : ""}</Alert>}
       {rows.length > 0 && <div><p className="mb-2 text-sm font-semibold">{changing} customer(s) will change{prev.skipped ? `, ${prev.skipped} skipped` : ""}{prev.capped ? " (first 2,000 shown — run it again for the rest)" : ""}</p>
         <Table rows={[...rows.filter((r) => !r.skip), ...rows.filter((r) => r.skip)]} noDetails columns={[{ key: "who", label: "Customer" }, { key: "plan", label: "Plan now" },
           { key: "status", label: "Status", render: (r: any) => <Badge>{r.status}</Badge> }, dateCol("expires_at", "Expires"),
@@ -177,19 +236,21 @@ export function TransferRouter() {
   const [map, setMap] = useState<any>(null);
   const [pick, setPick] = useState<Record<string, string>>({});
   const [noPlan, setNoPlan] = useState(true);
+  const [force, setForce] = useState(false);
+  const [tell, setTell] = useState(false);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<any>(null);
   const next = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
       const m = await post("/ops/bulk/transfer-router/map/", f);
-      setMap(m); setPick(Object.fromEntries(m.plans.map((p: any) => [String(p.plan_id), p.suggested ? String(p.suggested) : "skip"]))); setDone(null);
+      setForce(false); setMap(m); setPick(Object.fromEntries(m.plans.map((p: any) => [String(p.plan_id), p.suggested ? String(p.suggested) : "skip"]))); setDone(null);
     } catch (x) { toast(err(x), "error"); }
   };
   const execute = async () => {
     if (!(await confirmAction("Are you sure you want to transfer these customers? NetPilot sets them up on the destination router and removes them from the source router."))) return;
     setBusy(true);
-    try { setDone(await post("/ops/bulk/transfer-router/execute/", { ...f, mapping: pick, transfer_no_plan: noPlan })); setMap(null); setStamp(stamp + 1); }
+    try { setDone(await post("/ops/bulk/transfer-router/execute/", { ...f, mapping: pick, transfer_no_plan: noPlan, force, notify: tell })); setMap(null); setForce(false); setStamp(stamp + 1); }
     catch (x) { toast(err(x), "error"); }
     setBusy(false);
   };
@@ -216,9 +277,12 @@ export function TransferRouter() {
           <p className="text-sm">There are {map.source.without_plans} customers on {map.source.name} that have no active plans.</p>
           <label className="mt-2 flex items-center gap-2 text-sm"><input type="checkbox" checked={noPlan} onChange={(e) => setNoPlan(e.target.checked)} />Also transfer these customers to the destination router</label>
         </Card>}
+        {map.dest.check && <Alert tone={map.dest.check.ok ? "success" : "error"}><b>{map.dest.name}: </b>{map.dest.check.note}
+          {!map.dest.check.ok && <label className="mt-2 flex items-center gap-2"><input type="checkbox" checked={force} onChange={(e) => setForce(e.target.checked)} /> Move anyway — I know it isn&apos;t reporting</label>}</Alert>}
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={tell} onChange={(e) => setTell(e.target.checked)} /> Tell moved customers on WhatsApp (no SMS)</label>
         <Field label="Reason (recorded)" hint="At least 5 characters"><Input value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} placeholder="e.g. Tower B now has its own router" /></Field>
         <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => setMap(null)}>Go Back</Button>
-          <Button loading={busy} disabled={(!moving && !(noPlan && map.source.without_plans)) || (f.reason || "").trim().length < 5} onClick={execute}>Execute Transfer{moving ? ` (${moving})` : ""}</Button></div>
+          <Button loading={busy} disabled={(!moving && !(noPlan && map.source.without_plans)) || (f.reason || "").trim().length < 5 || (map.dest.check && !map.dest.check.ok && !force)} onClick={execute}>Execute Transfer{moving ? ` (${moving})` : ""}</Button></div>
       </Shell>
     );
   }
@@ -281,6 +345,44 @@ export function DeleteAllUsers() {
         <div className="flex gap-2"><Button type="submit" variant="danger" loading={busy} disabled={!owner || phrase !== "DELETE ALL" || !counts.data?.customers || reason.trim().length < 5}><Trash2 className="h-4 w-4" />Delete ALL Users</Button>
           <Button variant="outline" href="/admin/ops/bulk-actions/mass-delete">Cancel</Button></div>
       </form>
+    </Shell>
+  );
+}
+
+
+/* --------------------------------------------------------------------- Outage make-good days */
+export function OutageMakeGood() {
+  const toast = useToast();
+  const { user } = useAuth();
+  const owner = OWNER.includes(user?.role || "");
+  const list = useApi<any>("/ops/bulk/makegood/");
+  const [f, setF] = useState<any>({ incident: "", days: "1", reason: "", notify: true });
+  const [prev, setPrev] = useState<any>(null);
+  const [busy, setBusy] = useState(false);
+  const [stamp, setStamp] = useState(0);
+  const incs = (list.data?.results || []) as any[];
+  const set = (k: string, v: any) => { setF({ ...f, [k]: v }); if (k !== "reason" && k !== "notify") setPrev(null); };
+  const preview = async () => { setBusy(true); try { setPrev(await post("/ops/bulk/makegood/", { ...f, preview: true })); } catch (e) { toast(err(e), "error"); } finally { setBusy(false); } };
+  const apply = async () => {
+    if (!(await confirmAction(`Add ${f.days} day(s) to ${prev.rows.length} customer(s) for ${prev.incident}?${f.notify ? " They'll get a WhatsApp “sorry” message." : ""} This is free internet time and can't be given twice for the same outage.`, { okLabel: "Give days" }))) return;
+    setBusy(true);
+    try { const r = await post("/ops/bulk/makegood/", f); toast(`Added ${f.days} day(s) to ${r.affected} customer(s)${r.notified ? `, ${r.notified} told on WhatsApp` : ""}`, "success"); setPrev(null); setStamp(stamp + 1); list.reload(); }
+    catch (e) { toast(err(e), "error"); } finally { setBusy(false); }
+  };
+  return (
+    <Shell title="Outage Make-Good Days" note={<><Card><p className="text-sm text-slate-500">Outages of 4 hours or more already get time back automatically when they end. Use this to give extra days instead — each outage can only be made good once, so customers never get time twice.</p></Card><History kind="makegood" stamp={stamp} /></>}>
+      {!owner && <Alert tone="warning">Only the owner can give make-good days (it&apos;s free internet time).</Alert>}
+      <Field label="Outage (last 30 days)"><Select value={f.incident} onChange={(e) => set("incident", e.target.value)} options={[{ value: "", label: incs.length ? "Select the outage" : "No outages in the last 30 days" },
+        ...incs.map((i) => ({ value: String(i.id), label: `${i.reference} · ${i.title}${i.credited ? " (already given time)" : ""}` }))]} /></Field>
+      <Field label="Days to add" hint="Whole days, 1 to 7, added to each affected customer's running plan"><Select value={f.days} onChange={(e) => set("days", e.target.value)} options={["1", "2", "3", "4", "5", "6", "7"].map((d) => ({ value: d, label: `${d} day${d === "1" ? "" : "s"}` }))} /></Field>
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!f.notify} onChange={(e) => set("notify", e.target.checked)} /> Send them a WhatsApp “sorry” message (no SMS)</label>
+      <Field label="Reason (recorded)" hint="At least 5 characters"><Input value={f.reason} onChange={(e) => set("reason", e.target.value)} placeholder="e.g. Fibre cut on the market trunk, 6 hours" /></Field>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="outline" loading={busy && !prev} disabled={!f.incident} onClick={preview}>See who gets days</Button>
+        <Button disabled={!owner || !prev || !!prev.blocked || !prev.rows.length || f.reason.trim().length < 5} loading={busy && !!prev} onClick={apply}>Give days{prev?.rows?.length ? ` (${prev.rows.length})` : ""}</Button>
+      </div>
+      {prev?.blocked && <Alert tone="warning">{prev.blocked}</Alert>}
+      {prev && !prev.blocked && <Table rows={prev.rows} noDetails columns={[{ key: "who", label: "Customer" }, { key: "plan", label: "Plan" }, dateCol("expires_at", "Ends now"), dateCol("new_expires_at", "Will end")]} />}
     </Shell>
   );
 }

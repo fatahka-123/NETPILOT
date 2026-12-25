@@ -521,6 +521,14 @@ def _bulk_subs(filters):
         qs = qs.filter(package=filters["plan"])
     if filters.get("status"):
         qs = qs.filter(status=filters["status"])
+    if filters.get("area"):  # coverage area: the customer's, or their router's
+        from django.db.models import Q
+
+        a = filters["area"]
+        qs = qs.filter(Q(customer__coverage_zone=a) | Q(router__node__coverage_zone=a) | Q(pppoe__router__node__coverage_zone=a)).distinct()
+    if filters.get("accounts"):  # pasted account numbers -> those customers
+        found, _missing = accounts_lookup(filters["accounts"])
+        filters = {**filters, "customers": found or [0]}
     if filters.get("customers"):  # customers ticked in the customer list: their latest internet plan each
         ids = [int(i) for i in filters["customers"] if str(i).isdigit()]
         latest = {}
@@ -529,6 +537,60 @@ def _bulk_subs(filters):
             latest.setdefault(s.customer_id, s.pk)
         qs = qs.filter(pk__in=list(latest.values()))
     return qs.select_related("customer", "package", "pppoe")
+
+
+def accounts_lookup(text):
+    """Pasted account numbers (one per line, or with commas/spaces) -> (customer ids, numbers not found)."""
+    import re
+
+    from apps.customers.models import Customer
+
+    if isinstance(text, (list, tuple)):
+        text = " ".join(str(x) for x in text)
+    wanted = [w.strip().upper() for w in re.split(r"[\s,;]+", str(text or "")) if w.strip()][:2000]
+    got = dict(Customer.objects.filter(account_number__in=wanted).values_list("account_number", "id"))
+    got_upper = {k.upper(): v for k, v in got.items()}
+    return [got_upper[w] for w in wanted if w in got_upper], [w for w in dict.fromkeys(wanted) if w not in got_upper]
+
+
+def snap(s):
+    """What Undo needs to put a plan back as it was."""
+    acct = getattr(s, "pppoe", None)
+    return {"package": s.package_id, "router": s.router_id, "pppoe_router": acct.router_id if acct else None,
+            "expires_at": s.expires_at.isoformat() if s.expires_at else None}
+
+
+def record_changes(ids, before):
+    from apps.subscriptions.models import Subscription
+
+    after = {s.pk: snap(s) for s in Subscription.objects.filter(pk__in=ids).select_related("pppoe")}
+    return {str(i): {"before": before[i], "after": after[i]} for i in ids if i in before and i in after}
+
+
+BULK_MESSAGE = {"plan": "bulk_plan_changed", "router": "bulk_router_moved", "expiry": "bulk_expiry_changed", "makegood": "makegood_days",
+                "transfer": "bulk_router_moved"}
+
+
+def tell_customers(kind, sub_ids, extra=None):
+    """WhatsApp (and the app) to the customers of a bulk change — only when the person asked for it. Never SMS."""
+    from apps.notifications.services import notify
+    from apps.subscriptions.models import Subscription
+
+    code, n = BULK_MESSAGE.get(kind), 0
+    if not code:
+        return 0
+    for s in Subscription.objects.filter(pk__in=sub_ids).select_related("customer__user", "package"):
+        u = getattr(s.customer, "user", None)
+        if not u:
+            continue
+        ctx = {"name": u.first_name or str(s.customer), "package": s.package.name, "price": f"{s.package.price:,.0f}",
+               "expires": timezone.localtime(s.expires_at).strftime("%d %b %Y %H:%M") if s.expires_at else "", **(extra or {})}
+        try:
+            notify(u, code, ctx, channels=["whatsapp", "in_app"])
+            n += 1
+        except Exception:  # noqa: BLE001 — one message failing doesn't stop the rest
+            logger.exception("bulk message to %s failed", u.pk)
+    return n
 
 
 def _sub_router(s):
@@ -616,7 +678,7 @@ def _bulk_scope(kind, filters):
     qs = _bulk_subs(filters)
     if kind == "expiry":
         qs = qs.filter(status__in=("active", "grace"))
-    if kind == "router" and not filters.get("router") and not filters.get("customers"):
+    if kind == "router" and not filters.get("router") and not filters.get("customers") and not filters.get("accounts"):
         raise ValidationError({"router": "Choose the router to move customers FROM (moving every router's customers at once is almost always a mistake)."})
     return qs.select_related("package__internet__router", "router", "pppoe__router")
 
@@ -653,6 +715,7 @@ def bulk_apply(kind, filters, params, reason, by):
     skipped = min(found.count(), 2000) - len(todo)
     if not todo:
         raise ValidationError("Nothing to change — every matching customer is skipped (see the reasons in the list).")
+    before = {s.pk: snap(s) for s in todo}
     details = []
     if kind == "expiry":
         new = ctx["expires_at"]
@@ -702,7 +765,11 @@ def bulk_apply(kind, filters, params, reason, by):
     else:
         raise ValidationError("Unknown change.")
     bc = BulkChange.objects.create(kind=kind, filters=filters, params={k: str(v) for k, v in params.items()},
-                                   reason=reason[:255], affected=len(details), details=details, by=by)
+                                   reason=reason[:255], affected=len(details), details=details, by=by,
+                                   changes=record_changes(details, before))
+    if str(params.get("notify", "")).lower() in ("1", "true", "yes"):
+        bc.notified = tell_customers(kind, details)
+        bc.save(update_fields=["notified"])
     audit(f"ops.bulk_{kind}", category="subscription", target=bc, actor=by, metadata={"count": len(details), "skipped": skipped, "reason": reason})
     bc.skipped = skipped
     return bc

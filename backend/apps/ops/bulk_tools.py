@@ -88,7 +88,7 @@ def transfer_preview(source_id, dest_id, service_type=""):
         rows.append({"plan_id": p.pk, "plan": p.name, "type": dict(_types()).get(g["package__internet__service_type"], "—"),
                      "customers": g["n"], "suggested": _suggest(p, dest_plans)})
     return {"source": {"id": src.pk, "name": src.name, "host": src.host, "customers": len(with_plan), "without_plans": len(without)},
-            "dest": {"id": dest.pk, "name": dest.name, "host": dest.host, "plans": len(dest_plans)},
+            "dest": {"id": dest.pk, "name": dest.name, "host": dest.host, "plans": len(dest_plans), "check": router_check(dest)},
             "service_type": service_type or "",
             "plans": rows,
             "dest_plans": [{"id": p.pk, "name": p.name, "type": dict(_types()).get(p.internet.service_type, "—"),
@@ -99,7 +99,25 @@ def _types():
     return [("hotspot", "Hotspot"), ("pppoe", "PPPoE"), ("static", "Static"), ("dhcp", "DHCP")]
 
 
-def transfer_execute(source_id, dest_id, service_type, mapping, transfer_no_plan, reason, by):
+def router_check(router):
+    """Is the destination router able to take customers right now? Speed profiles are created on it automatically."""
+    from apps.network.freshness import live_status, quiet_text
+
+    seen = router.agent_reported_at if router.management == "agent" else router.last_seen_at
+    state = live_status("router", router.status, seen)
+    ok = router.is_demo or state in ("online", "degraded")
+    if router.is_demo:
+        note = "Sample router — nothing real is changed on it."
+    elif ok:
+        note = "Reporting normally. NetPilot puts the customers' logins and speed profiles on it as they move."
+    elif router.management == "agent" and not router.agent_reported_at:
+        note = "Its site agent has never reported, so NetPilot can't put customers' logins on it. Start the agent first."
+    else:
+        note = f"Not reporting ({quiet_text('router', seen) or router.status}). Customers moved now won't get internet until it's back."
+    return {"ok": bool(ok), "status": state, "last_seen": seen, "note": note}
+
+
+def transfer_execute(source_id, dest_id, service_type, mapping, transfer_no_plan, reason, by, force=False, notify=False):
     """Move customers from one router to another. ``mapping``: {source plan id: destination plan id or "skip"}."""
     from apps.catalog.models import Product
     from apps.network import mikrotik
@@ -111,6 +129,9 @@ def transfer_execute(source_id, dest_id, service_type, mapping, transfer_no_plan
         raise ValidationError({"reason": "Say why (it's recorded)."})
     preview = transfer_preview(source_id, dest_id, service_type)
     src, dest = _router(source_id, "source_router_id"), _router(dest_id, "dest_router_id")
+    check = router_check(dest)
+    if not check["ok"] and not force:
+        raise ValidationError({"dest_router_id": check["note"] + " Tick “Move anyway” if you're sure."})
     allowed = {p["id"] for p in preview["dest_plans"]}
     plan_map = {}
     for k, v in (mapping or {}).items():
@@ -125,11 +146,15 @@ def transfer_execute(source_id, dest_id, service_type, mapping, transfer_no_plan
     subs = _on_router(src, service_type)
     running = subs.filter(status__in=RUNNING)
     with_plan = set(running.values_list("customer_id", flat=True))
+    from .services import record_changes, snap, tell_customers
+
+    before = {}
     for s in running:
         new_pkg_id = plan_map.get(s.package_id)
         if not new_pkg_id:
             kept += 1
             continue
+        before[s.pk] = snap(s)
         with transaction.atomic():
             acct = getattr(s, "pppoe", None)
             old_router = acct.router if acct else s.router
@@ -170,7 +195,11 @@ def transfer_execute(source_id, dest_id, service_type, mapping, transfer_no_plan
     bc = BulkChange.objects.create(kind="transfer", filters={"source": src.pk, "service_type": service_type or ""},
                                    params={"dest": dest.pk, "mapping": {str(k): v for k, v in plan_map.items()},
                                            "transfer_no_plan": bool(transfer_no_plan)},
-                                   reason=(reason or "Transfer Router")[:255], affected=moved, details=details, by=by)
+                                   reason=(reason or "Transfer Router")[:255], affected=moved, details=details, by=by,
+                                   changes=record_changes(details, before))
+    if notify and details:
+        bc.notified = tell_customers("transfer", details)
+        bc.save(update_fields=["notified"])
     audit("ops.transfer_router", category="network", actor=by, target=dest,
           metadata={"from": src.name, "to": dest.name, "moved": moved, "kept": kept, "without_plans_moved": no_plan})
     return {"id": bc.pk, "moved": moved, "kept_on_source": kept, "without_plans_moved": no_plan,

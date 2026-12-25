@@ -19,12 +19,14 @@ for prefix, vs in [("blocked", views.BlockedBuyerViewSet), ("agents", views.Vouc
                    ("spare-plans", views.SparePlanViewSet)]:
     router.register(prefix, vs)
 router.register("bulk-changes", views.BulkChangeViewSet)
+router.register("bulk-scheduled", views.ScheduledBulkChangeViewSet)
 
 urlpatterns = [
     path("loyalty/", views.LoyaltyView.as_view()),
     path("plan-options/", views.PlanOptionsView.as_view()),
     path("bulk/transfer-router/<str:step>/", views.TransferRouterView.as_view()),
     path("bulk/delete-all/", views.DeleteAllUsersView.as_view()),
+    path("bulk/makegood/", views.MakeGoodView.as_view()),
     path("renewals/<str:kind>/", views.RenewalsView.as_view()),
     path("customer-map/", views.CustomerMapView.as_view()),
     path("fibre-care/<str:tool>/", views.FibreCareView.as_view()),

@@ -118,17 +118,45 @@ class CompensationRun(TimeStampedModel):
 
 class BulkChange(TimeStampedModel):
     KIND_CHOICES = [("expiry", "Change expiry dates"), ("plan", "Change plan"), ("router", "Move to another router"),
-                    ("transfer", "Transfer router"), ("delete_all", "Delete ALL users"), ("mass_delete", "Mass delete users")]
+                    ("transfer", "Transfer router"), ("delete_all", "Delete ALL users"), ("mass_delete", "Mass delete users"),
+                    ("makegood", "Outage make-good days"), ("undo", "Undo of a bulk change")]
+    UNDOABLE = ("expiry", "plan", "router", "transfer", "makegood")
     kind = models.CharField(max_length=12, choices=KIND_CHOICES)
     filters = models.JSONField(default=dict)
     params = models.JSONField(default=dict)
     reason = models.CharField(max_length=255)
     affected = models.PositiveIntegerField(default=0)
     details = models.JSONField(default=list, blank=True)
+    # {subscription id: {"before": {...}, "after": {...}}} with package / router / pppoe_router / expires_at — what Undo puts back
+    changes = models.JSONField(default=dict, blank=True)
+    notified = models.PositiveIntegerField(default=0, help_text="Customers told on WhatsApp")
+    undone_at = models.DateTimeField(null=True, blank=True)
+    undone_by = models.ForeignKey(USER, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    undo_of = models.ForeignKey("self", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     by = models.ForeignKey(USER, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
 
     class Meta:
         ordering = ["-created_at"]
+
+
+class ScheduledBulkChange(TimeStampedModel):
+    """A bulk change set to run later (e.g. Sunday 2 am). It runs only because someone scheduled it, and the
+    permission of the person who scheduled it is checked again when it runs."""
+
+    STATUS = [("waiting", "Waiting"), ("running", "Running"), ("done", "Done"), ("failed", "Failed"), ("cancelled", "Cancelled")]
+    kind = models.CharField(max_length=12)
+    filters = models.JSONField(default=dict)
+    params = models.JSONField(default=dict)
+    reason = models.CharField(max_length=255)
+    run_at = models.DateTimeField(db_index=True)
+    status = models.CharField(max_length=10, choices=STATUS, default="waiting", db_index=True)
+    result = models.CharField(max_length=300, blank=True)
+    bulk = models.ForeignKey(BulkChange, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    by = models.ForeignKey(USER, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    cancelled_by = models.ForeignKey(USER, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+
+    class Meta:
+        ordering = ["run_at"]
 
 
 # ------------------------------------------------------------------------------------------------ messaging

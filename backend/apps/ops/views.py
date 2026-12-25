@@ -240,13 +240,36 @@ class BulkView(views.APIView):
     def post(self, request, kind):
         need(request.user, "subscriptions.manage", "network.manage")
         d = request.data
-        filters = {k: d.get(k) for k in ("service_type", "router", "plan", "status") if d.get(k)}
+        filters = {k: d.get(k) for k in ("service_type", "router", "plan", "status", "area", "accounts") if d.get(k)}
         if d.get("preview"):
             rows = services.bulk_preview(kind, filters, d.get("params") or {})
+            missing = services.accounts_lookup(filters["accounts"])[1] if filters.get("accounts") else []
             return response.Response({"results": rows, "change": sum(1 for r in rows if not r["skip"]),
-                                      "skipped": sum(1 for r in rows if r["skip"]), "capped": len(rows) >= 2000})
+                                      "skipped": sum(1 for r in rows if r["skip"]), "capped": len(rows) >= 2000, "missing": missing})
+        if d.get("run_at"):
+            from . import bulk_more
+
+            sc = bulk_more.schedule(kind, filters, d.get("params") or {}, d.get("reason", ""), d.get("run_at"), request.user)
+            return response.Response({"scheduled": sc.pk, "run_at": sc.run_at})
         bc = services.bulk_apply(kind, filters, d.get("params") or {}, d.get("reason", ""), request.user)
-        return response.Response({"affected": bc.affected, "skipped": getattr(bc, "skipped", 0), "id": bc.id})
+        return response.Response({"affected": bc.affected, "skipped": getattr(bc, "skipped", 0), "id": bc.id, "notified": bc.notified})
+
+
+class BulkChangeSerializer(S(__import__("apps.ops.models", fromlist=["BulkChange"]).BulkChange)):
+    by_name = serializers.CharField(source="by", default="", read_only=True)
+    kind_label = serializers.CharField(source="get_kind_display", read_only=True)
+    undo_ok = serializers.SerializerMethodField()
+    undo_why = serializers.SerializerMethodField()
+
+    def get_undo_ok(self, o) -> bool:
+        from .bulk_more import can_undo
+
+        return can_undo(o)[0]
+
+    def get_undo_why(self, o) -> str:
+        from .bulk_more import can_undo
+
+        return can_undo(o)[1]
 
 
 class BulkChangeViewSet(NetPilotViewSet):
@@ -255,11 +278,20 @@ class BulkChangeViewSet(NetPilotViewSet):
     from .models import BulkChange as _BC
 
     queryset = _BC.objects.select_related("by")
-    serializer_class = S(_BC, by_name=serializers.CharField(source="by", default="", read_only=True),
-                         kind_label=serializers.CharField(source="get_kind_display", read_only=True))
+    serializer_class = BulkChangeSerializer
     module = "subscriptions"
     filterset_fields = ["kind"]
-    http_method_names = ["get", "head", "options"]
+
+    @decorators.action(detail=True, methods=["post"])
+    def undo(self, request, pk=None):
+        from . import bulk_more
+
+        return response.Response(bulk_more.undo(self.get_object(), request.user, request.data.get("reason", "")))
+
+    http_method_names = ["get", "post", "head", "options"]  # POST only for Undo — history itself can't be written
+
+    def create(self, request, *args, **kwargs):
+        raise ValidationError("History is written by the bulk actions themselves.")
 
 
 class TransferRouterView(views.APIView):
@@ -275,7 +307,8 @@ class TransferRouterView(views.APIView):
         if step == "execute":
             return response.Response(bulk_tools.transfer_execute(
                 d.get("source_router_id"), d.get("dest_router_id"), d.get("service_type", ""), d.get("mapping") or {},
-                d.get("transfer_no_plan") in (True, "true", 1, "1", "on"), d.get("reason", ""), request.user))
+                d.get("transfer_no_plan") in (True, "true", 1, "1", "on"), d.get("reason", ""), request.user,
+                force=d.get("force") in (True, "true", 1, "1", "on"), notify=d.get("notify") in (True, "true", 1, "1", "on")))
         raise ValidationError("Unknown step.")
 
 
@@ -2068,3 +2101,62 @@ class MyWifiView(views.APIView):
                "queued": "Saved — your router will take the new Wi-Fi details as soon as it's back online.",
                "sample": "Saved (demo router — nothing was sent)."}[state]
         return response.Response({"state": state, "detail": msg, "ssid": d.ssid})
+
+
+class ScheduledBulkSerializer(S(__import__("apps.ops.models", fromlist=["ScheduledBulkChange"]).ScheduledBulkChange)):
+    by_name = serializers.CharField(source="by", default="", read_only=True)
+    kind_label = serializers.SerializerMethodField()
+
+    def get_kind_label(self, o) -> str:
+        from .models import BulkChange as BC
+
+        return dict(BC.KIND_CHOICES).get(o.kind, o.kind)
+
+
+class ScheduledBulkChangeViewSet(NetPilotViewSet):
+    """Bulk changes waiting to run later; Cancel before they run."""
+
+    from .models import ScheduledBulkChange as _SB
+
+    queryset = _SB.objects.select_related("by", "bulk")
+    serializer_class = ScheduledBulkSerializer
+    module = "subscriptions"
+    filterset_fields = ["status", "kind"]
+    http_method_names = ["get", "post", "head", "options"]
+
+    def create(self, request, *args, **kwargs):
+        raise ValidationError("Schedule a change from its Bulk actions page.")
+
+    @decorators.action(detail=True, methods=["post"])
+    def cancel(self, request, pk=None):
+        from . import bulk_more
+
+        bulk_more.cancel(self.get_object(), request.user)
+        return response.Response({"cancelled": True})
+
+
+class MakeGoodView(views.APIView):
+    """/ops/bulk/makegood/ — GET: recent outages; POST {incident, days, preview|reason, notify}."""
+
+    def get(self, request):
+        from apps.network.models import NetworkIncident
+
+        need(request.user, "subscriptions.manage")
+        since = timezone.now() - timedelta(days=30)
+        rows = [{"id": i.pk, "reference": i.reference, "title": i.title, "status": i.status, "started_at": i.started_at,
+                 "resolved_at": i.resolved_at, "credited": i.service_credit_applied}
+                for i in NetworkIncident.objects.filter(is_planned=False, started_at__gte=since).order_by("-started_at")[:50]]
+        return response.Response({"results": rows})
+
+    def post(self, request):
+        from apps.network.models import NetworkIncident
+
+        from . import bulk_more
+
+        need(request.user, "subscriptions.manage")
+        inc = get_object_or_404(NetworkIncident, pk=request.data.get("incident") or 0)
+        if request.data.get("preview"):
+            return response.Response(bulk_more.makegood_preview(inc, request.data.get("days")))
+        bc = bulk_more.makegood_apply(inc, request.data.get("days"), request.data.get("reason", ""), request.user,
+                                      notify=request.data.get("notify") in (True, "true", 1, "1", "on"))
+        return response.Response({"affected": bc.affected, "notified": bc.notified, "id": bc.pk})

@@ -180,6 +180,7 @@ const NAV = [
     { href: `${O}/bulk-actions/plans`, label: "Bulk Edit Plans", icon: Zap, code: "subscriptions.manage" },
     { href: `${O}/bulk-actions/routers`, label: "Bulk Edit Routers", icon: RouterIcon, code: "network.manage" },
     { href: `${O}/bulk-actions/transfer-router`, label: "Transfer Router", icon: ArrowRightLeft, code: "network.manage" },
+    { href: `${O}/bulk-actions/make-good`, label: "Outage Make-Good Days", icon: CalendarClock, code: "subscriptions.manage" },
     { href: `${O}/bulk-actions/delete-all`, label: "Delete ALL Users", icon: Trash2, code: "customers.manage" },
   ] },
   { title: "Inventory & expenses", icon: PackageOpen, items: [

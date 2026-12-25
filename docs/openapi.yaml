@@ -39759,10 +39759,12 @@ paths:
           enum:
           - delete_all
           - expiry
+          - makegood
           - mass_delete
           - plan
           - router
           - transfer
+          - undo
         description: |-
           * `expiry` - Change expiry dates
           * `plan` - Change plan
@@ -39770,6 +39772,8 @@ paths:
           * `transfer` - Transfer router
           * `delete_all` - Delete ALL users
           * `mass_delete` - Mass delete users
+          * `makegood` - Outage make-good days
+          * `undo` - Undo of a bulk change
       - name: ordering
         required: false
         in: query
@@ -39805,6 +39809,33 @@ paths:
               schema:
                 $ref: '#/components/schemas/PaginatedBulkChangeList'
           description: ''
+    post:
+      operationId: v1_ops_bulk_changes_create
+      description: 'History of bulk actions (read-only): who changed what, when and
+        why.'
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BulkChangeRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/BulkChangeRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/BulkChangeRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BulkChange'
+          description: ''
   /api/v1/ops/bulk-changes/{id}/:
     get:
       operationId: v1_ops_bulk_changes_retrieve
@@ -39827,6 +39858,183 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/BulkChange'
+          description: ''
+  /api/v1/ops/bulk-changes/{id}/undo/:
+    post:
+      operationId: v1_ops_bulk_changes_undo_create
+      description: 'History of bulk actions (read-only): who changed what, when and
+        why.'
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this bulk change.
+        required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BulkChangeRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/BulkChangeRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/BulkChangeRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BulkChange'
+          description: ''
+  /api/v1/ops/bulk-scheduled/:
+    get:
+      operationId: v1_ops_bulk_scheduled_list
+      description: Bulk changes waiting to run later; Cancel before they run.
+      parameters:
+      - in: query
+        name: kind
+        schema:
+          type: string
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      - in: query
+        name: status
+        schema:
+          type: string
+          enum:
+          - cancelled
+          - done
+          - failed
+          - running
+          - waiting
+        description: |-
+          * `waiting` - Waiting
+          * `running` - Running
+          * `done` - Done
+          * `failed` - Failed
+          * `cancelled` - Cancelled
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedScheduledBulkList'
+          description: ''
+    post:
+      operationId: v1_ops_bulk_scheduled_create
+      description: Bulk changes waiting to run later; Cancel before they run.
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScheduledBulkRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ScheduledBulkRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ScheduledBulkRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScheduledBulk'
+          description: ''
+  /api/v1/ops/bulk-scheduled/{id}/:
+    get:
+      operationId: v1_ops_bulk_scheduled_retrieve
+      description: Bulk changes waiting to run later; Cancel before they run.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this scheduled bulk change.
+        required: true
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScheduledBulk'
+          description: ''
+  /api/v1/ops/bulk-scheduled/{id}/cancel/:
+    post:
+      operationId: v1_ops_bulk_scheduled_cancel_create
+      description: Bulk changes waiting to run later; Cancel before they run.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this scheduled bulk change.
+        required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScheduledBulkRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ScheduledBulkRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ScheduledBulkRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScheduledBulk'
           description: ''
   /api/v1/ops/bulk/{kind}/:
     post:
@@ -39880,6 +40088,53 @@ paths:
           description: ''
     post:
       operationId: v1_ops_bulk_delete_all_create
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/ops/bulk/makegood/:
+    get:
+      operationId: v1_ops_bulk_makegood_retrieve
+      description: '/ops/bulk/makegood/ — GET: recent outages; POST {incident, days,
+        preview|reason, notify}.'
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    post:
+      operationId: v1_ops_bulk_makegood_create
+      description: '/ops/bulk/makegood/ — GET: recent outages; POST {incident, days,
+        preview|reason, notify}.'
       tags:
       - v1
       requestBody:
@@ -61573,6 +61828,12 @@ components:
         kind_label:
           type: string
           readOnly: true
+        undo_ok:
+          type: boolean
+          readOnly: true
+        undo_why:
+          type: string
+          readOnly: true
         public_id:
           type: string
           format: uuid
@@ -61600,6 +61861,22 @@ components:
           maximum: 2147483647
           minimum: 0
         details: {}
+        changes: {}
+        notified:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+          description: Customers told on WhatsApp
+        undone_at:
+          type: string
+          format: date-time
+          nullable: true
+        undone_by:
+          type: integer
+          nullable: true
+        undo_of:
+          type: integer
+          nullable: true
         by:
           type: integer
           nullable: true
@@ -61612,6 +61889,8 @@ components:
       - kind_label
       - public_id
       - reason
+      - undo_ok
+      - undo_why
       - updated_at
     BulkChangeKindEnum:
       enum:
@@ -61621,6 +61900,8 @@ components:
       - transfer
       - delete_all
       - mass_delete
+      - makegood
+      - undo
       type: string
       description: |-
         * `expiry` - Change expiry dates
@@ -61629,6 +61910,49 @@ components:
         * `transfer` - Transfer router
         * `delete_all` - Delete ALL users
         * `mass_delete` - Mass delete users
+        * `makegood` - Outage make-good days
+        * `undo` - Undo of a bulk change
+    BulkChangeRequest:
+      type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
+      properties:
+        kind:
+          $ref: '#/components/schemas/BulkChangeKindEnum'
+        filters: {}
+        params: {}
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 255
+        affected:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+        details: {}
+        changes: {}
+        notified:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+          description: Customers told on WhatsApp
+        undone_at:
+          type: string
+          format: date-time
+          nullable: true
+        undone_by:
+          type: integer
+          nullable: true
+        undo_of:
+          type: integer
+          nullable: true
+        by:
+          type: integer
+          nullable: true
+      required:
+      - kind
+      - reason
     Bundle:
       type: object
       properties:
@@ -77257,6 +77581,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/SavedJob'
+    PaginatedScheduledBulkList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/ScheduledBulk'
     PaginatedScheduledChangeList:
       type: object
       required:
@@ -87632,6 +87979,124 @@ components:
           type: integer
       required:
       - job
+    ScheduledBulk:
+      type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        by_name:
+          type: string
+          readOnly: true
+          default: ''
+        kind_label:
+          type: string
+          readOnly: true
+        public_id:
+          type: string
+          format: uuid
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+        is_demo:
+          type: boolean
+          readOnly: true
+        kind:
+          type: string
+          maxLength: 12
+        filters: {}
+        params: {}
+        reason:
+          type: string
+          maxLength: 255
+        run_at:
+          type: string
+          format: date-time
+        status:
+          $ref: '#/components/schemas/ScheduledBulkStatusEnum'
+        result:
+          type: string
+          maxLength: 300
+        bulk:
+          type: integer
+          nullable: true
+        by:
+          type: integer
+          nullable: true
+        cancelled_by:
+          type: integer
+          nullable: true
+      required:
+      - by_name
+      - created_at
+      - id
+      - is_demo
+      - kind
+      - kind_label
+      - public_id
+      - reason
+      - run_at
+      - updated_at
+    ScheduledBulkRequest:
+      type: object
+      description: |-
+        Forms send an emptied text box as null. For text fields that can't be null (they're stored as ""), take null as
+        "empty" instead of refusing the whole save ("Enter a valid URL." for a blank terms link, "may not be null", ...).
+      properties:
+        kind:
+          type: string
+          minLength: 1
+          maxLength: 12
+        filters: {}
+        params: {}
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 255
+        run_at:
+          type: string
+          format: date-time
+        status:
+          $ref: '#/components/schemas/ScheduledBulkStatusEnum'
+        result:
+          type: string
+          maxLength: 300
+        bulk:
+          type: integer
+          nullable: true
+        by:
+          type: integer
+          nullable: true
+        cancelled_by:
+          type: integer
+          nullable: true
+      required:
+      - kind
+      - reason
+      - run_at
+    ScheduledBulkStatusEnum:
+      enum:
+      - waiting
+      - running
+      - done
+      - failed
+      - cancelled
+      type: string
+      description: |-
+        * `waiting` - Waiting
+        * `running` - Running
+        * `done` - Done
+        * `failed` - Failed
+        * `cancelled` - Cancelled
     ScheduledChange:
       type: object
       description: |-

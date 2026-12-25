@@ -322,6 +322,10 @@ def apply_outage_credits(incident):
     """Service protection (§23.15): credit time for qualifying outages per published policy."""
     if incident.service_credit_applied or incident.is_planned or not incident.resolved_at:
         return 0
+    from apps.ops.models import BulkChange
+
+    if BulkChange.objects.filter(kind="makegood", filters__incident=incident.pk, undone_at__isnull=True).exists():
+        return 0  # the owner already gave make-good days for this outage: never time twice
     policy = SystemSetting.get("subscriptions.outage_credit", {"min_hours": 4, "credit_ratio": 1.0}) or {}
     duration_h = (incident.resolved_at - incident.started_at).total_seconds() / 3600
     if duration_h < policy.get("min_hours", 4):

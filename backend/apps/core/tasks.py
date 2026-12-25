@@ -80,7 +80,19 @@ def ops_minutely():
 
     return {"messages": services.send_due_messages(), "passes": services.sync_bindings(), "reminders": extras.run_reminders(),
             "hotspot_back_on": activations.restore_expired_pauses(), "outage_messages": care.send_due_outage_messages(),
-            "maintenance_warnings": care.prewarn_planned()}
+            "maintenance_warnings": care.prewarn_planned(), "scheduled_bulk": _scheduled_bulk()}
+
+
+def _scheduled_bulk():
+    from apps.ops.bulk_more import run_due
+
+    try:
+        return run_due()
+    except Exception:  # noqa: BLE001 — never stops the other minutely jobs
+        import logging
+
+        logging.getLogger("netpilot").exception("scheduled bulk changes")
+        return "error"
 
 
 @shared_task
