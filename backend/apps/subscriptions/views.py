@@ -63,6 +63,9 @@ class SubscriptionViewSet(NetPilotViewSet):
             raise ValidationError({"package": "This package is set up by our team. Contact us to get it."})
         # A package choice is an order until it's paid: reuse an open unpaid order for the same package
         # instead of piling up new ones, and never show it as the customer's service before payment.
+        loc_id = s.validated_data.get("location")
+        if loc_id and not customer.locations.filter(pk=loc_id).exists():
+            raise ValidationError({"location": "Choose one of your own addresses."})
         sub = customer.subscriptions.filter(package=product, status="awaiting_payment").order_by("-created_at").first()
         if sub is None:
             sub = Subscription.objects.create(customer=customer, package=product, status="awaiting_payment",
@@ -133,7 +136,16 @@ class SubscriptionViewSet(NetPilotViewSet):
         automatically once the payment is verified. Downgrade: scheduled for the next renewal. Not running: switch now."""
         sub = self.get_object()
         new = self._target_package(request)
+        if not request.user.is_staff_member:
+            if sub.status in ("pending_installation", "pending", "awaiting_payment") and \
+                    sub.payments.filter(status__in=["completed", "processing", "pending", "review"]).exists():
+                # Paid (or being paid) and not started yet: switching now would start the dearer plan on the cheaper money.
+                raise ValidationError({"package": "This plan is already paid (or a payment is being confirmed). "
+                                                  "Contact us to change it before it starts."})
         quote = services.quote_package_change(sub, new)
+        if quote["kind"] == "downgrade" and not request.user.is_staff_member and any(
+                services.paid_for_change(c) for c in ScheduledChange.objects.filter(subscription=sub, status="scheduled")):
+            raise ValidationError({"package": "Your next renewal is already paid for the plan you booked, so it can't be changed now."})
         out = {"quote": quote, "account_number": sub.customer.account_number}
         if quote["kind"] == "upgrade":
             from apps.payments.serializers import PaymentSerializer
@@ -272,8 +284,15 @@ class ScheduledChangeViewSet(NetPilotViewSet):
     filterset_fields = ["status", "subscription"]
 
     def perform_destroy(self, instance):
+        from .services import paid_for_change
+
+        if paid_for_change(instance) and self.request.user.role not in ("super_admin", "isp_owner"):
+            raise ValidationError("The renewal at this plan's price is already paid, so this change can't be cancelled. "
+                                  "Contact us if something is wrong.")
         instance.status = "cancelled"
         instance.save()
+        audit("subscription.scheduled_change_cancelled", category="subscription", target=instance.subscription,
+              metadata={"change": instance.pk})
 
 
 class CancellationRequestViewSet(NetPilotViewSet):
@@ -302,17 +321,25 @@ class CancellationRequestViewSet(NetPilotViewSet):
     @decorators.action(detail=True, methods=["post"])
     def withdraw(self, request, pk=None):
         req = self.get_object()
+        if req.status != "pending":
+            # A request that was settled (approved, or kept with the free days) can't be reopened and replayed.
+            raise ValidationError("This request is already settled.")
         req.status = "withdrawn"
         req.save()
         return response.Response(CancellationRequestSerializer(req).data)
 
     @decorators.action(detail=True, methods=["post"])
+    @transaction.atomic
     def accept_offer(self, request, pk=None):
-        req = self.get_object()
+        req = CancellationRequest.objects.select_for_update().get(pk=self.get_object().pk)
         if not req.retention_offer or req.status != "pending":
             raise ValidationError("No offer to accept.")
-        from apps.rewards.services import apply_retention_offer
+        from apps.customers.models import Customer
+        from apps.rewards.services import apply_retention_offer, retention_used_recently
 
+        Customer.objects.select_for_update().filter(pk=req.subscription.customer_id).first()  # one at a time per customer
+        if retention_used_recently(req.subscription.customer):
+            raise ValidationError("This offer is no longer available (free days were already given in the last 6 months).")
         apply_retention_offer(req)
         req.status = "retained"
         req.save()

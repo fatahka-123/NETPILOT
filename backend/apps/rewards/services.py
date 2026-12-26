@@ -159,6 +159,12 @@ def award_for_renewal(customer, payment):
 
 @transaction.atomic
 def redeem(customer, item: RewardItem):
+    from apps.customers.models import Customer
+
+    # One redemption at a time per customer (two taps at once can't both spend the same points), and the item's
+    # stock is locked too.
+    Customer.objects.select_for_update().filter(pk=customer.pk).first()
+    item = RewardItem.objects.select_for_update().get(pk=item.pk)
     if not item.is_active:
         raise ValidationError("This reward is not available.")
     if item.stock is not None and item.stock <= 0:
@@ -197,14 +203,21 @@ def redeem(customer, item: RewardItem):
     return r
 
 
+def retention_used_recently(customer, days=180):
+    """Free days to stay were given to this customer in the last 6 months (counted from what was actually given, so
+    withdrawing or re-opening a request can't hide it)."""
+    from apps.subscriptions.models import CancellationRequest
+
+    since = timezone.now() - timedelta(days=days)
+    return (PointsTransaction.objects.filter(customer=customer, idempotency_key__startswith="retention:", created_at__gte=since).exists()
+            or CancellationRequest.objects.filter(subscription__customer=customer, status="retained", updated_at__gte=since).exists())
+
+
 def retention_offer_for(subscription):
     """Retention offers use account/service data only (no demographic profiling).
 
     At most one accepted offer per customer every 6 months, so "ask to cancel, take free days, repeat" doesn't work."""
-    from apps.subscriptions.models import CancellationRequest
-
-    if CancellationRequest.objects.filter(subscription__customer=subscription.customer, status="retained",
-                                          updated_at__gte=timezone.now() - timedelta(days=180)).exists():
+    if retention_used_recently(subscription.customer):
         return ""
     if not retention_eligible(subscription):
         return ""

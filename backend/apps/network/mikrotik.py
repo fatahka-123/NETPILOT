@@ -148,7 +148,7 @@ class RouterOSClient(BaseRouterClient):
     def ensure_ppp_profile(self, name, rate_limit, local_address=None, remote_pool=None):
         path = self._path("ppp", "profile")
         existing = self._find(path, name=name)
-        data = {"rate-limit": rate_limit}
+        data = {"rate-limit": rate_limit, "only-one": "yes"}  # one connection per home login: no sharing with neighbours
         if local_address:
             data["local-address"] = local_address
         if remote_pool:

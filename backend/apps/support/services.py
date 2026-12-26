@@ -245,13 +245,13 @@ def complete_work_order(wo, actor, report, signature_name=""):
                 c.status = "active" if c.subscriptions.filter(status="active").exists() else "pending_installation"
                 c.save(update_fields=["status"])
             # Subscriptions waiting for installation: activate if already prepaid, otherwise they become payable.
-            from apps.subscriptions.services import activate_or_extend
+            from apps.subscriptions.services import start_paid_plan
 
             went_live = needs_payment = False
             for sub in c.subscriptions.filter(status="pending_installation"):
                 prepaid = sub.payments.filter(status="completed", fulfilled_at__isnull=False).order_by("-verified_at").first()
                 if prepaid:
-                    activate_or_extend(sub, payment=prepaid, extra_days=prepaid.extra_days)
+                    start_paid_plan(sub, prepaid)  # the plan that was paid for, even if it was switched meanwhile
                     went_live = True
                 else:
                     sub.status = "pending"

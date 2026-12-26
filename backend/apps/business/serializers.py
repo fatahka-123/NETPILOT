@@ -6,6 +6,9 @@ from .models import (Branch, BusinessAccount, BusinessAdmin, BusinessServiceRequ
                      ProductivityService)
 
 BusinessAccountSerializer = model_serializer(BusinessAccount)
+# What a business customer may change about their own account: the paperwork, not the service level or who manages it.
+BusinessAccountSelfSerializer = model_serializer(BusinessAccount, read_only=(
+    "customer", "account_manager", "support_tier", "sla_uptime_target", "centralized_billing", "is_institution"))
 
 
 class BusinessAdminSerializer(model_serializer(BusinessAdmin)):

@@ -76,7 +76,7 @@ def collect_starlink():
     return [{"terminal_id": int(terminal), "metrics": {k: v for k, v in metrics.items() if v is not None}}]
 
 
-VERSION = "2.8"
+VERSION = "2.9"
 ALLOWED = {"upsert_ppp_secret", "set_ppp_secret_disabled", "remove_ppp_secret", "kick_active_session", "ensure_ppp_profile",
            "ensure_hotspot_profile", "upsert_hotspot_user", "remove_hotspot_user", "kick_hotspot_device",
            "replace_policy_rules", "poe_cycle", "add_ip_binding", "remove_ip_binding", "set_hotspot_enabled", "reboot",
@@ -312,7 +312,7 @@ class Router:
 
     # ---- instructions
     def ensure_ppp_profile(self, name, rate_limit, local_address=None, remote_pool=None):
-        path, data = self.p("ppp", "profile"), {"rate-limit": rate_limit}
+        path, data = self.p("ppp", "profile"), {"rate-limit": rate_limit, "only-one": "yes"}  # one connection per login
         if local_address:
             data["local-address"] = local_address
         if remote_pool:

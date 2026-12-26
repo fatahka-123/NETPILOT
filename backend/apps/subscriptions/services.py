@@ -164,7 +164,12 @@ def process_expirations():
         try:
             # Fair either way: at renewal there's (almost) no paid time left; earlier, the remaining paid value is converted
             # to time on the new package — a faster plan never comes free.
-            change_package(change.subscription, change.new_package, actor=change.requested_by, prorate=True)
+            # Only a dearer plan converts the time left (it shrinks: a faster plan never comes free). A cheaper plan keeps
+            # the time as it is: that time may already be the renewal paid at the cheaper price, and valuing it at the
+            # dearer plan's price would stretch it (e.g. a 30-day cheap renewal turning into 45 days).
+            sub_ = change.subscription
+            dearer = _per_minute(change.new_package) > _per_minute(sub_.package)
+            change_package(sub_, change.new_package, actor=change.requested_by, prorate=dearer)
             change.status = "applied"
         except Exception as exc:  # noqa: BLE001
             change.status = "failed"
@@ -438,6 +443,33 @@ def booked_change(sub):
             .select_related("new_package").order_by("-created_at").first())
 
 
+def paid_for_change(change):
+    """A renewal at this booked change's price has been paid (or is being paid): the booking is now part of what the
+    customer bought, so it can't be dropped — otherwise "book the cheap plan, renew cheap, cancel the booking" keeps
+    the dearer plan for the cheaper price."""
+    from apps.payments.models import Payment
+
+    return Payment.objects.filter(subscription=change.subscription_id, product=change.new_package_id,
+                                  purpose__in=("renewal", "subscription"),
+                                  status__in=("completed", "processing", "pending", "review"),
+                                  created_at__gte=change.created_at).exists()
+
+
+def _set_paid_package(sub, pay):
+    """Make the plan the one this payment bought (a package switched while the payment was waiting doesn't count)."""
+    if pay is not None and pay.product_id and pay.product_id != sub.package_id and pay.product.category == sub.package.category:
+        change_package(sub, pay.product, prorate=False)
+        log(sub, "package_set_to_paid_package", payment=pay.pk, package=pay.product.code)
+        sub.refresh_from_db()
+    return sub
+
+
+def start_paid_plan(sub, pay):
+    """Start a prepaid order (after payment, or when its installation is finished) on exactly the plan that was paid for."""
+    _set_paid_package(sub, pay)
+    return activate_or_extend(sub, payment=pay, extra_days=getattr(pay, "extra_days", 0) or 0)
+
+
 def apply_renewal_payment(sub, pay):
     """A renewal/subscription payment arrived for a running or lapsed plan: give exactly what was paid for.
 
@@ -475,6 +507,7 @@ def confirm_paid_order(sub, payment):
     """Payment for an order was verified: now (and only now) it becomes the customer's service."""
     from apps.notifications.services import notify
 
+    _set_paid_package(sub, payment)
     if needs_installation(sub.customer, sub.package):
         sub.status = "pending_installation"
         sub.save(update_fields=["status", "updated_at"])
@@ -488,7 +521,7 @@ def confirm_paid_order(sub, payment):
         return sub
     sub.status = "pending"
     sub.save(update_fields=["status", "updated_at"])
-    return activate_or_extend(sub, payment=payment, extra_days=payment.extra_days)
+    return start_paid_plan(sub, payment)
 
 
 def ensure_installation_request(sub):
@@ -679,6 +712,31 @@ def apply_paid_upgrade(sub, new_package, payment):
         if sub.package_id == new_package.pk:
             return sub  # already applied (duplicate delivery)
         live = sub.status in ("active", "grace") and sub.expires_at and sub.expires_at > timezone.now()
+        if live:
+            # Price it again now: the quote may be old (an upgrade started with an hour left, the plan renewed for a
+            # month, then the small amount paid by Paybill). If the money no longer covers the time left, nothing
+            # switches — the money waits as balance and the customer is told.
+            try:
+                due_now = Decimal(quote_package_change(sub, new_package).get("amount_due") or 0)
+            except Exception:  # noqa: BLE001 — package no longer available here
+                due_now = None
+            if due_now is None or due_now > Decimal(payment.amount):
+                customer = sub.customer
+                customer.account_balance = Decimal(customer.account_balance) + Decimal(payment.amount)
+                customer.save(update_fields=["account_balance"])
+                log(sub, "upgrade_price_changed", payment=payment.pk, paid=str(payment.amount),
+                    needed=str(due_now) if due_now is not None else "unavailable", to=new_package.code)
+                audit("subscription.upgrade_refused_stale_price", category="payment", target=sub,
+                      metadata={"payment": payment.pk, "paid": str(payment.amount), "needed": str(due_now)})
+                from apps.notifications.services import notify
+
+                notify(customer.user, "generic", {
+                    "title": "Upgrade not applied yet",
+                    "body": f"Your KES {Decimal(payment.amount):,.0f} arrived, but the upgrade to {new_package.name} now costs "
+                            f"{'more' if due_now is not None else 'something different'} because your plan changed since you "
+                            "started it. The money is saved on your account — open Change plan to finish the upgrade."},
+                       channels=["in_app", "whatsapp", "push"])
+                return sub
         change_package(sub, new_package, prorate=False)  # keeps the expiry date; pushes the new speed to the network
         log(sub, "upgrade_paid", payment=payment.pk, amount=str(payment.amount), to=new_package.code)
         if not live:

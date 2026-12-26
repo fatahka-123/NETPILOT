@@ -7,6 +7,9 @@ from apps.core.api import model_serializer
 from .models import Customer, CustomerEquipment, CustomerNote, IdentityDocument, ServiceLocation
 
 ServiceLocationSerializer = model_serializer(ServiceLocation)
+# Customers edit their own address, but the area and access point are set by staff: they decide which outages a home
+# is counted in (outage time credits) and which tower serves it.
+ServiceLocationSelfSerializer = model_serializer(ServiceLocation, read_only=("customer", "coverage_zone", "access_point"))
 CustomerEquipmentSerializer = model_serializer(CustomerEquipment)
 CustomerNoteSerializer = model_serializer(CustomerNote, read_only=("author",))
 

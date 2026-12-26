@@ -213,6 +213,14 @@ class ServiceLocationViewSet(NetPilotViewSet):
     def set_owner(self, serializer):
         return {"customer": self.request.user.customer}
 
+    def get_serializer_class(self):
+        from .serializers import ServiceLocationSelfSerializer
+
+        u = self.request.user
+        if u.is_authenticated and not u.has_code("customers.manage"):
+            return ServiceLocationSelfSerializer
+        return ServiceLocationSerializer
+
 
 class IdentityDocumentViewSet(NetPilotViewSet):
     queryset = IdentityDocument.objects.select_related("customer")

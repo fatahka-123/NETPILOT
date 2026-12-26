@@ -71,8 +71,10 @@ def initiate_payment(*, customer=None, purpose, amount=None, product=None, subsc
             raise ValidationError("Payments are temporarily unavailable. Please try again shortly or contact support.")
     if idempotency_key:
         existing = Payment.objects.filter(idempotency_key=idempotency_key).first()
-        if existing:
+        if existing and existing.customer_id == getattr(customer, "pk", None):
             return existing
+        if existing:
+            idempotency_key = None  # someone else's key: never hand back their payment; this one gets its own key
     gross, discount, extra_days = amount, Decimal(0), 0
     if product is not None and amount is None:
         from apps.catalog.services import price_quote
@@ -434,6 +436,18 @@ def fulfil_payment(payment_id):
         pay.save(update_fields=["status", "result_description"])
         audit("payment.demo_blocked", category="payment", target=pay, metadata={"environment": pay.environment})
         return pay
+    if pay.promo_code and pay.discount_amount:
+        from apps.catalog.services import promo_still_allowed
+
+        if not promo_still_allowed(pay):
+            # The code was already used up by another payment (two started at once, or one paid late by Paybill):
+            # the customer paid less than the price, so a person decides — nothing is given automatically.
+            pay.status = "review"
+            pay.result_description = f"Held: promotion code {pay.promo_code} was already used."[:255]
+            pay.save(update_fields=["status", "result_description"])
+            _alert_review(pay, f"promotion code {pay.promo_code} was already fully used when this discounted payment completed")
+            audit("payment.promo_overused", category="payment", target=pay, metadata={"code": pay.promo_code})
+            return pay
     try:
         if pay.purpose in ("subscription", "renewal") and pay.subscription:
             from apps.subscriptions.services import activate_or_extend, log
@@ -502,7 +516,7 @@ def fulfil_payment(payment_id):
             if not code_disabled("payment_admin"):
                 notify_staff("payments.view", "payment_admin", {"amount": pay.amount, "name": str(pay.customer or pay.phone or ""),
                                                                 "purpose": pay.get_purpose_display(), "receipt": pay.mpesa_receipt or pay.reference},
-                             channels=("in_app", "sms"))
+                             channels=("in_app", "push"))  # staff note: no SMS cost per payment
         except Exception:  # noqa: BLE001
             pass
         issue_receipt(pay)
@@ -577,7 +591,7 @@ def process_c2b(payload, *, source_ip=None, token_valid=False, ip_allowed=True, 
         # number: match their most recent unpaid request for exactly this amount from the last 48 hours.
         pending = (Payment.objects.filter(customer=customer, status__in=["pending", "processing", "failed", "cancelled", "timeout"],
                                           amount=amount, created_at__gte=timezone.now() - timedelta(hours=48),
-                                          mpesa_receipt__isnull=True, fulfilled_at__isnull=True)
+                                          mpesa_receipt__isnull=True, fulfilled_at__isnull=True, promo_code="")
                    .exclude(purpose="topup").order_by("-created_at").first())
     if not confirm:
         ok = bool(customer or pending)

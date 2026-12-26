@@ -18,10 +18,18 @@ def price_quote(product: Product, customer=None, promo_code: str = "", include_s
         promo = Promotion.objects.filter(code__iexact=promo_code.strip()).first()
         if not promo or not promo.is_valid_now():
             raise ValidationError({"promo_code": "This promotion code is invalid or expired."})
+        from apps.payments.models import Payment
+
+        # Payments still waiting for their PIN count as uses too: otherwise a one-time code could be put on several
+        # payments before the first one completes.
+        waiting = Payment.objects.filter(promo_code__iexact=promo.code, status__in=("processing", "pending", "review"))
+        if promo.max_redemptions is not None and promo.redemptions + waiting.count() >= promo.max_redemptions:
+            raise ValidationError({"promo_code": "This promotion code has been fully used."})
         if promo.products.exists() and not promo.products.filter(pk=product.pk).exists():
             raise ValidationError({"promo_code": "This code does not apply to the selected product."})
         if customer is not None:
-            used = PromotionRedemption.objects.filter(promotion=promo, customer=customer).count()
+            used = (PromotionRedemption.objects.filter(promotion=promo, customer=customer).count()
+                    + waiting.filter(customer=customer).count())
             if used >= promo.per_customer_limit:
                 raise ValidationError({"promo_code": "You have already used this promotion."})
             if promo.new_customers_only and customer.payments.filter(status="completed").exists():
@@ -34,6 +42,18 @@ def price_quote(product: Product, customer=None, promo_code: str = "", include_s
     return {"product": product.code, "base_price": base, "setup_fee": product.setup_fee if include_setup else 0,
             "discount": discount, "total": max(total, Decimal(0)), "currency": product.currency,
             "promo": promo.code if promo else None, "extra_days": extra_days}
+
+
+def promo_still_allowed(pay):
+    """When a discounted payment completes: is the code still within its limits? (Checked with the code locked.)"""
+    promo = Promotion.objects.select_for_update().filter(code__iexact=pay.promo_code).first()
+    if not promo:
+        return False
+    if promo.max_redemptions is not None and promo.redemptions >= promo.max_redemptions:
+        return False
+    if pay.customer_id and PromotionRedemption.objects.filter(promotion=promo, customer_id=pay.customer_id).count() >= promo.per_customer_limit:
+        return False
+    return True
 
 
 @transaction.atomic

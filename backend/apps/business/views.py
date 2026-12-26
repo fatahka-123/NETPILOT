@@ -66,6 +66,9 @@ class BusinessScopedViewSet(NetPilotViewSet):
         branch = data.get("branch")
         if branch is not None and (branch.business_id != biz.id or (branches and branch.id not in branches)):
             raise PermissionDenied("That branch is not part of your business.")
+        sub, loc = data.get("subscription"), data.get("location")
+        if (sub is not None and sub.customer_id != biz.customer_id) or (loc is not None and loc.customer_id != biz.customer_id):
+            raise PermissionDenied("You can only link your own plans and addresses.")
         return {"business": biz} if "business" in serializer.fields else {}
 
     def perform_create(self, serializer):
@@ -86,6 +89,13 @@ class BusinessAccountViewSet(BusinessScopedViewSet):
     business_path = "pk__in"
     owner_actions = {"list", "retrieve", "partial_update", "dashboard", "sla"}
     owner_create = False
+
+    def get_serializer_class(self):
+        from .serializers import BusinessAccountSelfSerializer
+
+        u = getattr(self.request, "user", None)
+        staff = u is None or not u.is_authenticated or u.has_code("business.manage")  # schema generation has no user
+        return BusinessAccountSerializer if staff else BusinessAccountSelfSerializer
 
     def get_queryset(self):
         u = self.request.user

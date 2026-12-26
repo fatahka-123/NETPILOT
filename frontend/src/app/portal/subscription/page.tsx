@@ -89,8 +89,8 @@ function CancellationOffers() {
   return (
     <Card className="mt-6" title="Your cancellation requests">
       <Table rows={pending} columns={[{ key: "reason", label: "Reason" }, { key: "retention_offer", label: "Our offer" },
-        { key: "x", label: "", render: (c: any) => <div className="flex gap-2">{c.retention_offer && <Button size="sm" onClick={async () => { await post(`/subscriptions/cancellations/${c.id}/accept_offer/`); toast("Offer applied — thank you for staying!"); reload(); }}>Accept offer</Button>}
-          <Button size="sm" variant="outline" onClick={async () => { await post(`/subscriptions/cancellations/${c.id}/withdraw/`); reload(); }}>Withdraw</Button></div> }]} />
+        { key: "x", label: "", render: (c: any) => <div className="flex gap-2">{c.retention_offer && <Button size="sm" onClick={async () => { try { await post(`/subscriptions/cancellations/${c.id}/accept_offer/`); toast("Offer applied — thank you for staying!"); } catch (e: any) { toast(e.message, "error"); } reload(); }}>Accept offer</Button>}
+          <Button size="sm" variant="outline" onClick={async () => { try { await post(`/subscriptions/cancellations/${c.id}/withdraw/`); } catch (e: any) { toast(e.message, "error"); } reload(); }}>Withdraw</Button></div> }]} />
     </Card>
   );
 }

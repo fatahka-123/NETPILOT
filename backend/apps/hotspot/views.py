@@ -455,7 +455,10 @@ class PortalPurchaseStatusView(views.APIView):
         if p.status == "paid" and p.voucher:
             data["voucher"] = {"code": p.voucher.code, "password": p.voucher.password}
             # Paying with the M-Pesa PIN proved the number: this device can use Reconnect / Move my plan without SMS.
-            data["guest_token"] = guest_for_payer(p.phone, p.location).token
+            # One sign-in per payment, reused on every check (the page asks every few seconds).
+            g = HotspotGuest.objects.filter(phone=p.phone, last_location=p.location, verified_at__gte=p.updated_at - timedelta(minutes=1)
+                                            ).order_by("-verified_at").first() or guest_for_payer(p.phone, p.location)
+            data["guest_token"] = g.token
             data["phone"] = p.phone
         return response.Response(data)
 
@@ -674,6 +677,11 @@ class PortalDevicePassView(views.APIView):
         product = (tv if tv.exists() else loc.packages.filter(is_active=True)).filter(pk=request.data.get("package")).first()
         if not product:
             raise ValidationError({"package": "Choose a TV / device pass."})
+        from apps.ops.services import package_visible as _visible
+
+        if not product.self_purchase or not _visible(product):
+            # Same rule as buying a code: staff-only or hidden packages can't be bought here either.
+            raise ValidationError({"package": "This package isn't on sale right now."})
         mac = _norm_mac(request.data.get("device_mac"))
         if not mac:
             raise ValidationError({"device_mac": "Enter the device's MAC address (TV: Settings → Network → About)."})

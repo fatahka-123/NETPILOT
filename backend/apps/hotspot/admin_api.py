@@ -40,6 +40,20 @@ SAFARICOM_HOSTS = []
 
 # Hotspot guest addresses: 10.5.48.0/20 around the router's 10.5.50.1 (kept so older setups and links still work).
 HS_POOL = "10.5.48.10-10.5.50.0,10.5.50.2-10.5.63.250"
+# Before paying, the only things reachable are the sign-in page and M-Pesa — but the sign-in page's address is shared
+# with other websites (Render / Cloudflare), so a phone could tunnel the internet through it at the unpaid speed.
+# These cap it: 8 MB per connection (then a 1-hour block on anything started before paying) and 40 connections.
+UNPAID_DATA_RULES = (
+    "/ip firewall filter add chain=forward in-interface=bridge-hotspot connection-mark=np-unpaid connection-bytes=8000000-0 "
+    "action=add-src-to-address-list address-list=np-unpaid-heavy address-list-timeout=1h comment=\"NetPilot: too much data before paying\"",
+    "/ip firewall filter add chain=forward in-interface=bridge-hotspot connection-mark=np-unpaid src-address-list=np-unpaid-heavy "
+    "action=drop comment=\"NetPilot: too much data before paying\"",
+    "/ip firewall filter add chain=forward out-interface=bridge-hotspot connection-mark=np-unpaid dst-address-list=np-unpaid-heavy "
+    "action=drop comment=\"NetPilot: too much data before paying\"",
+    "/ip firewall filter add chain=forward in-interface=bridge-hotspot hotspot=!auth protocol=tcp tcp-flags=syn "
+    "connection-limit=40,32 action=drop comment=\"NetPilot: too many connections before paying\"",
+)
+
 HS_UPGRADE = [
     "# Already set up with an older NetPilot script (about 240 phones, 1 Mbit/s shared before paying)? These lines",
     "# enlarge it for busy markets. Harmless on a router set up with this script.",
@@ -50,6 +64,8 @@ HS_UPGRADE = [
     ":do { /queue type add name=np-unpaid-up kind=pcq pcq-rate=1M pcq-classifier=src-address } on-error={}",
     ":do { /queue type add name=np-unpaid-down kind=pcq pcq-rate=1M pcq-classifier=dst-address } on-error={}",
     ":do { /queue simple set np-unpaid target=10.5.48.0/20 max-limit=20M/20M queue=np-unpaid-up/np-unpaid-down } on-error={}",
+    "# Data cap before paying (stops tunnelling through the sign-in page's shared web address):",
+    *[f":do {{ {rule} }} on-error={{}}" for rule in UNPAID_DATA_RULES],
     "# Note: RouterOS licence level 4 (most hAP/RB routers) allows 200 guests online at once per router, level 5 allows",
     "# 500, level 6 (CCR/CHR) has no limit. For a big market use a level-6 router or one router per ~200 people.",
     "",
@@ -623,6 +639,11 @@ def router_script(loc):
         "/queue simple add name=np-unpaid target=10.5.48.0/20 packet-marks=np-unpaid max-limit=20M/20M "
         "queue=np-unpaid-up/np-unpaid-down "
         "comment=\"NetPilot: guests who haven't paid\"",
+        "#     - before paying, a phone can move only a little data (the buy page and M-Pesa are small). The sign-in page's",
+        "#       web address is shared with other websites, so without this someone could tunnel the internet through it:",
+        "#       a connection that passes 8 MB puts the phone on a 1-hour block for anything started before paying, and",
+        "#       no phone may open more than 40 connections at once before paying.",
+        *[f":do {{ {rule} }} on-error={{}}" for rule in UNPAID_DATA_RULES],
         "#     - name lookups (DNS) before payment are rate-limited, so internet can't be tunnelled through DNS;",
         *[f":do {{ {rule} place-before=0 }} on-error={{ {rule} }}" for rule in (
             "/ip firewall filter add chain=input in-interface=bridge-hotspot hotspot=!auth protocol=udp dst-port=53,64872 "
