@@ -1698,19 +1698,22 @@ class AgentSalesView(views.APIView):
 
 
 class InsightsView(views.APIView):
-    """/ops/insights/dashboard/ · /ops/insights/analytics/?year= · /ops/insights/company-progress/?year="""
+    """/ops/insights/dashboard/ · /ops/insights/analytics/?year= · /ops/insights/company-progress/?year=&samples=show|hide
+
+    Company income is only sent to staff who may see financial reports; others get the same page without amounts."""
 
     def get(self, request, name):
         need(request.user, "dashboard.view", "reports.view")
         from . import insights
 
         qp = request.query_params
+        can_see_money = request.user.has_code("finance.view") or services.is_owner(request.user)
         if name == "dashboard":
             return response.Response(insights.dashboard_extras(request.user, to_int(qp.get("router"), 0) or None))
         if name == "analytics":
-            return response.Response(insights.analytics(qp.get("year")))
+            return response.Response(insights.analytics(qp.get("year"), show_money=can_see_money))
         if name == "company-progress":
-            return response.Response(insights.company_progress(qp.get("year")))
+            return response.Response(insights.company_progress(qp.get("year"), qp.get("samples"), show_money=can_see_money))
         raise ValidationError("Unknown report.")
 
 

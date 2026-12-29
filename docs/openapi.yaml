@@ -41757,7 +41757,10 @@ paths:
   /api/v1/ops/insights/{name}/:
     get:
       operationId: v1_ops_insights_retrieve
-      description: /ops/insights/dashboard/ · /ops/insights/analytics/?year= · /ops/insights/company-progress/?year=
+      description: |-
+        /ops/insights/dashboard/ · /ops/insights/analytics/?year= · /ops/insights/company-progress/?year=&samples=show|hide
+
+        Company income is only sent to staff who may see financial reports; others get the same page without amounts.
       parameters:
       - in: path
         name: name

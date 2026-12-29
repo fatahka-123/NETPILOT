@@ -122,30 +122,46 @@ export function RecentTransactions({ rows }: { rows: any[] }) {
 }
 
 /* ---------------------------------------------------------------- yearly analytics + per router */
-export function Analytics({ a }: { a: any }) {
+/** `perYear={false}` leaves out the Jan–Dec customer and earnings charts (Company progress shows them itself, with the
+ *  figures underneath). Amounts are only there for staff who may see financial reports. */
+export function Analytics({ a, perYear = true }: { a: any; perYear?: boolean }) {
   const nav = useRouter();
   const openRouter = (r: any) => { if (r.router_id) nav.push(`/admin/hotspot/routers/${r.router_id}`); };
-  const months = a.months.map((m: any) => ({ ...m, earnings_n: Number(m.earnings), data_gb: gb(m.data_bytes) }));
+  const months = yearRows(a.months);
+  const hasMoney = a.money_visible !== false;
   return (
     <div className="space-y-6">
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Card title="Monthly registered customers" subtitle={`New customers · Jan–Dec ${a.year}`}><Bars data={months} x="month" y="customers" height={220} /></Card>
-        <Card title="Total monthly earnings" subtitle="Completed payments · Jan–Dec"><MoneyChart height={220}><Bars data={months} x="month" y="earnings_n" height={220} format={(v: number) => `${(v / 1000).toFixed(0)}k`} /></MoneyChart></Card>
-        <Card title="Weekly data usage" subtitle="This week · Mon–Sun"><Bars data={a.week.map((w: any) => ({ ...w, gb: gb(w.data_bytes) }))} x="day" y="gb" height={220} format={(v: number) => `${v} GB`} /></Card>
-        <Card title="Monthly data usage" subtitle="Hotspot + PPPoE + Static · Jan–Dec"><Bars data={months} x="month" y="data_gb" height={220} format={(v: number) => `${v} GB`} /></Card>
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        {perYear && <CustomersChart a={a} months={months} />}
+        {perYear && hasMoney && <EarningsChart a={a} months={months} />}
+        <Card title="Weekly data usage" subtitle="This week · Mon–Sun"><Bars data={a.week.map((w: any) => ({ ...w, "Data used": gb(w.data_bytes) }))} x="day" y="Data used" height={220} format={(v: number) => `${v} GB`} /></Card>
+        <Card title="Monthly data usage" subtitle={`Hotspot + PPPoE + Static · Jan–Dec ${a.year}`}><Bars data={months} x="month" y="Data used" height={220} format={(v: number) => `${v} GB`} /></Card>
       </div>
-      <Card title="Customer growth" subtitle="Total customers at the end of each month"><Lines data={months} x="month" ys={[{ key: "cumulative_customers", name: "Customers", color: "var(--chart-1)" }]} height={220} /></Card>
-      <div className="grid gap-6 xl:grid-cols-2">
-        <Card title="Average data usage per router"><Table rows={a.routers.filter((r: any) => r.daily_avg != null).map((r: any, i: number) => ({ id: i, ...r }))} noDetails onRowClick={openRouter} empty="No routers yet." columns={[
-          { key: "router", label: "Router" }, { key: "status", label: "Status", render: (r: any) => <Badge tone={r.status === "online" ? "green" : "red"}>{r.status}</Badge> },
+      {perYear && <GrowthChart a={a} months={months} />}
+      <div className={hasMoney ? "grid grid-cols-1 gap-6 xl:grid-cols-2" : ""}>
+        <Card title="Average data usage per router" subtitle="Averaged over the days each router has reported"><Table rows={a.routers.filter((r: any) => r.daily_avg != null).map((r: any, i: number) => ({ id: i, ...r }))} noDetails onRowClick={openRouter} empty="No routers yet." columns={[
+          { key: "router", label: "Router" }, { key: "status", label: "Status", render: (r: any) => <Badge tone={r.status === "online" ? "green" : r.status === "unknown" ? "slate" : "red"}>{r.status}</Badge> },
           { key: "daily_avg", label: "Daily average", render: (r: any) => bytes(r.daily_avg) }, { key: "weekly_avg", label: "Weekly average", render: (r: any) => bytes(r.weekly_avg) },
           { key: "monthly_avg", label: "Monthly average", render: (r: any) => bytes(r.monthly_avg) }]} /></Card>
-        <Card title="Revenue per router"><Table rows={[...a.routers.map((r: any, i: number) => ({ id: i, ...r })), { id: "t", router: "Total (all routers)", status: "", ...a.revenue_totals }]} noDetails onRowClick={openRouter} empty="No router revenue yet." columns={[
+        {hasMoney && <Card title="Revenue per router" subtitle="Money received, less refunds"><Table rows={[...a.routers.map((r: any, i: number) => ({ id: i, ...r })), { id: "t", router: "Total", status: "", ...a.revenue_totals }]} noDetails onRowClick={openRouter} empty="No router revenue yet." columns={[
           { key: "router", label: "Router" }, { key: "today", label: "Today", render: (r: any) => money(r.today) }, { key: "yesterday", label: "Yesterday", render: (r: any) => money(r.yesterday) },
-          { key: "month", label: "This month", render: (r: any) => money(r.month) }, { key: "year", label: "This year", render: (r: any) => money(r.year) }]} /></Card>
+          { key: "month", label: "This month", render: (r: any) => money(r.month) }, { key: "year", label: a.is_this_year === false ? String(a.year) : "This year", render: (r: any) => money(r.year) }]} /></Card>}
       </div>
     </div>
   );
+}
+
+const yearRows = (months: any[]) => months.map((m: any) => ({ ...m, "New customers": m.customers, Earnings: Number(m.earnings || 0), "Data used": gb(m.data_bytes) }));
+const kes = (v: number) => Number(v).toLocaleString("en-KE", { maximumFractionDigits: 0 });
+
+function CustomersChart({ a, months, children }: { a: any; months: any[]; children?: React.ReactNode }) {
+  return <Card title="Monthly registered customers" subtitle={`New customers · Jan–Dec ${a.year}`}><Bars data={months} x="month" y="New customers" height={220} />{children}</Card>;
+}
+function EarningsChart({ a, months, children }: { a: any; months: any[]; children?: React.ReactNode }) {
+  return <Card title="Monthly sales" subtitle={`Money received in KES, less refunds · Jan–Dec ${a.year}`}><MoneyChart height={220}><Bars data={months} x="month" y="Earnings" height={220} format={kes} /></MoneyChart>{children}</Card>;
+}
+function GrowthChart({ a, months, children }: { a: any; months: any[]; children?: React.ReactNode }) {
+  return <Card title="Customer growth" subtitle={`Total customers at the end of each month · ${a.year}`}><Lines data={months} x="month" ys={[{ key: "cumulative_customers", name: "Customers", color: "var(--chart-1)" }]} height={220} />{children}</Card>;
 }
 
 /** Everything new on the dashboard, in one block (used by the admin dashboard). */
@@ -164,7 +180,7 @@ export function DashboardMore({ insights }: { insights: { data: any; error: any;
   return (
     <div className="space-y-6" data-testid="dashboard-more">
       <RouterCards routers={data.routers} />
-      <div className="grid gap-6 xl:grid-cols-3">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
         <div className="xl:col-span-1"><TrafficHour tr={data.traffic} /></div>
         <TopUsers title="Top users of the day" sub="Top 5 by data used today" rows={data.top_today} />
         <TopUsers title="Top users of the week" sub="Top 5 by data used (last 7 days)" rows={data.top_week} />
@@ -186,44 +202,59 @@ export function DashboardWelcome({ shared, filtered = false }: { shared?: any; f
 
 /* ================================================================= Company progress */
 export function CompanyProgress() {
-  const [year, setYear] = useState(String(new Date().getFullYear()));
-  const { data: d, error, reload } = useApi<any>(`/ops/insights/company-progress/?year=${year}`, [year]);
-  if (error) return <ErrorState error={error} retry={reload} />;
-  const years = Array.from({ length: 5 }, (_, i) => String(new Date().getFullYear() - i));
-  const best = (title: string, rows: any[]) => <Card title={title}><Table rows={rows.map((r, i) => ({ id: i, ...r }))} noDetails empty="No sales yet." columns={[
-    { key: "package", label: "Package" }, { key: "price", label: "Price", render: (r: any) => money(r.price) }, { key: "sales", label: "Sales" }, { key: "revenue", label: "Revenue", render: (r: any) => money(r.revenue) }]} /></Card>;
+  const [year, setYear] = useState("");
+  const [samples, setSamples] = useState("");
+  const { data: d, error, reload } = useApi<any>(`/ops/insights/company-progress/?year=${year}&samples=${samples}`, [year, samples]);
+  if (error && !d) return <ErrorState error={error} retry={reload} />;
+  if (!d) return <><PageHeader title="Company progress" subtitle="Customers, sales, vouchers, routers and services." /><Loading /></>;
+  const months = yearRows(d.months);
+  const hasMoney = d.money_visible;
+  const best = (title: string, rows: any[]) => <Card key={title} title={title}><Table rows={rows.map((r, i) => ({ id: i, ...r }))} noDetails empty="No sales yet." columns={[
+    { key: "package", label: "Package" }, { key: "sales", label: "Sales" },
+    ...(hasMoney ? [{ key: "price", label: "Price now", render: (r: any) => money(r.price) }, { key: "revenue", label: "Revenue", render: (r: any) => money(r.revenue) }] : [])]} /></Card>;
+  const s = d.samples;
   return (
     <div className="space-y-6">
-      <PageHeader title="Company progress" subtitle={`Performance insights for ${year} across customers, sales, vouchers, routers and services.`}
-        actions={<div className="w-32"><Select aria-label="Year" value={year} onChange={(e) => setYear(e.target.value)} options={years} /></div>} />
-      {!d ? <Loading /> : <>
-        <Card title="Monthly registered customers"><MonthRow months={d.months} k="customers" /></Card>
-        <Card title="Monthly sales (KES)"><MonthRow months={d.months} k="earnings" isMoney /></Card>
-        <Card title="Customer growth curve" subtitle="Cumulative, Jan–Dec"><Lines data={d.months} x="month" ys={[{ key: "cumulative_customers", name: "Customers", color: "var(--chart-1)" }]} height={220} /><MonthRow months={d.months} k="cumulative_customers" /></Card>
-        <div className="grid gap-6 lg:grid-cols-3">
-          <Card title="Voucher stock (unused)" action={<Link className="text-sm link" href="/admin/ops/voucher-stock">Automatic stock</Link>}>
-            <Table rows={d.voucher_stock.map((r: any, i: number) => ({ id: i, ...r }))} noDetails empty="No unused vouchers." columns={[{ key: "package", label: "Package" }, { key: "count", label: "Vouchers in stock" }]} /></Card>
-          <Card title="Users by service type" className="lg:col-span-2">
-            <div className="grid gap-3 sm:grid-cols-3" data-testid="by-type">{d.by_service_type.map((t: any) => (
-              <div key={t.type} className="rounded-xl border border-slate-200 p-4 text-center dark:border-white/10">
-                <p className="text-xs uppercase text-slate-500">{t.type}</p><p className="text-3xl font-bold">{num(t.count)}</p>
-                <div className="mt-2 h-2 rounded-full bg-slate-100 dark:bg-white/10"><div className="h-2 rounded-full bg-electric-500" style={{ width: `${t.percent}%` }} /></div>
-                <p className="mt-1 text-xs text-slate-500">{t.percent}%</p></div>))}</div>
-          </Card>
-        </div>
-        <div className="grid gap-6 xl:grid-cols-3">{best("Best selling packages (day)", d.best_day)}{best("Best selling packages (week)", d.best_week)}{best("Best selling packages (month)", d.best_month)}</div>
-        <Card title="Transactions per router (this month)"><Table rows={d.transactions_per_router.map((r: any, i: number) => ({ id: i, ...r }))} noDetails empty="No routers yet." columns={[
-          { key: "router", label: "Router name" }, { key: "transactions", label: "Transactions" }, { key: "completed_percent", label: "Completed %", render: (r: any) => `${r.completed_percent}%` },
-          { key: "amount", label: "Amount received", render: (r: any) => money(r.amount) }]} /></Card>
-        <Analytics a={d} />
-      </>}
+      <PageHeader title="Company progress" subtitle={`Customers, sales, vouchers, routers and services in ${d.year}.`}
+        actions={<div className="w-32" data-no-edit-pause><Select aria-label="Year" value={year || String(d.year)} onChange={(e) => setYear(e.target.value)} options={d.years.map(String)} /></div>} />
+      {(s.customers > 0 || s.payments > 0) && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100" data-testid="samples-note">
+          <p>{s.shown ? "These figures include sample data, which isn't real business: " : "Not counted here, because it isn't real business: "}
+            {num(s.customers)} sample customer{s.customers === 1 ? "" : "s"} and {num(s.payments)} test payment{s.payments === 1 ? "" : "s"}{hasMoney && s.payments > 0 ? <> ({money(s.amount)})</> : null}.</p>
+          <button type="button" className="link shrink-0" onClick={() => setSamples(s.shown ? "hide" : "show")}>{s.shown ? "Show real figures only" : "Include sample data"}</button>
+        </div>)}
+      <CustomersChart a={d} months={months}><MonthRow months={d.months} k="customers" /></CustomersChart>
+      {hasMoney && <EarningsChart a={d} months={months}><MonthRow months={d.months} k="earnings" isMoney /></EarningsChart>}
+      <GrowthChart a={d} months={months}><MonthRow months={d.months} k="cumulative_customers" /></GrowthChart>
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+        {best(`Best selling packages (${d.is_this_year ? "this year" : d.year})`, d.best_year)}
+        {d.is_this_year && [best("Best selling packages (this month)", d.best_month), best("Best selling packages (last 7 days)", d.best_week), best("Best selling packages (today)", d.best_day)]}
+      </div>
+      <h2 className="pt-2 text-lg font-semibold">Right now</h2>
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        <Card title="Voucher stock (unused)" action={<Link className="text-sm link" href="/admin/ops/voucher-stock">Automatic stock</Link>}>
+          <Table rows={d.voucher_stock.map((r: any, i: number) => ({ id: i, ...r }))} noDetails empty="No unused vouchers." columns={[{ key: "package", label: "Package" }, { key: "count", label: "Vouchers in stock" }]} /></Card>
+        <Card title="Active users by service type" className="lg:col-span-2">
+          <div className="grid gap-3 sm:grid-cols-3" data-testid="by-type">{d.by_service_type.map((t: any) => (
+            <div key={t.type} className="rounded-xl border border-slate-200 p-4 text-center dark:border-white/10">
+              <p className="text-xs text-slate-500">{TYPE_NAMES[t.type] || t.type}</p><p className="text-3xl font-bold">{num(t.count)}</p>
+              <div className="mt-2 h-2 rounded-full bg-slate-100 dark:bg-white/10"><div className="h-2 rounded-full bg-electric-500" style={{ width: `${t.percent}%` }} /></div>
+              <p className="mt-1 text-xs text-slate-500">{t.percent}%</p></div>))}</div>
+        </Card>
+      </div>
+      <Card title="Transactions per router (this month)"><Table rows={d.transactions_per_router.map((r: any, i: number) => ({ id: i, ...r }))} noDetails empty="No routers yet." columns={[
+        { key: "router", label: "Router name" }, { key: "transactions", label: "Transactions" }, { key: "completed_percent", label: "Completed", render: (r: any) => (r.completed_percent == null ? "—" : `${r.completed_percent}%`) },
+        ...(hasMoney ? [{ key: "amount", label: "Amount received", render: (r: any) => money(r.amount) }] : [])]} /></Card>
+      <Analytics a={d} perYear={false} />
     </div>
   );
 }
 
+const TYPE_NAMES: Record<string, string> = { hotspot: "Hotspot", pppoe: "PPPoE", static: "Static" };
+
 function MonthRow({ months, k, isMoney }: { months: any[]; k: string; isMoney?: boolean }) {
   return (
     <div className="overflow-x-auto"><table className="w-full text-center text-sm"><thead><tr>{months.map((m) => <th key={m.month} className="px-2 py-1 text-xs font-medium uppercase text-slate-500">{m.month}</th>)}</tr></thead>
-      <tbody><tr>{months.map((m) => <td key={m.month} className="px-2 py-1 font-semibold">{isMoney ? money(m[k]) : num(m[k])}</td>)}</tr></tbody></table></div>
+      <tbody><tr>{months.map((m) => <td key={m.month} className="whitespace-nowrap px-2 py-1 font-semibold">{m.future ? <span className="text-slate-400">—</span> : isMoney ? money(m[k]) : num(m[k])}</td>)}</tr></tbody></table></div>
   );
 }
