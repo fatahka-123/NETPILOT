@@ -146,12 +146,17 @@ class HotspotLocationViewSet(NetPilotViewSet):
         loc = self.get_object()
         since = timezone.now() - timedelta(days=to_int(request.query_params.get("days"), 30))
         purchases = loc.purchases.filter(status="paid", created_at__gte=since)
+        from apps.payments.income import can_see
+
+        # A venue partner sees their own venue's income; staff need access to financial reports.
+        own = bool(loc.partner and loc.partner.user_id == request.user.pk)
+        see = own or can_see(request.user)
         return response.Response({
             "active_sessions": loc.sessions.filter(status="active").count(),
             "sessions": loc.sessions.filter(started_at__gte=since).count(),
-            "revenue": purchases.aggregate(s=Sum("amount"))["s"] or 0,
+            **({"revenue": purchases.aggregate(s=Sum("amount"))["s"] or 0} if see else {}),
             "purchases": purchases.count(),
-            "by_package": list(purchases.values("product__name").annotate(n=Count("id"), total=Sum("amount"))),
+            "by_package": list(purchases.values("product__name").annotate(n=Count("id"), **({"total": Sum("amount")} if see else {}))),
             "data_gb": round(sum(loc.sessions.filter(started_at__gte=since).values_list("bytes_in", flat=True)) / 1e9, 2),
         })
 
@@ -819,7 +824,11 @@ class VoucherReportView(views.APIView):
         if day and day > timezone.localdate():
             raise ValidationError({"date": "That day hasn't happened yet."})
         r = insights.daily_report(day)
-        return response.Response({**r, "text": insights.report_text(r)})
+        from apps.payments.income import can_see
+
+        if not can_see(request.user):
+            return response.Response({**insights.without_money(r), "money_visible": False})
+        return response.Response({**r, "text": insights.report_text(r), "money_visible": True})
 
     def post(self, request, part=""):
         from . import insights
@@ -827,7 +836,7 @@ class VoucherReportView(views.APIView):
         if part == "settings":
             self._need(request.user, "permissions.manage", "hotspot.manage")
             return response.Response(insights.settings_set(request.data, request.user))
-        self._need(request.user, "hotspot.view", "finance.view")
+        self._need(request.user, "finance.view")  # the message contains the day's income
         raw = request.data.get("date")
         try:
             day = timezone.datetime.fromisoformat(raw).date() if raw else None

@@ -26,6 +26,7 @@ def _day_bounds(day):
 
 
 def daily_report(day=None):
+    from apps.payments.income import money_in, show_samples
     from apps.ops.models import AgentFloatEntry, VoucherAgent
 
     from .models import Voucher, VoucherBatch
@@ -33,7 +34,12 @@ def daily_report(day=None):
     day = day or (timezone.localtime() - timedelta(days=1)).date()
     start, end = _day_bounds(day)
     now = timezone.now()
-    used = Voucher.objects.filter(first_used_at__gte=start, first_used_at__lt=end).select_related("product", "batch")
+    keep = show_samples()  # sample codes and test payments stop counting once only real money counts
+
+    def real(qs):
+        return qs if keep else qs.filter(is_demo=False)
+
+    used = real(Voucher.objects).filter(first_used_at__gte=start, first_used_at__lt=end).select_related("product", "batch")
     per_pkg = defaultdict(lambda: {"printed": 0, "agent": 0, "mpesa": 0, "free": 0, "value": Decimal(0)})
     for v in used:
         p = per_pkg[v.product.name]
@@ -41,22 +47,19 @@ def daily_report(day=None):
         p[src] += 1
         if src != "free":
             p["value"] += v.product.price or 0
-    from apps.payments.models import Payment
-
-    paid = Payment.objects.filter(purpose="hotspot", status__in=("completed", "partially_refunded"),
-                                  verified_at__gte=start, verified_at__lt=end)
-    mpesa_in = paid.aggregate(s=Sum("amount"))["s"] or Decimal(0)
-    floats = AgentFloatEntry.objects.filter(kind="topup", created_at__gte=start, created_at__lt=end)
+    paid = money_in(keep).filter(purpose="hotspot", got_at__gte=start, got_at__lt=end)
+    mpesa_in = paid.aggregate(s=Sum("net"))["s"] or Decimal(0)
+    floats = real(AgentFloatEntry.objects).filter(kind="topup", created_at__gte=start, created_at__lt=end)
     float_in = floats.aggregate(s=Sum("amount"))["s"] or Decimal(0)
     agents = []
-    for a in VoucherAgent.objects.all().order_by("name"):
+    for a in real(VoucherAgent.objects.all()).order_by("name"):
         taken = Voucher.objects.filter(batch__agent=a, created_at__gte=start, created_at__lt=end).count()
         a_used = used.filter(batch__agent=a).count()
         topup = floats.filter(agent=a).aggregate(s=Sum("amount"))["s"] or Decimal(0)
         if taken or a_used or topup:
             agents.append({"agent": a.name, "codes_taken": taken, "codes_used": a_used, "float_paid_in": topup,
                            "float_balance": a.float_balance})
-    unused = Voucher.objects.filter(batch__isnull=False, batch__agent__isnull=True, first_used_at__isnull=True,
+    unused = real(Voucher.objects).filter(batch__isnull=False, batch__agent__isnull=True, first_used_at__isnull=True,
                                     status__in=("available", "sold")).filter(Q(valid_until__isnull=True) | Q(valid_until__gt=now))
     stock = []
     for r in (unused.values("product__name").annotate(ready=Count("id", filter=Q(batch__approved_at__isnull=False)),
@@ -71,6 +74,14 @@ def daily_report(day=None):
             "value_used": sum((p["value"] for p in packages), Decimal(0)), "mpesa_in": mpesa_in, "mpesa_sales": paid.count(),
             "agent_float_in": float_in, "money_in": mpesa_in + float_in, "packages": packages, "agents": agents,
             "stock": stock, "batches_waiting_release": waiting_batches}
+
+
+def without_money(r):
+    """The same report for staff who may not see company income: codes, agents and stock only."""
+    hide = ("money_in", "mpesa_in", "agent_float_in", "value_used")
+    return {**{k: v for k, v in r.items() if k not in hide},
+            "packages": [{k: v for k, v in p.items() if k != "value"} for p in r["packages"]],
+            "agents": [{k: v for k, v in a.items() if k != "float_paid_in"} for a in r["agents"]]}
 
 
 def report_text(r):

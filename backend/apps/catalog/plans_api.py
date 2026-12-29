@@ -948,10 +948,12 @@ class PlanSalesView(_Base):
     def get(self, request):
         if not (request.user.has_code("catalog.view") or request.user.has_code("hotspot.view") or request.user.has_code("reports.view")):
             raise PermissionDenied("Packages and plans aren't part of your role.")
+        from apps.payments.income import can_see
+
         from .pricing import sales
 
         days = request.query_params.get("days", "30")
-        return response.Response(sales(max(1, min(int(days) if str(days).isdigit() else 30, 365))))
+        return response.Response(sales(max(1, min(int(days) if str(days).isdigit() else 30, 365)), show_money=can_see(request.user)))
 
 
 class PriceHistoryView(_Base):

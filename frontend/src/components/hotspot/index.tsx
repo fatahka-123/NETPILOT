@@ -37,19 +37,20 @@ export function Overview() {
     <div className="space-y-6">
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Stat icon={Users} label="Active customers" value={d.active_customers} hint={`${d.active_devices} devices online now`} tone="green" />
-        <Stat icon={Wallet} label="Today's revenue" value={money(d.revenue_today)} hint="Verified M-Pesa payments" />
+        {d.money_visible && <Stat icon={Wallet} label="Today's revenue" value={money(d.revenue_today)} hint="Verified M-Pesa payments" />}
         <Stat icon={MapPin} label="Active locations" value={d.active_locations} hint={`of ${d.total_locations} · routers ${d.routers_online}/${d.routers_total} online`} tone="blue" />
         <Stat icon={Smartphone} label="Today's purchases" value={d.purchases_today} hint={`${d.pending_today} pending · ${d.failed_today} failed`} tone="amber" />
       </div>
       {d.codes_waiting_for_router > 0 && <Alert tone="warning" className="mt-4">{d.codes_waiting_for_router} paid Wi-Fi code{d.codes_waiting_for_router === 1 ? " is" : "s are"} waiting for a venue router that's offline. They're sent automatically every 3 minutes once it's back; guests can still sign in through the Wi-Fi page.</Alert>}
       <div className="grid gap-6 lg:grid-cols-3">
-        <Card className="lg:col-span-2" title="Revenue, last 7 days" action={<Button size="sm" variant="ghost" onClick={reload}><RefreshCw className="h-4 w-4" /></Button>}>
-          <MoneyChart><Bars data={d.last_7_days.map((r: any) => ({ ...r, day: r.date.slice(5) }))} x="day" y="revenue" format={(v) => `KSh ${Number(v).toLocaleString()}`} /></MoneyChart>
+        <Card className="lg:col-span-2" title={d.money_visible ? "Revenue, last 7 days" : "Purchases, last 7 days"} action={<Button size="sm" variant="ghost" onClick={reload}><RefreshCw className="h-4 w-4" /></Button>}>
+          {d.money_visible ? <MoneyChart><Bars data={d.last_7_days.map((r: any) => ({ ...r, day: r.date.slice(5) }))} x="day" y="revenue" format={(v) => `KSh ${Number(v).toLocaleString()}`} /></MoneyChart>
+            : <Bars data={d.last_7_days.map((r: any) => ({ day: r.date.slice(5), Purchases: r.purchases }))} x="day" y="Purchases" />}
         </Card>
         <Card title="Locations now">
           <ul className="divide-y divide-slate-100 text-sm dark:divide-white/10">{d.locations.map((l: any) => (
             <li key={l.id} className="flex items-center justify-between py-2"><span className="flex items-center gap-2"><span className={`h-2 w-2 rounded-full ${l.status === "online" ? "bg-emerald-500" : l.status === "offline" ? "bg-red-500" : "bg-slate-300"}`} />{l.name}</span>
-              <span className="text-slate-500">{l.live} online · {money(l.revenue_today)}</span></li>))}</ul>
+              <span className="text-slate-500">{l.live} online{d.money_visible && <> · {money(l.revenue_today)}</>}</span></li>))}</ul>
           <Link className="link mt-3 inline-block text-sm" href="/admin/hotspot/locations">All locations →</Link>
         </Card>
       </div>
@@ -57,7 +58,7 @@ export function Overview() {
         <Table rows={d.recent} empty="No purchases yet." columns={[
           { key: "customer", label: "Customer", render: (r: any) => <span className="font-mono">{r.customer}</span> },
           { key: "package", label: "Package" }, { key: "location", label: "Location" },
-          { key: "amount", label: "Amount", render: (r: any) => money(r.amount) },
+          { key: "amount", label: "Amount", render: (r: any) => (r.amount == null ? "—" : money(r.amount)) },
           { key: "status", label: "Payment", render: (r: any) => <Badge tone={PAY_TONE[r.status]}>{r.status === "paid" ? "Paid" : r.status === "pending" ? "Pending" : "Failed"}</Badge> },
           { key: "at", label: "When", render: (r: any) => dt(r.at) }]} />
       </Card>
@@ -246,14 +247,14 @@ export function Subscribers() {
         {!data ? <Loading /> : <Table rows={data.results.map((r: any) => ({ ...r, id: r.phone }))} onRowClick={(r: any) => setOpen(r.phone)} empty="No hotspot customers yet." columns={[
           { key: "customer", label: "Customer", render: (r: any) => <span className="font-mono">{r.customer}</span> },
           { key: "online", label: "", render: (r: any) => r.online ? <Badge tone="green">online</Badge> : null },
-          { key: "purchases", label: "Purchases" }, { key: "spent", label: "Spent", render: (r: any) => money(r.spent) },
+          { key: "purchases", label: "Purchases" }, { key: "spent", label: "Spent", render: (r: any) => (r.spent == null ? "—" : money(r.spent)) },
           { key: "last_location", label: "Last location" }, { key: "last_seen", label: "Last seen", render: (r: any) => dt(r.last_seen) },
           { key: "first_seen", label: "Customer since", render: (r: any) => dt(r.first_seen) }]} />}
       </Card>
       {open && det && <Modal open onClose={() => setOpen(null)} title={`Customer ${det.customer}`} wide>
         <div className="space-y-4">
           <h3 className="font-semibold">Purchases</h3>
-          <Table rows={det.purchases} columns={[{ key: "at", label: "When", render: (r: any) => dt(r.at) }, { key: "package", label: "Package" }, { key: "location", label: "Location" }, { key: "amount", label: "Amount", render: (r: any) => money(r.amount) }, { key: "status", label: "Payment", render: (r: any) => <Badge tone={PAY_TONE[r.status]}>{r.status}</Badge> }]} />
+          <Table rows={det.purchases} columns={[{ key: "at", label: "When", render: (r: any) => dt(r.at) }, { key: "package", label: "Package" }, { key: "location", label: "Location" }, { key: "amount", label: "Amount", render: (r: any) => (r.amount == null ? "—" : money(r.amount)) }, { key: "status", label: "Payment", render: (r: any) => <Badge tone={PAY_TONE[r.status]}>{r.status}</Badge> }]} />
           <h3 className="font-semibold">Sessions</h3>
           <Table rows={det.sessions} columns={[{ key: "started_at", label: "Started", render: (r: any) => dt(r.started_at) }, { key: "location", label: "Location" }, { key: "package", label: "Package" }, { key: "mb", label: "Data (MB)" }, { key: "status", label: "Status", render: (r: any) => <Badge tone={r.status === "active" ? "green" : "slate"}>{r.status}</Badge> }, { key: "end_reason", label: "Ended because" }]} />
         </div>
@@ -312,7 +313,7 @@ export function Payments() {
         {!data ? <Loading /> : <Table rows={data.results} empty="No payments in this period." columns={[
           { key: "created_at", label: "When", render: (r: any) => dt(r.created_at) },
           { key: "customer", label: "Customer", render: (r: any) => <span className="font-mono">{r.customer}</span> },
-          { key: "package", label: "Package" }, { key: "location", label: "Location" }, { key: "amount", label: "Amount", render: (r: any) => money(r.amount) },
+          { key: "package", label: "Package" }, { key: "location", label: "Location" }, { key: "amount", label: "Amount", render: (r: any) => (r.amount == null ? "—" : money(r.amount)) },
           { key: "status", label: "Status", render: (r: any) => <Badge tone={PAY_TONE[r.status]}>{r.status === "paid" ? "Paid" : r.status === "pending" ? "Pending" : "Failed"}</Badge> },
           { key: "mpesa_receipt", label: "M-Pesa receipt", render: (r: any) => <span className="font-mono text-xs">{r.mpesa_receipt || "—"}</span> },
           { key: "reason", label: "Details", render: (r: any) => <span className="text-xs text-slate-500">{r.status === "failed" ? r.reason : r.voucher ? `Code ${r.voucher}` : r.environment === "demo" ? "demo" : ""}</span> },

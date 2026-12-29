@@ -170,10 +170,10 @@ export function AgentSalesReport() {
     <div className="space-y-4">
       <PageHeader back="/admin/ops/agents" title="Agent sales report" subtitle="Every code issued to an agent, and whether a customer has used it. Sold means the code has been redeemed by a customer." actions={<Button variant="outline" onClick={csv}>Export CSV</Button>} />
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Stat label="Vouchers issued" value={num(t.issued)} hint={<>Face value: {money(t.issued_value)}</>} />
-        <Stat label="Vouchers sold" value={num(t.sold)} tone="green" hint={<>Sold value: {money(t.sold_value)}</>} />
-        <Stat label="Unsold vouchers" value={num(t.unsold)} tone="amber" hint={<>Stock value: {money(t.unsold_value)}</>} />
-        <Stat label="Float balance" value={money(t.float_balance)} tone="slate" hint={<>Float spent: {money(t.float_spent)} · Commission: {money(t.commission)}</>} />
+        <Stat label="Vouchers issued" value={num(t.issued)} hint={data?.money_visible ? <>Face value: {money(t.issued_value)}</> : undefined} />
+        <Stat label="Vouchers sold" value={num(t.sold)} tone="green" hint={data?.money_visible ? <>Sold value: {money(t.sold_value)}</> : undefined} />
+        <Stat label="Unsold vouchers" value={num(t.unsold)} tone="amber" hint={data?.money_visible ? <>Stock value: {money(t.unsold_value)}</> : undefined} />
+        <Stat label="Float balance" value={money(t.float_balance)} tone="slate" hint={data?.money_visible ? <>Float spent: {money(t.float_spent)} · Commission: {money(t.commission)}</> : undefined} />
       </div>
       <Card>
         <div className="grid gap-3 sm:grid-cols-4">
@@ -230,13 +230,13 @@ export function VoucherReport() {
   const r = data || {};
   return (
     <div className="space-y-4">
-      <PageHeader title="Daily voucher report" subtitle="What sold, where the money came from, what each agent did, and how much stock still works. Sent to you every morning for the day before."
+      <PageHeader title="Daily voucher report" subtitle={can("finance.view") ? "What sold, where the money came from, what each agent did, and how much stock still works. Sent to the owner every morning for the day before." : "What sold, what each agent did, and how much stock still works."}
         actions={<div className="flex items-end gap-2"><div className="w-44"><Input type="date" aria-label="Day" value={day} max={new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Nairobi" }).format(new Date())} onChange={(e) => e.target.value && setDay(e.target.value)} /></div>
-          <Button variant="outline" onClick={sendNow} loading={busy} data-testid="report-send">Send to me now</Button></div>} />
+          {can("finance.view") && <Button variant="outline" onClick={sendNow} loading={busy} data-testid="report-send">Send to me now</Button>}</div>} />
       {error ? <Alert tone="warning">{String((error as any)?.message || error)}</Alert> : loading && !data ? <Loading /> : <>
         <div className="grid gap-4 sm:grid-cols-4" data-testid="report-stats">
-          <Stat label="Money in" value={kes(r.money_in)} tone="green" hint={`M-Pesa ${kes(r.mpesa_in)} · agents' float ${kes(r.agent_float_in)}`} />
-          <Stat label="Codes used" value={r.codes_used ?? 0} tone="blue" hint={`Worth ${kes(r.value_used)}`} />
+          {r.money_visible && <Stat label="Money in" value={kes(r.money_in)} tone="green" hint={`M-Pesa ${kes(r.mpesa_in)} · agents' float ${kes(r.agent_float_in)}`} />}
+          <Stat label="Codes used" value={r.codes_used ?? 0} tone="blue" hint={r.money_visible ? `Worth ${kes(r.value_used)}` : undefined} />
           <Stat label="M-Pesa Wi-Fi sales" value={r.mpesa_sales ?? 0} tone="amber" />
           <Stat label="Batches waiting for release" value={r.batches_waiting_release ?? 0} tone={r.batches_waiting_release ? "red" : "slate"} hint={r.batches_waiting_release ? "Those codes don't work yet" : "All released"} />
         </div>
@@ -245,7 +245,7 @@ export function VoucherReport() {
             {!r.packages?.length ? <p className="text-sm text-slate-500">No codes were used this day.</p> :
               <Table rows={r.packages} noDetails columns={[{ key: "package", label: "Package" }, { key: "total", label: "Used" },
                 { key: "printed", label: "Printed" }, { key: "agent", label: "Agents" }, { key: "mpesa", label: "M-Pesa" }, { key: "free", label: "Free" },
-                { key: "value", label: "Worth", render: (p: any) => kes(p.value) }]} />}
+                ...(r.money_visible ? [{ key: "value", label: "Worth", render: (p: any) => kes(p.value) }] : [])]} />}
           </Card>
           <Card title="Stock that still works (now)">
             {!r.stock?.length ? <p className="text-sm text-slate-500">No unused printed codes.</p> :
@@ -257,7 +257,7 @@ export function VoucherReport() {
         <Card title="Agents">
           {!r.agents?.length ? <p className="text-sm text-slate-500">No agent activity this day.</p> :
             <Table rows={r.agents} noDetails columns={[{ key: "agent", label: "Agent" }, { key: "codes_taken", label: "Codes taken" }, { key: "codes_used", label: "Codes used" },
-              { key: "float_paid_in", label: "Float paid in", render: (a: any) => kes(a.float_paid_in) }, { key: "float_balance", label: "Float left now", render: (a: any) => kes(a.float_balance) }]} />}
+              ...(r.money_visible ? [{ key: "float_paid_in", label: "Float paid in", render: (a: any) => kes(a.float_paid_in) }] : []), { key: "float_balance", label: "Float left now", render: (a: any) => kes(a.float_balance) }]} />}
         </Card>
       </>}
       {c && <Card title="Every morning" subtitle="The report for the day before goes out after 7 a.m.">

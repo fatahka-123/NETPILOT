@@ -106,6 +106,79 @@ def test_company_income_is_for_finance_staff_only(seeded):
         assert c.get(f"{V}/payments/summary/").status_code == 200 and "income_today" in c.get(f"{V}/ops/reports/dashboard/").json()
 
 
+HOTSPOT_MONEY = ("revenue", "revenue_today", "money_in", "mpesa_in", "agent_float_in", "value_used", "value", "float_paid_in", "issued_value",
+                 "sold_value", "unsold_value", "float_spent", "commission", "money", "total", "share", "text")
+
+
+def _hotspot_sale(amount, n, phone="254711000222", **kw):
+    from apps.catalog.models import Product
+    from apps.hotspot.models import HotspotLocation, HotspotPurchase
+
+    b = HotspotPurchase.objects.create(product=Product.objects.filter(category="hotspot").first(), location=HotspotLocation.objects.first(),
+                                       phone=phone, amount=amount, status="paid")
+    pay(amount, n, purpose="hotspot", hotspot_purchase=b, product=b.product, **kw)
+    return b
+
+
+def test_hotspot_income_is_for_finance_staff_only(seeded):
+    owner = login("owner@demo.netpilot.co.ke")
+    assert owner.post(f"{V}/accounts/users/", {"first_name": "C", "email": "cash@example.co.ke", "password": "Strong-Pass-2026!", "role": "cashier", "is_active": True},
+                      format="json").status_code == 201
+    buy = _hotspot_sale(50, 1)
+    today = timezone.localdate().isoformat()
+    pages = ["hotspot/admin/overview/", f"hotspot/voucher-report/?date={today}", "ops/agent-sales/", "catalog/plans/sales/?days=7", f"hotspot/locations/{buy.location_id}/stats/"]
+    noc, cash, sup = login("noc@demo.netpilot.co.ke"), login("cash@example.co.ke", "Strong-Pass-2026!"), login("support@demo.netpilot.co.ke")
+    for who in (noc, cash, sup):
+        assert who.get(f"{V}/hotspot/admin/revenue/").status_code == 403
+        assert who.post(f"{V}/hotspot/voucher-report/", {}, format="json").status_code == 403  # it messages the day's income
+        for p in pages:
+            r = who.get(f"{V}/{p}")
+            assert r.status_code == 200, p
+            assert not keys(r.json()) & set(HOTSPOT_MONEY), p
+    for url in ("hotspot/admin/payments/", "hotspot/admin/subscribers/", f"hotspot/admin/subscribers/{buy.phone}/"):
+        assert not keys(noc.get(f"{V}/{url}").json()) & {"amount", "spent"}, url
+        for who in (cash, sup):  # they look up single customers' payments
+            assert keys(who.get(f"{V}/{url}").json()) & {"amount", "spent"}, url
+    for p in ["hotspot/admin/revenue/", *pages]:
+        assert keys(owner.get(f"{V}/{p}").json()) & set(HOTSPOT_MONEY), p
+    fin = login("finance@demo.netpilot.co.ke")
+    assert fin.get(f"{V}/hotspot/admin/revenue/").status_code == 200 and "money_in" in fin.get(f"{V}/hotspot/voucher-report/").json()
+
+
+def test_venue_partner_still_sees_their_own_income(seeded):
+    from apps.hotspot.models import HotspotLocation
+
+    loc = HotspotLocation.objects.exclude(partner=None).filter(partner__user__email="partner@demo.netpilot.co.ke").first()
+    assert loc
+    partner = login("partner@demo.netpilot.co.ke")
+    assert "revenue" in partner.get(f"{V}/hotspot/locations/{loc.pk}/stats/").json()
+
+
+def test_hotspot_pages_only_count_real_sales(seeded, real):
+    _hotspot_sale(50, 1)
+    _hotspot_sale(70, 2, environment="sandbox")
+    c = login("owner@demo.netpilot.co.ke")
+    assert D(c.get(f"{V}/hotspot/admin/overview/").json()["revenue_today"]) == 50
+    assert D(c.get(f"{V}/hotspot/admin/revenue/").json()["windows"]["today"]) == 50
+    assert D(c.get(f"{V}/catalog/plans/sales/?days=7").json()["total"]) == 50
+    assert D(c.get(f"{V}/hotspot/voucher-report/?date={timezone.localdate().isoformat()}").json()["mpesa_in"]) == 50
+
+
+def test_daily_report_leaves_out_sample_data(seeded, real):
+    from apps.core import operations
+    from apps.network.models import Router
+
+    yesterday = timezone.now() - timedelta(days=1)
+    pay(400, 1, purpose="renewal", verified_at=yesterday)
+    pay(900, 2, purpose="renewal", verified_at=yesterday, environment="sandbox")
+    a = pay(100, 3, purpose="hotspot", verified_at=yesterday, status="refunded")
+    Refund.objects.create(payment=a, amount=100, reason="x", method="manual", status="completed", processed_at=yesterday)
+    Router.objects.create(name="Real one", is_managed=True, status="offline")
+    text = "\n".join(operations.daily_report(force=True))
+    assert "Money in: KES 500 from 2 payments (home 1, Wi-Fi 1)." in text and "Refunds: KES 100." in text
+    assert "Running home plans: 0." in text and "Routers offline now: 1 of 1." in text
+
+
 def test_only_the_owner_sets_targets(seeded):
     owner = login("owner@demo.netpilot.co.ke")
     d = owner.get(CP).json()

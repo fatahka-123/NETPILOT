@@ -26,6 +26,7 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from apps.catalog.models import InternetPackage, Product
 from apps.core.audit import audit
 from apps.network.models import AccessPoint, Router
+from apps.payments.income import can_see, show_samples
 from apps.payments.models import Payment
 
 from . import services
@@ -147,7 +148,14 @@ def _phone_part(text):
 
 
 def _paid(qs=None):
-    return (qs if qs is not None else HotspotPurchase.objects.all()).filter(status="paid")
+    """Paid purchases. Test purchases stop counting once only real money counts (see payments/income.py)."""
+    qs = (qs if qs is not None else HotspotPurchase.objects.all()).filter(status="paid")
+    return qs if show_samples() else qs.exclude(is_demo=True).exclude(payments__environment__in=("demo", "sandbox"))
+
+
+def _sees_payments(user):
+    """Single payments' amounts: staff who handle payments. Company totals need finance.view (``can_see``)."""
+    return user.has_code("payments.view") or can_see(user)
 
 
 # ------------------------------------------------------------------------------------------------ overview
@@ -169,10 +177,12 @@ class OverviewView(_Base):
             l.live, l.rev_today = live.get(l.id, 0), rev.get(l.id, 0)
         recent = (HotspotPurchase.objects.select_related("product", "location").order_by("-created_at")[:10])
         routers = Router.objects.filter(Q(role="hotspot") | Q(hotspotlocation__isnull=False)).distinct()
+        see, single = can_see(request.user), _sees_payments(request.user)
         return response.Response({
+            "money_visible": see, "payments_visible": single,
             "active_customers": active.values("phone").exclude(phone="").distinct().count() or active.count(),
             "active_devices": active.count(),
-            "revenue_today": str(paid_today.aggregate(s=Sum("amount"))["s"] or 0),
+            **({"revenue_today": str(paid_today.aggregate(s=Sum("amount"))["s"] or 0)} if see else {}),
             "purchases_today": paid_today.count(),
             "pending_today": purchases_today.filter(status="pending").count(),
             "failed_today": purchases_today.filter(status="failed").count(),
@@ -183,18 +193,18 @@ class OverviewView(_Base):
             "codes_waiting_for_router": Voucher.objects.filter(status__in=("sold", "active"), provisioned=False,
                                                                location__router__isnull=False,
                                                                created_at__gte=now - timedelta(days=8)).count(),
-            "last_7_days": [{"date": d.date().isoformat(), "revenue": _num((daily.get(d.date()) or {}).get("rev")),
+            "last_7_days": [{"date": d.date().isoformat(), **({"revenue": _num((daily.get(d.date()) or {}).get("rev"))} if see else {}),
                              "purchases": (daily.get(d.date()) or {}).get("n", 0)} for d in week],
             "recent": [{"id": p.id, "customer": mask(p.phone), "package": p.product.name, "location": p.location.name,
-                        "amount": str(p.amount), "status": p.status, "at": p.created_at} for p in recent],
+                        **({"amount": str(p.amount)} if single else {}), "status": p.status, "at": p.created_at} for p in recent],
             "locations": [{"id": l.id, "name": l.name, "status": l.status, "live": l.live,
-                           "revenue_today": str(l.rev_today or 0)} for l in sorted(locs, key=lambda x: (-x.live, x.name))[:12]],
+                           **({"revenue_today": str(l.rev_today or 0)} if see else {})} for l in sorted(locs, key=lambda x: (-x.live, x.name))[:12]],
         })
 
 
 # ------------------------------------------------------------------------------------------------ revenue
 class RevenueView(_Base):
-    also_for = ("finance.view",)
+    view_code = "finance.view"  # company income: not for network, support or front-desk staff
 
     def get(self, request):
         period = request.query_params.get("period", "daily")
@@ -242,11 +252,11 @@ class PaymentsView(_Base):
         if p.get("days"):
             qs = qs.filter(created_at__gte=timezone.now() - timedelta(days=_int(p["days"], 7, 1, 366, "days")))
         counts = {r["status"]: r["n"] for r in qs.values("status").annotate(n=Count("id"))}
-        rows = []
+        rows, single = [], _sees_payments(request.user)
         for h in qs.order_by("-created_at")[: _int(p.get("limit"), 100, 1, 500, "limit")]:
             pay = h.payments.order_by("-created_at").first()
             rows.append({"id": h.id, "customer": mask(h.phone), "package": h.product.name, "location": h.location.name,
-                         "amount": str(h.amount), "status": h.status, "created_at": h.created_at,
+                         **({"amount": str(h.amount)} if single else {}), "status": h.status, "created_at": h.created_at,
                          "mpesa_receipt": getattr(pay, "mpesa_receipt", "") or "",
                          "payment_status": getattr(pay, "status", ""), "payment_id": getattr(pay, "id", None),
                          "reason": getattr(pay, "result_description", "") or "",
@@ -292,10 +302,10 @@ class SubscribersView(_Base):
         guests = {g.phone: g for g in HotspotGuest.objects.filter(phone__in=phones).select_related("last_location")}
         last_loc = {r["phone"]: r["location__name"] for r in qs.filter(phone__in=phones).order_by("phone", "-created_at")
                     .values("phone", "location__name")}
-        out = []
+        out, single = [], _sees_payments(request.user)
         for r in rows:
             g = guests.get(r["phone"])
-            out.append({"phone": r["phone"], "customer": mask(r["phone"]), "purchases": r["purchases"], "spent": str(r["spent"] or 0),
+            out.append({"phone": r["phone"], "customer": mask(r["phone"]), "purchases": r["purchases"], **({"spent": str(r["spent"] or 0)} if single else {}),
                         "first_seen": r["first"], "last_seen": r["last"], "online": r["phone"] in online,
                         "last_location": last_loc.get(r["phone"], ""), "verified": bool(g and g.verified_at),
                         "marketing_consent": bool(g and g.marketing_consent)})
@@ -307,9 +317,10 @@ class SubscriberDetailView(_Base):
     def get(self, request, phone):
         buys = HotspotPurchase.objects.filter(phone=phone).select_related("product", "location").order_by("-created_at")[:50]
         sessions = HotspotSession.objects.filter(phone=phone).select_related("location", "voucher__product").order_by("-started_at")[:50]
+        single = _sees_payments(request.user)
         return response.Response({
             "customer": mask(phone),
-            "purchases": [{"at": b.created_at, "package": b.product.name, "location": b.location.name, "amount": str(b.amount),
+            "purchases": [{"at": b.created_at, "package": b.product.name, "location": b.location.name, **({"amount": str(b.amount)} if single else {}),
                            "status": b.status} for b in buys],
             "sessions": [{"started_at": s.started_at, "ended_at": s.ended_at, "location": s.location.name, "status": s.status,
                           "end_reason": s.get_end_reason_display() if s.end_reason else "", "mb": round((s.bytes_in + s.bytes_out) / 1048576, 1),

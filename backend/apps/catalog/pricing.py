@@ -131,20 +131,20 @@ def bulk_apply(products, mode, value, round_to, by):
 
 
 # ------------------------------------------------------------------------------------------------ sales ranking
-def sales(days=30):
-    """Per plan: how many were sold and the money taken in the last `days` (completed payments), plus printed/agent
+def sales(days=30, show_money=True):
+    """Per plan: how many were sold and the money taken in the last `days` (less refunds), plus printed/agent
     Wi-Fi codes first used in that time."""
     from apps.hotspot.models import Voucher
-    from apps.payments.models import Payment
+    from apps.payments.income import money_in
 
     since = timezone.now() - timedelta(days=days)
     out = {}
     for p in Product.objects.filter(category__in=("hotspot", "internet"), internet__isnull=False):
         out[p.id] = {"id": p.id, "name": p.name, "kind": "hotspot" if p.category == "hotspot" else p.internet.service_type,
                      "price": str(p.price), "sold": 0, "money": Decimal("0"), "codes_used": 0, "is_active": p.is_active}
-    pays = (Payment.objects.filter(status="completed", created_at__gte=since)
+    pays = (money_in().filter(got_at__gte=since).exclude(status="refunded")
             .filter(Q(product__isnull=False) | Q(subscription__isnull=False))
-            .values("product_id", "subscription__package_id").annotate(n=Count("id"), total=Sum("amount")))
+            .values("product_id", "subscription__package_id").annotate(n=Count("id"), total=Sum("net")))
     for r in pays:
         pid = r["product_id"] or r["subscription__package_id"]
         if pid in out:
@@ -153,12 +153,15 @@ def sales(days=30):
     for r in (Voucher.objects.filter(batch__isnull=False, first_used_at__gte=since).values("product_id").annotate(n=Count("id"))):
         if r["product_id"] in out:
             out[r["product_id"]]["codes_used"] += r["n"]
+    if not show_money:  # ranked by number sold, so the order doesn't give the income away
+        rows = sorted(out.values(), key=lambda x: (-x["sold"], -x["codes_used"], x["name"]))
+        return {"days": days, "money_visible": False, "results": [{k: v for k, v in x.items() if k != "money"} for x in rows]}
     rows = sorted(out.values(), key=lambda x: (-x["money"], -x["sold"], x["name"]))
     total = sum((x["money"] for x in rows), Decimal("0"))
     for x in rows:
         x["share"] = round(float(x["money"] / total * 100), 1) if total else 0
         x["money"] = str(x["money"])
-    return {"days": days, "total": str(total), "results": rows}
+    return {"days": days, "money_visible": True, "total": str(total), "results": rows}
 
 
 # ------------------------------------------------------------------------------------------------ capacity

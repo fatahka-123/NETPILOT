@@ -1699,6 +1699,9 @@ class AgentSalesView(views.APIView):
                                  start=qp.get("from") or None, end=qp.get("to") or None, product=qp.get("plan") or None,
                                  batch=qp.get("batch") or None, q=qp.get("q", "").strip())
         d["batches"] = [{"id": i, "name": n} for i, n in d["batches"]]
+        d["money_visible"] = request.user.has_code("finance.view")
+        if not d["money_visible"]:  # counts and each agent's float only, no sales totals
+            d["tiles"] = {k: v for k, v in d["tiles"].items() if k in ("issued", "sold", "unsold", "float_balance")}
         return response.Response(d)
 
 

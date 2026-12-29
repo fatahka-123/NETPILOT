@@ -876,11 +876,11 @@ export function PlanSales() {
   if (!data) return <Loading />;
   const rows: any[] = data.results || [];
   return <Box title="Plan sales" right={<Select aria-label="Period" className="!w-40 !py-1 text-slate-900" value={days} onChange={(e) => setDays(e.target.value)} options={[{ value: "7", label: "Last 7 days" }, { value: "30", label: "Last 30 days" }, { value: "90", label: "Last 90 days" }]} />}>
-    <p className="mb-3 text-sm text-slate-600 dark:text-slate-300">Which plans sell and bring in money. <b>KES {Number(data.total).toLocaleString()}</b> in the last {data.days} days from M-Pesa and recorded payments. Printed/agent codes first used are counted separately.</p>
-    <div className="overflow-x-auto"><table className="w-full" data-testid="sales-table"><thead><tr><Th>#</Th><Th>Plan</Th><Th>Type</Th><Th>Price</Th><Th>Sold</Th><Th>Codes used</Th><Th>Money</Th><Th>Share</Th></tr></thead>
+    <p className="mb-3 text-sm text-slate-600 dark:text-slate-300">{data.money_visible ? <>Which plans sell and bring in money. <b>KES {Number(data.total).toLocaleString()}</b> in the last {data.days} days from M-Pesa and recorded payments, less refunds.</> : <>Which plans sell, in the last {data.days} days.</>} Printed/agent codes first used are counted separately.</p>
+    <div className="overflow-x-auto"><table className="w-full" data-testid="sales-table"><thead><tr><Th>#</Th><Th>Plan</Th><Th>Type</Th><Th>Price</Th><Th>Sold</Th><Th>Codes used</Th>{data.money_visible && <><Th>Money</Th><Th>Share</Th></>}</tr></thead>
       <tbody>{rows.map((r, n) => <tr key={r.id} className={clsx(!r.sold && !r.codes_used && "text-slate-400")}><Td>{n + 1}</Td><Td className="font-medium">{r.name}{!r.is_active && <span className="ml-1 text-xs text-slate-400">(disabled)</span>}</Td>
-        <Td>{r.kind === "hotspot" ? "Wi-Fi" : r.kind === "static" ? "Static" : "PPPoE"}</Td><Td>{kes(r.price)}</Td><Td>{r.sold}</Td><Td>{r.codes_used || "—"}</Td><Td className="whitespace-nowrap font-semibold">{kes(r.money)}</Td>
-        <Td><div className="flex items-center gap-2"><div className="h-2 w-24 rounded bg-slate-100 dark:bg-white/10"><div className="h-2 rounded bg-electric-500" style={{ width: `${Math.min(100, r.share)}%` }} /></div><span className="text-xs">{r.share}%</span></div></Td></tr>)}
+        <Td>{r.kind === "hotspot" ? "Wi-Fi" : r.kind === "static" ? "Static" : "PPPoE"}</Td><Td>{kes(r.price)}</Td><Td>{r.sold}</Td><Td>{r.codes_used || "—"}</Td>{data.money_visible && <><Td className="whitespace-nowrap font-semibold">{kes(r.money)}</Td>
+        <Td><div className="flex items-center gap-2"><div className="h-2 w-24 rounded bg-slate-100 dark:bg-white/10"><div className="h-2 rounded bg-electric-500" style={{ width: `${Math.min(100, r.share)}%` }} /></div><span className="text-xs">{r.share}%</span></div></Td></>}</tr>)}
         {!rows.length && <tr><Td className="py-6 text-center text-slate-500">No plans yet.</Td></tr>}</tbody></table></div>
     <p className="mt-3 text-xs text-slate-500">Plans with no sales in this period are greyed out: candidates to promote, reprice or switch off.</p>
   </Box>;

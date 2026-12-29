@@ -629,15 +629,22 @@ def _silence(now):
 
 # ------------------------------------------------------------------------------------------------ daily report
 def daily_report(force=False):
-    """Once a day (after 7 a.m. Nairobi): yesterday's figures to everyone who manages permissions (the owner)."""
+    """Once a day (after 7 a.m. Nairobi): yesterday's figures to everyone who manages permissions (the owner).
+    Sample customers, sample routers and test payments are left out once only real money counts."""
     from apps.accounts.models import User
     from apps.customers.models import Customer
     from apps.network.models import Router
     from apps.notifications.services import notify_staff
+    from apps.payments.income import PAID, TEST_MONEY, TEST_REFUND, show_samples
     from apps.payments.models import Payment, Refund
     from apps.subscriptions.models import Subscription, SubscriptionEvent
 
     from .models import AuditLog, SecurityAlert
+
+    keep = show_samples()
+
+    def real(qs, sample):
+        return qs if keep else qs.exclude(sample)
 
     local = timezone.localtime()
     day = (local - timedelta(days=1)).date()
@@ -645,27 +652,33 @@ def daily_report(force=False):
         return None
     start = timezone.make_aware(timezone.datetime.combine(day, timezone.datetime.min.time()))
     end = start + timedelta(days=1)
-    paid = Payment.objects.filter(status__in=("completed", "partially_refunded"), verified_at__gte=start, verified_at__lt=end)
+    pays = real(Payment.objects.all(), TEST_MONEY)
+    # Refunded payments stay in "money in": the refund has its own line below.
+    paid = pays.filter(status__in=PAID, verified_at__gte=start, verified_at__lt=end).exclude(method="wallet")
+    refunds = real(Refund.objects.all(), TEST_REFUND)
+    people = real(Customer.objects.all(), Q(is_demo=True))
+    plans = real(Subscription.objects.all(), Q(customer__is_demo=True))
+    routers = real(Router.objects.filter(is_managed=True), Q(is_demo=True))
     by = {r["purpose"]: r for r in paid.values("purpose").annotate(n=Count("id"), s=Sum("amount"))}
     total = paid.aggregate(s=Sum("amount"))["s"] or Decimal(0)
-    ev = SubscriptionEvent.objects.filter(created_at__gte=start, created_at__lt=end)
+    ev = real(SubscriptionEvent.objects.filter(created_at__gte=start, created_at__lt=end), Q(subscription__customer__is_demo=True))
     audits = AuditLog.objects.filter(created_at__gte=start, created_at__lt=end)
     lines = [
         f"Money in: KES {total:,.0f} from {paid.count()} payments "
         f"(home {by.get('renewal', {}).get('n', 0) + by.get('subscription', {}).get('n', 0)}, "
         f"Wi-Fi {by.get('hotspot', {}).get('n', 0)}).",
-        f"Refunds: KES {Refund.objects.filter(status='completed', processed_at__gte=start, processed_at__lt=end).aggregate(s=Sum('amount'))['s'] or 0:,.0f}.",
-        f"Failed or cancelled payments: {Payment.objects.filter(created_at__gte=start, created_at__lt=end, status__in=('failed', 'cancelled', 'timeout')).count()}; "
-        f"waiting for review: {Payment.objects.filter(status='review').count()}.",
-        f"New customers: {Customer.objects.filter(created_at__gte=start, created_at__lt=end).count()}. "
+        f"Refunds: KES {refunds.filter(status='completed', processed_at__gte=start, processed_at__lt=end).aggregate(s=Sum('amount'))['s'] or 0:,.0f}.",
+        f"Failed or cancelled payments: {pays.filter(created_at__gte=start, created_at__lt=end, status__in=('failed', 'cancelled', 'timeout')).count()}; "
+        f"waiting for review: {pays.filter(status='review').count()}.",
+        f"New customers: {people.filter(created_at__gte=start, created_at__lt=end).count()}. "
         f"Plans activated/renewed: {ev.filter(event__in=('activated', 'renewed', 'auto_renewed_from_credit', 'renewed_from_account_balance')).count()}; "
         f"expired and cut off: {ev.filter(event='expired').count()}.",
-        f"Running home plans: {Subscription.objects.filter(status__in=('active', 'grace')).count()}.",
+        f"Running home plans: {plans.filter(status__in=('active', 'grace'), package__category='internet').count()}.",
         f"Accountability — free time or money given by staff: "
         f"{audits.filter(action__in=('subscription.manual_activate', 'wallet.credit', 'payment.manual_recorded', 'hotspot.voucher_batch')).count()} action(s); "
         f"payments simulated or blocked: {audits.filter(action='payment.demo_blocked').count()}; "
         f"people online without paying who were signed out: {audits.filter(action='network.unpaid_session_kicked').count()}.",
-        f"Routers offline now: {Router.objects.filter(is_managed=True, status='offline').count()} of {Router.objects.filter(is_managed=True).count()}.",
+        f"Routers offline now: {routers.filter(status='offline').count()} of {routers.count()}.",
         f"Alerts still open: {SecurityAlert.objects.filter(acknowledged_at__isnull=True).count()} "
         f"({SecurityAlert.objects.filter(acknowledged_at__isnull=True, severity='critical').count()} need action now).",
     ]
