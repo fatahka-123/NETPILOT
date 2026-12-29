@@ -11,7 +11,7 @@ import { dt, kes, mbps, num } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 import { useHideMoney } from "@/lib/hideMoney";
 import { useAuth } from "@/lib/auth";
-import { DashboardMore, DashboardWelcome, TypeTiles, useDashboardInsights } from "@/components/ops/Insights";
+import { DashboardMore, DashboardWelcome, SamplesNote, TypeTiles, useDashboardInsights } from "@/components/ops/Insights";
 
 function SecurityBanner() {
   const { can } = useAuth();
@@ -113,8 +113,8 @@ function OperationsBoard({ router, setRouter, insights }: { router: string; setR
   if (loading && !d) return <Loading />;
   if (error) return <ErrorState error={error} retry={reload} />;
   const tiles: [string, any, any, string, string, (() => void)?, boolean?][] = [
-    ["Income today", money(d.income_today), Wallet, "/admin/ops/reports?tab=daily", "blue", toggle, hidden],
-    ["Income this month", money(d.income_month), TrendingUp, "/admin/ops/reports?tab=period", "green", toggle, hidden],
+    ...(d.money_visible ? [["Income today", money(d.income_today), Wallet, "/admin/ops/reports?tab=daily", "blue", toggle, hidden],
+    ["Income this month", money(d.income_month), TrendingUp, "/admin/ops/reports?tab=period", "green", toggle, hidden]] as any : []),
     ["Active / expired", `${num(d.active)} / ${num(d.expired)}`, UserCheck, "/admin/ops/users/active", "amber"],
     ["Total users", num(d.total_users), Users, "/admin/customers", "slate"],
     ["Hotspot online", num(d.hotspot_online), Wifi, "/admin/ops/users/online?type=hotspot", "green"],
@@ -124,6 +124,7 @@ function OperationsBoard({ router, setRouter, insights }: { router: string; setR
   ];
   return (
     <div className="space-y-6">
+      <SamplesNote s={d.samples} />
       <Card title="Router view" action={<div className="w-64"><Select aria-label="Router" value={router} onChange={(e) => setRouter(e.target.value)}
         options={[{ value: "", label: "All routers — whole system" }, ...d.routers.map((r: any) => ({ value: String(r.id), label: `${r.name} (${r.online} online, ${r.active} active)` }))]} /></div>}>
         <div className="flex flex-wrap gap-3">
@@ -177,8 +178,8 @@ function OperationsBoard({ router, setRouter, insights }: { router: string; setR
       <div className="grid gap-6 lg:grid-cols-2">
         <Card title="Best-selling packages this month">
           <Table rows={d.best_sellers.map((b: any, i: number) => ({ id: i, ...b }))} empty="No sales yet this month." columns={[
-            { key: "package", label: "Package" }, { key: "price", label: "Price", render: (b: any) => money(b.price) },
-            { key: "sales", label: "Sales" }, { key: "revenue", label: "Revenue", render: (b: any) => money(b.revenue) }]} />
+            { key: "package", label: "Package" }, { key: "sales", label: "Sales" },
+            ...(d.money_visible ? [{ key: "price", label: "Price", render: (b: any) => money(b.price) }, { key: "revenue", label: "Revenue", render: (b: any) => money(b.revenue) }] : [])]} />
         </Card>
         <Card title="Top 5 data users today">
           <Table rows={d.top_users.map((b: any, i: number) => ({ id: i, ...b }))} empty="No usage recorded yet today." columns={[
@@ -192,11 +193,12 @@ function OperationsBoard({ router, setRouter, insights }: { router: string; setR
 
 export default function Dashboard() {
   const [router, setRouter] = useState("");
+  const { can } = useAuth();
   const insights = useDashboardInsights(router);
   return (
     <div>
       <SecurityBanner />
-      <PageHeader title="Dashboard" subtitle="Routers, money and who's online right now" actions={<HideAmountsButton />} />
+      <PageHeader title="Dashboard" subtitle={can("finance.view") ? "Routers, money and who's online right now" : "Routers and who's online right now"} actions={can("finance.view") && <HideAmountsButton />} />
       <div className="mb-6"><DashboardWelcome shared={insights.data} filtered={!!router} /></div>
       <div className="mb-6"><QuickActions /></div>
       <OperationsBoard router={router} setRouter={setRouter} insights={insights} />
@@ -223,15 +225,15 @@ function Executive() {
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Stat icon={Users} label="Registered customers" value={num(d.customers.total)} hint={`${d.customers.new_30d} new in 30 days`} />
         <Stat icon={ClipboardList} label="Active subscriptions" value={num(d.subscriptions.active)} hint={`${d.subscriptions.grace} in grace · ${d.subscriptions.suspended} suspended · ${d.subscriptions.expired} expired`} tone="green" />
-        <Stat icon={Wallet} label="Monthly recurring revenue" value={money(r.mrr)} hint={<>Today {money(r.daily)} · 7d {money(r.weekly)}</>} tone="blue" />
+        {r && <Stat icon={Wallet} label="Monthly recurring revenue" value={money(r.mrr)} hint={<>Today {money(r.daily)} · 7d {money(r.weekly)}</>} tone="blue" />}
         <Stat icon={TrendingDown} label="Churn (30 days)" value={d.churn.rate_percent != null ? `${d.churn.rate_percent}%` : "—"} hint={`${d.churn.churned_30d} subscriptions lost`} tone="amber" />
-        <Stat icon={Wallet} label="Revenue (30 days)" value={money(r.monthly)} hint={<>Expenses {money(r.expenses)}</>} />
+        {r && <><Stat icon={Wallet} label="Revenue (30 days)" value={money(r.monthly)} hint={<>Expenses {money(r.expenses)}</>} />
         <Stat icon={Wallet} label="Net operating income" value={money(r.net_operating_income)} tone={Number(r.net_operating_income) >= 0 ? "green" : "red"} />
-        <Stat icon={AlertTriangle} label="Outstanding balances" value={money(r.outstanding)} tone="amber" />
+        <Stat icon={AlertTriangle} label="Outstanding balances" value={money(r.outstanding)} tone="amber" /></>}
         <Stat icon={UserPlus} label="Suspended customers" value={num(d.customers.suspended)} tone="red" />
       </div>
       <div className="mt-6 grid gap-6 lg:grid-cols-3">
-        <Card className="lg:col-span-2" title="Daily collections (30 days)"><MoneyChart><AreaSeries data={(r.daily_series ?? []).map((x: any) => ({ date: String(x.date).slice(5), total: Number(x.total) }))} x="date" y="total" format={(v) => `${(v / 1000).toFixed(0)}k`} /></MoneyChart></Card>
+        {r && <Card className="lg:col-span-2" title="Daily collections (30 days)"><MoneyChart><AreaSeries data={(r.daily_series ?? []).map((x: any) => ({ date: String(x.date).slice(5), total: Number(x.total) }))} x="date" y="total" format={(v) => `${(v / 1000).toFixed(0)}k`} /></MoneyChart></Card>}
         <Card title="Network" action={<Link href="/admin/network" className="link text-sm">Network overview →</Link>}>
           <dl className="space-y-2 text-sm">
             <div className="flex justify-between"><dt className="text-slate-500">Routers online</dt><dd className="font-semibold">{d.network.routers_online}/{d.network.routers_total}</dd></div>
@@ -244,11 +246,11 @@ function Executive() {
           <DemoBadge show={d.network.simulated} label="Simulated network metrics" />
         </Card>
       </div>
-      <div className="mt-6 grid gap-6 lg:grid-cols-3">
+      {r && <div className="mt-6 grid gap-6 lg:grid-cols-3">
         <Card title="Revenue by package"><MoneyChart><Bars data={r.by_package.map((x: any) => ({ name: x.product__name, total: Number(x.total) }))} x="name" y="total" format={(v) => `${(v / 1000).toFixed(0)}k`} /></MoneyChart></Card>
         <Card title="Revenue by location"><MoneyChart><Bars data={r.by_location.map((x: any) => ({ name: x.customer__coverage_zone__name, total: Number(x.total) }))} x="name" y="total" color="var(--chart-2)" format={(v) => `${(v / 1000).toFixed(0)}k`} /></MoneyChart></Card>
         <Card title="Payment methods"><MoneyChart><Bars data={r.by_method.map((x: any) => ({ name: x.method, total: Number(x.total) }))} x="name" y="total" color="#10B981" format={(v) => `${(v / 1000).toFixed(0)}k`} /></MoneyChart></Card>
-      </div>
+      </div>}
       <div className="mt-6 grid gap-6 lg:grid-cols-3">
         <Card title="Customer growth"><Bars data={d.growth} x="month" y="new_customers" /></Card>
         <Card title="Renewal trend"><Bars data={d.renewal_trend} x="month" y="renewals" color="var(--chart-2)" /></Card>

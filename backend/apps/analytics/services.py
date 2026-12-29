@@ -7,40 +7,44 @@ from django.db.models.functions import TruncMonth
 from django.utils import timezone
 
 
-def executive_dashboard():
+def executive_dashboard(show_money=True):
+    """Business overview. Sample data is left out once only real money counts; ``show_money=False`` leaves income out."""
     from apps.customers.models import Customer
     from apps.network.monitoring import network_overview
     from apps.payments.analytics import financial_summary
+    from apps.payments.income import show_samples
     from apps.subscriptions.models import Subscription
     from apps.support.models import InstallationRequest, Ticket
 
     now = timezone.now()
     month = now - timedelta(days=30)
     fin = financial_summary(30)
-    subs = Subscription.objects.all()
-    customers = Customer.objects.all()
+    keep = show_samples()
+    subs = Subscription.objects.all() if keep else Subscription.objects.filter(customer__is_demo=False)
+    customers = Customer.objects.all() if keep else Customer.objects.filter(is_demo=False)
     growth = list(customers.filter(created_at__gte=now - timedelta(days=365)).annotate(m=TruncMonth("created_at"))
                   .values("m").annotate(n=Count("id")).order_by("m"))
     renewals = list(subs.filter(events__event__in=["extended", "auto_renewed_from_credit"], events__created_at__gte=now - timedelta(days=365))
                     .annotate(m=TruncMonth("events__created_at")).values("m").annotate(n=Count("id")).order_by("m"))
-    active_start = Subscription.objects.filter(starts_at__lte=month).filter(Q(expires_at__gte=month)).count()
-    churned = Subscription.objects.filter(status__in=["expired", "cancelled"], expires_at__gte=month, expires_at__lte=now).count()
+    active_start = subs.filter(starts_at__lte=month).filter(Q(expires_at__gte=month)).count()
+    churned = subs.filter(status__in=["expired", "cancelled"], expires_at__gte=month, expires_at__lte=now).count()
     return {
         "customers": {"total": customers.count(), "new_30d": customers.filter(created_at__gte=month).count(),
                       "suspended": customers.filter(status="suspended").count()},
         "subscriptions": {"active": subs.filter(status="active").count(), "grace": subs.filter(status="grace").count(),
                           "suspended": subs.filter(status="suspended").count(), "expired": subs.filter(status="expired").count()},
-        "revenue": {"daily": fin["daily_collections"], "weekly": fin["weekly_revenue"], "monthly": fin["revenue"],
+        "money_visible": show_money,
+        "revenue": None if not show_money else {"daily": fin["daily_collections"], "weekly": fin["weekly_revenue"], "monthly": fin["revenue"],
                     "mrr": fin["monthly_recurring_revenue"], "outstanding": fin["outstanding_invoices"], "expenses": fin["expenses"],
                     "net_operating_income": fin["net_operating_income"], "by_package": fin["by_package"],
                     "by_location": fin["by_location"], "by_method": fin["by_method"], "daily_series": fin["daily"]},
         "churn": {"churned_30d": churned, "rate_percent": round(100 * churned / active_start, 1) if active_start else None},
         "growth": [{"month": g["m"].strftime("%Y-%m"), "new_customers": g["n"]} for g in growth],
         "renewal_trend": [{"month": r["m"].strftime("%Y-%m"), "renewals": r["n"]} for r in renewals],
-        "network": network_overview(),
+        "network": network_overview(hide_samples=not keep),
         "support": {"pending_tickets": Ticket.objects.exclude(status__in=["resolved", "closed"]).count(),
                     "pending_installations": InstallationRequest.objects.exclude(status__in=["completed", "cancelled", "not_feasible"]).count()},
-        "has_demo_data": fin["has_demo_data"] or Customer.objects.filter(is_demo=True).exists(),
+        "has_demo_data": keep and (fin["has_demo_data"] or Customer.objects.filter(is_demo=True).exists()),
         "generated_at": now,
     }
 

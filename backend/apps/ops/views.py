@@ -1200,8 +1200,10 @@ class ReportsView(views.APIView):
         q = request.query_params
         if name == "dashboard":
             need(request.user, "dashboard.view", "network.view")
-            return response.Response(reports.dashboard(to_int(q.get("router"), 0) or None))
+            return response.Response(reports.dashboard(to_int(q.get("router"), 0) or None, request.user))
         need(request.user, "reports.view", "finance.view", "network.view")
+        if name in ("income", "period", "transactions"):
+            need(request.user, "finance.view")  # company income
         router = to_int(q.get("router"), 0) or None
         if name == "heavy-users":
             from datetime import date
@@ -1227,7 +1229,10 @@ class ReportsView(views.APIView):
             end = _dt(q.get("to") or timezone.now().isoformat(), "to")
             return response.Response(reports.by_period(start, end, q.get("service") or None, router))
         if name == "activations":
-            return response.Response({"results": reports.activations(to_int(q.get("days"), 30))})
+            rows = reports.activations(to_int(q.get("days"), 30))
+            if not (request.user.has_code("finance.view") or services.is_owner(request.user)):
+                rows = [{k: v for k, v in r.items() if k != "price"} for r in rows]
+            return response.Response({"results": rows})
         if name == "transactions":
             return response.Response(reports.transactions_graph())
         if name == "stk":
@@ -1713,8 +1718,19 @@ class InsightsView(views.APIView):
         if name == "analytics":
             return response.Response(insights.analytics(qp.get("year"), show_money=can_see_money))
         if name == "company-progress":
-            return response.Response(insights.company_progress(qp.get("year"), qp.get("samples"), show_money=can_see_money))
+            return response.Response({**insights.company_progress(qp.get("year"), qp.get("samples"), show_money=can_see_money),
+                                      "can_set_goals": services.is_owner(request.user)})
         raise ValidationError("Unknown report.")
+
+    def post(self, request, name):
+        """/ops/insights/company-goals/ — monthly targets and customer milestones (owner only)."""
+        if name != "company-goals":
+            raise ValidationError("Unknown action.")
+        if not services.is_owner(request.user):
+            raise PermissionDenied("Only the owner can change the company targets.")
+        from . import insights
+
+        return response.Response(insights.save_goals(request.data, request.user))
 
 
 class SparePlanViewSet(NetPilotViewSet):

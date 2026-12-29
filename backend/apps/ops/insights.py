@@ -5,9 +5,11 @@ from collections import defaultdict
 from datetime import timedelta
 from decimal import Decimal
 
-from django.db.models import Count, DecimalField, F, Min, OuterRef, Q, Subquery, Sum, Value
+from django.db.models import Count, F, Min, Q, Sum
 from django.db.models.functions import Coalesce, ExtractMonth, TruncDate
 from django.utils import timezone
+
+from apps.payments.income import PAID, TEST_MONEY, can_see, money_in, sample_note, show_samples
 
 MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
@@ -47,6 +49,7 @@ def checklist():
 
 # ------------------------------------------------------------------------------------------------ dashboard extras
 def dashboard_extras(user, router_id=None):
+    """The Dashboard's extra numbers. Sample customers, routers and payments are left out once only real money counts."""
     from apps.hotspot.models import HotspotSession, Voucher
     from apps.network.models import MetricSample, Router, UsageRecord
     from apps.payments.models import Payment
@@ -56,14 +59,22 @@ def dashboard_extras(user, router_id=None):
 
     now = timezone.now()
     today = _local_today()
+    keep = show_samples()
+
+    def real(qs, **sample):
+        return qs if keep else qs.exclude(**sample)
+
     online = online_logins()
-    routers = Router.objects.filter(is_managed=True).order_by("name")
+    routers = real(Router.objects.filter(is_managed=True), is_demo=True).order_by("name")
+    if not keep:
+        names = set(routers.values_list("name", flat=True))
+        online = {k: v for k, v in online.items() if v.get("router") in names}
     if router_id:
         routers = routers.filter(pk=router_id)
     routers = list(routers)
 
     # --- per-type tiles
-    subs = Subscription.objects.filter(package__category="internet").select_related("package__internet", "pppoe")
+    subs = real(Subscription.objects.filter(package__category="internet"), customer__is_demo=True).select_related("package__internet", "pppoe")
     if router_id:
         subs = subs.filter(pppoe__router=router_id)
     tiles = {}
@@ -72,8 +83,8 @@ def dashboard_extras(user, router_id=None):
         active = [x for x in s.filter(status__in=("active", "grace")) if getattr(x, "pppoe", None)]
         on = sum(1 for x in active if x.pppoe.username in online)
         tiles[st] = {"online": on, "offline": len(active) - on, "expired": s.filter(status__in=("expired", "suspended")).count()}
-    hs = HotspotSession.objects.all()
-    vs = Voucher.objects.all()
+    hs = real(HotspotSession.objects.all(), is_demo=True)
+    vs = real(Voucher.objects.all(), is_demo=True)
     if router_id:
         hs = hs.filter(location__router=router_id)
         vs = vs.filter(location__router=router_id)
@@ -84,7 +95,7 @@ def dashboard_extras(user, router_id=None):
                         "expired": vs.filter(status="expired", expires_at__gte=now - timedelta(days=1)).count()}
     from apps.customers.models import Customer
 
-    tiles["total_subscribers"] = Customer.objects.count()
+    tiles["total_subscribers"] = real(Customer.objects.all(), is_demo=True).count()
     tiles["total_active"] = sum(1 for _ in subs.filter(status__in=("active", "grace"))) + running_codes.count()
 
     # --- router cards
@@ -106,6 +117,8 @@ def dashboard_extras(user, router_id=None):
     # --- traffic last hour (5-minute steps) from router samples
     since = now - timedelta(hours=1)
     samples = MetricSample.objects.filter(source_type="router", metric__in=("rx_bps", "tx_bps"), recorded_at__gte=since)
+    if not keep:
+        samples = samples.filter(source_id__in=[r.pk for r in routers], is_simulated=False)
     if router_id:
         samples = samples.filter(source_id=router_id)
     buckets = defaultdict(lambda: {"rx": [], "tx": []})
@@ -126,14 +139,14 @@ def dashboard_extras(user, router_id=None):
     # --- top users (day / week)
     def top(start):
         rows = defaultdict(lambda: {"bytes": 0, "package": "", "customer_id": None})
-        for r in (UsageRecord.objects.filter(period_start__gte=start)
+        for r in (real(UsageRecord.objects.filter(period_start__gte=start), is_simulated=True)
                   .values("subscription__customer__user__phone", "subscription__package__name", "subscription__customer_id")
                   .annotate(b=Sum("bytes_in") + Sum("bytes_out"))):
             k = r["subscription__customer__user__phone"] or "—"
             rows[k]["bytes"] += int(r["b"] or 0)
             rows[k]["package"] = r["subscription__package__name"]
             rows[k]["customer_id"] = rows[k]["customer_id"] or r["subscription__customer_id"]
-        for r in (HotspotSession.objects.filter(started_at__gte=start).values("phone", "voucher__product__name")
+        for r in (real(HotspotSession.objects.filter(started_at__gte=start), is_demo=True).values("phone", "voucher__product__name")
                   .annotate(b=Sum("bytes_in") + Sum("bytes_out"))):
             k = r["phone"] or "Wi-Fi guest"
             rows[k]["bytes"] += int(r["b"] or 0)
@@ -142,7 +155,8 @@ def dashboard_extras(user, router_id=None):
 
     recent = [{"phone": p.phone or getattr(getattr(p.customer, "user", None), "phone", "") or "—", "amount": p.amount, "at": p.verified_at or p.created_at,
                "status": p.status, "method": p.get_method_display(), "customer_id": p.customer_id}
-              for p in Payment.objects.filter(status="completed").select_related("customer__user").order_by("-created_at")[:5]]
+              for p in Payment.objects.filter(status="completed").exclude(*([] if keep else [TEST_MONEY]))
+              .select_related("customer__user").order_by("-created_at")[:5]] if user and user.has_code("payments.view") else []
 
     name = (user.first_name or user.email.split("@")[0]) if user else ""
     hour = timezone.localtime(now).hour
@@ -155,30 +169,12 @@ def dashboard_extras(user, router_id=None):
         "tiles": tiles, "routers": cards,
         "traffic": {"points": traffic, "avg_mbps": avg, "download_bytes": int(dl), "upload_bytes": int(ul)},
         "top_today": top(today), "top_week": top(today - timedelta(days=6)), "recent": recent, "checklist": checklist(),
+        "samples": sample_note(keep, can_see(user)),
     }
 
 
 # ------------------------------------------------------------------------------------------------ yearly analytics
 UNLINKED = "Not linked to a router"
-PAID = ("completed", "partially_refunded", "refunded")
-
-
-def _money(samples=True):
-    """Money that really came in: every paid payment less what was handed back in cash or M-Pesa, dated the day it was
-    confirmed. Paying with NetPilot credit isn't new money, and a refund given as credit stays in the business."""
-    from apps.payments.models import Payment, Refund
-
-    back = (Refund.objects.filter(payment=OuterRef("pk"), status="completed").exclude(method="wallet_credit")
-            .order_by().values("payment").annotate(s=Sum("amount")).values("s"))
-    qs = Payment.objects.filter(status__in=PAID).exclude(method="wallet")
-    if not samples:
-        qs = qs.exclude(_TEST_MONEY)
-    return qs.order_by().annotate(
-        got_at=Coalesce("verified_at", "created_at"),
-        net=F("amount") - Coalesce(Subquery(back), Value(Decimal(0)), output_field=DecimalField(max_digits=12, decimal_places=2)))
-
-
-_TEST_MONEY = Q(is_demo=True) | Q(environment__in=("demo", "sandbox"))
 
 
 def _year(value):
@@ -210,13 +206,15 @@ def _averages(first, last30, last84, last365, today):
     return (int(last30 / min(days, 30)), int(last84 / max(1, min(days, 84) / 7)), int(last365 / max(1, min(days, 365) * 12 / 365)))
 
 
-def analytics(year=None, samples=True, show_money=True):
+def analytics(year=None, samples=None, show_money=True):
     """Jan–Dec: registered customers, earnings, data use; this week's data by weekday; data averages and revenue
-    per router. ``samples=False`` leaves out demo customers, test payments and simulated usage; ``show_money=False``
+    per router. ``samples=False`` leaves out demo customers, test payments and simulated usage (the default once only
+    real money counts); ``show_money=False``
     leaves every amount out (staff without access to financial reports)."""
     from apps.customers.models import Customer
     from apps.network.models import Router
 
+    samples = show_samples() if samples is None else samples
     now = timezone.now()
     this_year = timezone.localtime(now).year
     year = _year(year)
@@ -224,7 +222,7 @@ def analytics(year=None, samples=True, show_money=True):
     people = Customer.objects.order_by()
     if not samples:
         people = people.filter(is_demo=False)
-    money = _money(samples)
+    money = money_in(samples)
     home, wifi = _usage(samples)
     customers = dict(people.filter(created_at__year=year).annotate(m=ExtractMonth("created_at")).values_list("m").annotate(n=Count("id")))
     earnings = dict(money.filter(got_at__year=year).annotate(m=ExtractMonth("got_at")).values_list("m").annotate(s=Sum("net"))) if show_money else {}
@@ -295,11 +293,122 @@ def _first_year():
     return timezone.localtime(min(first)).year if first else timezone.localtime(timezone.now()).year
 
 
+GOALS = "company.goals"
+MILESTONES = (500, 1000)
+
+
+def goals():
+    from apps.core.models import SystemSetting
+
+    v = SystemSetting.get(GOALS, {}) or {}
+    return {"customers": v.get("customers"), "sales": v.get("sales"), "milestones": v.get("milestones") or list(MILESTONES)}
+
+
+def save_goals(data, by):
+    """Monthly targets and customer milestones. Blank clears a target. Only the owner gets here (see the view)."""
+    from rest_framework.exceptions import ValidationError
+
+    from apps.core.audit import audit
+    from apps.core.models import SystemSetting
+
+    def whole(value, field, top):
+        if value in (None, ""):
+            return None
+        try:
+            n = int(str(value).replace(",", "").strip())
+        except ValueError:
+            raise ValidationError({field: "Enter a whole number."})
+        if not 1 <= n <= top:
+            raise ValidationError({field: f"Enter a number between 1 and {top:,}."})
+        return n
+
+    stones = data.get("milestones")
+    if not isinstance(stones, (list, tuple)):
+        stones = [x for x in str(stones or "").split(",") if x.strip()]
+    stones = sorted({whole(x, "milestones", 1_000_000) for x in stones} - {None})[:5]
+    before = goals()
+    value = {"customers": whole(data.get("customers"), "customers", 100_000), "sales": whole(data.get("sales"), "sales", 1_000_000_000),
+             "milestones": stones}
+    SystemSetting.objects.update_or_create(key=GOALS, defaults={"value": value, "category": "general", "description": "Company progress targets"})
+    audit("company.goals_changed", category="settings", actor=by, metadata={"before": before, "after": value})
+    return goals()
+
+
+def _change(now, before):
+    return {"now": now, "before": before, "percent": round(float((now - before) / before * 100), 1) if before else None}
+
+
+def _business(year, samples, show_money):
+    """Targets for this month, how it compares with last month and last year, profit by month, and when the next
+    customer milestones would be reached at the current pace."""
+    from apps.customers.models import Customer
+    from apps.payments.models import Expense
+
+    now = timezone.localtime(timezone.now())
+    today = _local_today()
+    people = Customer.objects.order_by()
+    costs = Expense.objects.order_by()
+    if not samples:
+        people, costs = people.filter(is_demo=False), costs.filter(is_demo=False)
+    money = money_in(samples)
+
+    def joined(a, b):
+        return people.filter(created_at__gte=a, created_at__lt=b).count()
+
+    def sales(a, b):
+        return money.filter(got_at__gte=a, got_at__lt=b).aggregate(s=Sum("net"))["s"] or Decimal(0)
+
+    def year_back(d):
+        return d.replace(year=d.year - 1, day=28) if (d.month, d.day) == (2, 29) else d.replace(year=d.year - 1)
+
+    month = today.replace(day=1)
+    last_month = (month - timedelta(days=1)).replace(day=1)
+    # Like with like: the 1st up to this moment, against the same days of last month (never past its end).
+    spans = {"month": ((month, now), (last_month, min(last_month + (now - month), month))),
+             "year": ((today.replace(month=1, day=1), now), (year_back(today.replace(month=1, day=1)), year_back(now)))}
+    if year != now.year:
+        start = today.replace(year=year, month=1, day=1)
+        spans = {"year": ((start, start.replace(year=year + 1)), (start.replace(year=year - 1), start))}
+    compare = {k: {"customers": _change(joined(*a), joined(*b)), **({"sales": _change(sales(*a), sales(*b))} if show_money else {})}
+               for k, (a, b) in spans.items()}
+
+    g = goals()
+    targets = {"customers": {"target": g["customers"], "done": joined(month, now)}}
+    if show_money:
+        targets["sales"] = {"target": g["sales"], "done": sales(month, now)}
+    out = {"compare": compare, "targets": targets, "milestones": _milestones(people, g["milestones"], now)}
+    if show_money:
+        got = dict(money.filter(got_at__year=year).annotate(m=ExtractMonth("got_at")).values_list("m").annotate(s=Sum("net")))
+        spent = dict(costs.filter(expense_date__year=year).annotate(m=ExtractMonth("expense_date")).values_list("m").annotate(s=Sum("amount")))
+        last = 12 if year < now.year else now.month
+        rows = [{"month": MONTHS[m - 1], "sales": got.get(m) or Decimal(0), "expenses": spent.get(m) or Decimal(0),
+                 "profit": (got.get(m) or Decimal(0)) - (spent.get(m) or Decimal(0)), "future": m > last} for m in range(1, 13)]
+        out["profit"] = {"months": rows, "totals": {k: sum((r[k] for r in rows), Decimal(0)) for k in ("sales", "expenses", "profit")}}
+    return out
+
+
+def _milestones(people, stones, now):
+    """Customers still to go, and the likely date at the pace of the last 90 days. With under a month of history or
+    fewer than 5 new customers a date would be a guess, so none is given."""
+    total = people.count()
+    first = people.aggregate(d=Min("created_at"))["d"]
+    since = max(first, now - timedelta(days=90)) if first else now
+    days = (now - since).days
+    new = people.filter(created_at__gte=since).count()
+    pace = new / days if days >= 30 and new >= 5 else 0
+    rows = []
+    for n in stones:
+        left = max(0, n - total)
+        wait = left / pace if pace else None
+        rows.append({"target": n, "left": left, "percent": round(min(100, 100 * total / n), 1), "reached": left == 0,
+                     "date": (now + timedelta(days=round(wait))).date() if left and wait is not None and wait <= 3650 else None,
+                     "far": bool(left and wait is not None and wait > 3650)})
+    return {"total": total, "per_month": round(pace * 30, 1) if pace else None, "rows": rows}
+
+
 def company_progress(year=None, samples=None, show_money=True):
     """``samples``: "show" / "hide" the demo customers and test payments that came with setup. Left blank they are
     hidden as soon as only real money counts (see core.live), so test sales never look like real income."""
-    from apps.core.live import real_money_required
-    from apps.customers.models import Customer
     from apps.hotspot.models import Voucher
     from apps.network.models import Router
     from apps.payments.models import Payment
@@ -307,9 +416,9 @@ def company_progress(year=None, samples=None, show_money=True):
 
     now = timezone.now()
     today = _local_today()
-    keep = {"show": True, "hide": False}.get(samples, not real_money_required())
+    keep = {"show": True, "hide": False}.get(samples, show_samples())
     a = analytics(year, samples=keep, show_money=show_money)
-    money = _money(keep)
+    money = money_in(keep)
 
     def best(**when):
         rows = [{"package": p["product__name"], "sales": p["n"], **({"price": p["product__price"], "revenue": p["s"] or Decimal(0)} if show_money else {})}
@@ -326,7 +435,7 @@ def company_progress(year=None, samples=None, show_money=True):
     month_start = today.replace(day=1)
     tried = Payment.objects.filter(created_at__gte=month_start).exclude(method="wallet").order_by()
     if not keep:
-        tried = tried.exclude(_TEST_MONEY)
+        tried = tried.exclude(TEST_MONEY)
     counts = {r["rid"]: r for r in tried.annotate(rid=Coalesce("hotspot_purchase__location__router", "subscription__pppoe__router"))
               .values("rid").annotate(n=Count("id"), done=Count("id", filter=Q(status__in=PAID)))}
     got = {r["router_id"]: r.get("month") for r in a["routers"]}
@@ -341,10 +450,7 @@ def company_progress(year=None, samples=None, show_money=True):
                "pppoe": active.filter(package__internet__service_type="pppoe").count(),
                "static": active.filter(package__internet__service_type="static").count()}
     total = sum(by_type.values()) or 1
-    tests = Payment.objects.filter(status__in=PAID).filter(_TEST_MONEY).exclude(method="wallet").aggregate(n=Count("id"), s=Sum("amount"))
-    sample = {"shown": keep, "customers": Customer.objects.filter(is_demo=True).count(), "payments": tests["n"],
-              **({"amount": tests["s"] or Decimal(0)} if show_money else {})}
-    return {**a, "years": list(range(timezone.localtime(now).year, _first_year() - 1, -1)), "samples": sample,
+    return {**a, "years": list(range(timezone.localtime(now).year, _first_year() - 1, -1)), "samples": sample_note(keep, show_money), **_business(a["year"], keep, show_money),
             "voucher_stock": [{"package": s["product__name"], "count": s["n"]} for s in stock],
             "best_day": best(got_at__gte=today), "best_week": best(got_at__gte=today - timedelta(days=6)), "best_month": best(got_at__gte=month_start),
             "best_year": best(got_at__year=a["year"]), "transactions_per_router": per_router,

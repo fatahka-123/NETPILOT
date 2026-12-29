@@ -191,11 +191,14 @@ def profit_by_area(days=30):
 
     routers = {r.pk: r for r in Router.objects.select_related("node")}
     by_router = defaultdict(Decimal)
-    for p in (Payment.objects.filter(status__in=DONE, verified_at__gte=since)
-              .values("subscription__router", "hotspot_purchase__location__router").annotate(s=Sum("amount"))):
+    from .income import money_in, show_samples
+
+    keep = show_samples()
+    for p in (money_in(keep).filter(got_at__gte=since)  # less refunds: money given back isn't profit
+              .values("subscription__router", "hotspot_purchase__location__router").annotate(s=Sum("net"))):
         by_router[p["subscription__router"] or p["hotspot_purchase__location__router"]] += p["s"] or 0
     costs = {e["node"]: e["s"] or Decimal(0) for e in
-             Expense.objects.filter(expense_date__gte=since.date()).values("node").annotate(s=Sum("amount"))}
+             Expense.objects.filter(expense_date__gte=since.date(), **({} if keep else {"is_demo": False})).values("node").annotate(s=Sum("amount"))}
     areas = {}
 
     def area(key, name):

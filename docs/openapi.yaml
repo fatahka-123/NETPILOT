@@ -41779,6 +41779,42 @@ paths:
                 type: object
                 additionalProperties: {}
           description: ''
+    post:
+      operationId: v1_ops_insights_create
+      description: /ops/insights/company-goals/ — monthly targets and customer milestones
+        (owner only).
+      parameters:
+      - in: path
+        name: name
+        schema:
+          type: string
+        required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
   /api/v1/ops/install/{token}/:
     get:
       operationId: v1_ops_install_retrieve

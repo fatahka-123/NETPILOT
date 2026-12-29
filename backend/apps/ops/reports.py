@@ -6,13 +6,11 @@ from django.db.models import Count, Q, Sum
 from django.db.models.functions import TruncDate, TruncMonth, TruncWeek
 from django.utils import timezone
 
-PAID = ("completed",)
+from apps.payments.income import can_see, money_in, sample_note, show_samples
 
 
 def _payments(service=None, router=None):
-    from apps.payments.models import Payment
-
-    qs = Payment.objects.filter(status__in=PAID)
+    qs = money_in()
     if service == "hotspot":
         qs = qs.filter(purpose="hotspot")
     elif service in ("pppoe", "static"):
@@ -50,8 +48,9 @@ def refresh_online(router_id=None):
     return {"checked": checked, "failed": failed, "via_agent": waiting}
 
 
-def dashboard(router_id=None):
-    from apps.hotspot.models import HotspotPurchase, HotspotSession
+def dashboard(router_id=None, user=None):
+    """The Dashboard. Sample data is left out once only real money counts; amounts only for staff with finance.view."""
+    from apps.hotspot.models import HotspotSession
     from apps.network.models import Router
     from apps.payments.models import Payment
     from apps.subscriptions.models import Subscription
@@ -60,16 +59,25 @@ def dashboard(router_id=None):
     today = timezone.localtime(now).replace(hour=0, minute=0, second=0, microsecond=0)
     month = today.replace(day=1)
     pays = _payments(router=router_id)
-    subs = Subscription.objects.filter(package__category="internet")
+    keep = show_samples()
+
+    def real(qs, **sample):
+        return qs if keep else qs.exclude(**sample)
+
+    subs = real(Subscription.objects.filter(package__category="internet"), customer__is_demo=True)
     if router_id:
         subs = subs.filter(pppoe__router=router_id)
-    sessions = HotspotSession.objects.filter(status="active", expires_at__gt=now)
+    sessions = real(HotspotSession.objects.filter(status="active", expires_at__gt=now), is_demo=True)
     if router_id:
         sessions = sessions.filter(location__router=router_id)
 
     from .services import online_logins
 
     online = online_logins()
+    shown = real(Router.objects.filter(is_managed=True), is_demo=True).order_by("name")
+    if not keep:
+        real_names = set(shown.values_list("name", flat=True))
+        online = {k: v for k, v in online.items() if v["router"] in real_names}
     pppoe_names = set(subs.filter(package__internet__service_type="pppoe").values_list("pppoe__username", flat=True))
     static_names = set(subs.filter(package__internet__service_type="static").values_list("pppoe__username", flat=True))
     if router_id:
@@ -80,7 +88,7 @@ def dashboard(router_id=None):
     hotspot_online = sessions.count()
 
     routers = []
-    for r in Router.objects.filter(is_managed=True).order_by("name"):
+    for r in shown:
         r_online = len([1 for v in online.values() if v["router"] == r.name]) + \
             HotspotSession.objects.filter(status="active", expires_at__gt=now, location__router=r).count()
         r_active = Subscription.objects.filter(pppoe__router=r, status__in=("active", "grace")).count()
@@ -92,11 +100,11 @@ def dashboard(router_id=None):
     def usage_since(start):
         from apps.network.models import UsageRecord
 
-        u = UsageRecord.objects.filter(period_start__gte=start)
+        u = real(UsageRecord.objects.filter(period_start__gte=start), is_simulated=True)
         if router_id:
             u = u.filter(subscription__pppoe__router=router_id)
         a = u.aggregate(d=Sum("bytes_in"), up=Sum("bytes_out"))
-        h = HotspotSession.objects.filter(started_at__gte=start)
+        h = real(HotspotSession.objects.filter(started_at__gte=start), is_demo=True)
         if router_id:
             h = h.filter(location__router=router_id)
         b = h.aggregate(d=Sum("bytes_in"), up=Sum("bytes_out"))
@@ -109,14 +117,14 @@ def dashboard(router_id=None):
 
         start = today - timedelta(days=days - 1)
         rows = {}
-        u = UsageRecord.objects.filter(period_start__gte=start)
+        u = real(UsageRecord.objects.filter(period_start__gte=start), is_simulated=True)
         if router_id:
             u = u.filter(subscription__pppoe__router=router_id)
         for r in u.annotate(d=TruncDate("period_start")).values("d").annotate(down=Sum("bytes_in"), up=Sum("bytes_out")):
             x = rows.setdefault(str(r["d"]), [0, 0])
             x[0] += int(r["down"] or 0)
             x[1] += int(r["up"] or 0)
-        h = HotspotSession.objects.filter(started_at__gte=start)
+        h = real(HotspotSession.objects.filter(started_at__gte=start), is_demo=True)
         if router_id:
             h = h.filter(location__router=router_id)
         for r in h.annotate(d=TruncDate("started_at")).values("d").annotate(a=Sum("bytes_in"), b=Sum("bytes_out")):
@@ -135,30 +143,31 @@ def dashboard(router_id=None):
         up = sum(x["upload"] for x in series)
         return {"download": down, "upload": up, "total": down + up}
 
-    best = (HotspotPurchase.objects.filter(status="paid", created_at__gte=month).values("product__name", "product__price")
-            .annotate(sales=Count("id"), revenue=Sum("amount")).order_by("-revenue")[:10])
-    best = [{"package": b["product__name"], "price": b["product__price"], "sales": b["sales"], "revenue": b["revenue"]} for b in best]
-    home_best = (Payment.objects.filter(status="completed", created_at__gte=month, purpose__in=("subscription", "renewal"))
-                 .values("subscription__package__name", "amount").annotate(sales=Count("id"), revenue=Sum("amount"))
-                 .order_by("-revenue")[:10])
-    best += [{"package": b["subscription__package__name"], "price": b["amount"], "sales": b["sales"], "revenue": b["revenue"]}
-             for b in home_best if b["subscription__package__name"]]
+    sold = pays.filter(got_at__gte=month).exclude(status="refunded")
+    best = [{"package": b["product__name"], "price": b["product__price"], "sales": b["n"], "revenue": b["s"]}
+            for b in sold.filter(purpose="hotspot").exclude(product=None).values("product__name", "product__price")
+            .annotate(n=Count("id"), s=Sum("net")).order_by("-s")[:10]]
+    best += [{"package": b["subscription__package__name"], "price": b["amount"], "sales": b["n"], "revenue": b["s"]}
+             for b in sold.filter(purpose__in=("subscription", "renewal")).exclude(subscription__package=None)
+             .values("subscription__package__name", "amount").annotate(n=Count("id"), s=Sum("net")).order_by("-s")[:10]]
     best.sort(key=lambda r: r["revenue"] or 0, reverse=True)
 
     top = []
-    for s in (HotspotSession.objects.filter(started_at__gte=today).values("phone", "voucher__code")
+    for s in (real(HotspotSession.objects.filter(started_at__gte=today), is_demo=True).values("phone", "voucher__code")
               .annotate(dl=Sum("bytes_out"), ul=Sum("bytes_in")).order_by("-dl")[:5]):
         top.append({"username": s["phone"] or s["voucher__code"] or "Wi-Fi guest", "download": int(s["dl"] or 0), "type": "hotspot"})
     from apps.network.models import UsageRecord
 
-    for u in (UsageRecord.objects.filter(period_start__gte=today).values("subscription__pppoe__username")
+    for u in (real(UsageRecord.objects.filter(period_start__gte=today), is_simulated=True).values("subscription__pppoe__username")
               .annotate(dl=Sum("bytes_in")).order_by("-dl")[:5]):
         top.append({"username": u["subscription__pppoe__username"] or "—", "download": int(u["dl"] or 0), "type": "home"})
     top = sorted(top, key=lambda r: r["download"], reverse=True)[:5]
 
-    from apps.core.live import real_money_required  # noqa: F401
     from apps.payments.mpesa_config import active_environment
 
+    see = user is None or can_see(user)
+    if not see:
+        best = [{"package": b["package"], "sales": b["sales"]} for b in best]
     recent = Payment.objects.filter(method="mpesa_stk", created_at__gte=now - timedelta(hours=2))
     ok = recent.filter(status="completed").count()
     bad = recent.filter(status__in=("failed", "timeout")).count()
@@ -166,8 +175,9 @@ def dashboard(router_id=None):
              "healthy": not (bad >= 3 and ok == 0)}
 
     return {
-        "income_today": pays.filter(created_at__gte=today).aggregate(s=Sum("amount"))["s"] or Decimal(0),
-        "income_month": pays.filter(created_at__gte=month).aggregate(s=Sum("amount"))["s"] or Decimal(0),
+        "money_visible": see, "samples": sample_note(keep, see),
+        **({"income_today": pays.filter(got_at__gte=today).aggregate(s=Sum("net"))["s"] or Decimal(0),
+            "income_month": pays.filter(got_at__gte=month).aggregate(s=Sum("net"))["s"] or Decimal(0)} if see else {}),
         "active": subs.filter(status__in=("active", "grace")).count(),
         "expired": subs.filter(status__in=("expired", "suspended")).count(),
         "total_users": subs.values("customer").distinct().count(),
@@ -259,8 +269,8 @@ def income_overview(granularity="daily", service=None, router=None):
     trunc = {"daily": TruncDate, "weekly": TruncWeek, "monthly": TruncMonth}.get(granularity, TruncDate)
     span = {"daily": 30, "weekly": 7 * 16, "monthly": 365}.get(granularity, 30)
     since = timezone.now() - timedelta(days=span)
-    rows = list(_payments(service, router).filter(created_at__gte=since).annotate(p=trunc("created_at")).values("p")
-                .annotate(income=Sum("amount"), count=Count("id")).order_by("p"))
+    rows = list(_payments(service, router).filter(got_at__gte=since).annotate(p=trunc("got_at")).values("p")
+                .annotate(income=Sum("net"), count=Count("id")).order_by("p"))
     avg = (sum((r["income"] for r in rows), Decimal(0)) / len(rows)) if rows else Decimal(0)
     best = max((r["income"] for r in rows), default=Decimal(0)) or Decimal(1)
     return {"granularity": granularity, "average": avg, "results": [
@@ -269,13 +279,13 @@ def income_overview(granularity="daily", service=None, router=None):
 
 
 def by_period(start, end, service=None, router=None):
-    qs = _payments(service, router).filter(created_at__gte=start, created_at__lt=end).select_related(
+    qs = _payments(service, router).filter(got_at__gte=start, got_at__lt=end).select_related(
         "customer__user", "subscription__package", "hotspot_purchase__product")
-    rows = [{"date": p.created_at, "reference": p.reference, "receipt": p.mpesa_receipt or "", "amount": p.amount,
+    rows = [{"date": p.got_at, "reference": p.reference, "receipt": p.mpesa_receipt or "", "amount": p.net,
              "purpose": p.get_purpose_display(), "method": p.get_method_display() if hasattr(p, "get_method_display") else p.method,
              "who": str(p.customer or p.phone or ""),
              "plan": getattr(getattr(p.subscription, "package", None), "name", "") or getattr(getattr(p.hotspot_purchase, "product", None), "name", "")}
-            for p in qs.order_by("-created_at")[:5000]]
+            for p in qs.order_by("-got_at")[:5000]]
     by_method = {}
     for r in rows:
         by_method[r["method"]] = by_method.get(r["method"], Decimal(0)) + r["amount"]
@@ -302,19 +312,17 @@ def activations(days=30):
 
 
 def transactions_graph():
-    from apps.payments.models import Payment
-
     now = timezone.localtime()
     today = now.replace(hour=0, minute=0, second=0, microsecond=0)
     yday = today - timedelta(days=1)
-    pays = Payment.objects.filter(status="completed")
-    t = pays.filter(created_at__gte=today).aggregate(s=Sum("amount"), n=Count("id"))
-    y = pays.filter(created_at__gte=yday, created_at__lt=today).aggregate(s=Sum("amount"), n=Count("id"))
+    pays = money_in()
+    t = pays.filter(got_at__gte=today).aggregate(s=Sum("net"), n=Count("id"))
+    y = pays.filter(got_at__gte=yday, got_at__lt=today).aggregate(s=Sum("net"), n=Count("id"))
     hourly = [0] * 24
-    for p in pays.filter(created_at__gte=today):
-        hourly[timezone.localtime(p.created_at).hour] += float(p.amount)
-    by_method = list(pays.filter(created_at__gte=today - timedelta(days=30)).values("method").annotate(s=Sum("amount"), n=Count("id")))
-    by_purpose = list(pays.filter(created_at__gte=today - timedelta(days=30)).values("purpose").annotate(s=Sum("amount"), n=Count("id")))
+    for p in pays.filter(got_at__gte=today):
+        hourly[timezone.localtime(p.got_at).hour] += float(p.net)
+    by_method = list(pays.filter(got_at__gte=today - timedelta(days=30)).values("method").annotate(s=Sum("net"), n=Count("id")))
+    by_purpose = list(pays.filter(got_at__gte=today - timedelta(days=30)).values("purpose").annotate(s=Sum("net"), n=Count("id")))
     return {"today": t["s"] or 0, "today_count": t["n"], "yesterday": y["s"] or 0, "yesterday_count": y["n"],
             "change_percent": float(((t["s"] or 0) - (y["s"] or 0)) / (y["s"] or 1) * 100) if y["s"] else None,
             "hourly": hourly, "by_method": by_method, "by_purpose": by_purpose, "last_30": income_overview("daily")["results"]}

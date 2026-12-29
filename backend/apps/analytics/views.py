@@ -3,6 +3,7 @@ from rest_framework import response, views
 from apps.core.api import HasCode
 from apps.core.numbers import to_int
 from apps.core.reports import export
+from apps.payments.income import can_see
 
 from .services import business_intelligence, executive_dashboard
 
@@ -32,7 +33,7 @@ class ExecutiveDashboardView(views.APIView):
     permission_classes = [HasCode.of("dashboard.view")]
 
     def get(self, request):
-        return response.Response(executive_dashboard())
+        return response.Response(executive_dashboard(show_money=can_see(request.user)))
 
 
 class BusinessIntelligenceView(views.APIView):

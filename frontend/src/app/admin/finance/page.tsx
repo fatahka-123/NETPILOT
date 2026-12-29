@@ -3,6 +3,7 @@ import { Lines, Bars, MoneyChart } from "@/components/Charts";
 import MpesaDashboard from "@/components/MpesaDashboard";
 import MpesaSettings from "@/components/MpesaSettings";
 import { CashUp, OverdueInvoices, ProfitByArea, ReceiptCell, StatementCheck } from "@/components/finance/MoneyTools";
+import { SamplesNote } from "@/components/ops/Insights";
 import ResourcePage, { dateCol, statusCol } from "@/components/ResourcePage";
 import TabbedPage from "@/components/TabbedPage";
 import { Badge, Button, Card, DemoBadge, Loading, Stat, Table, ErrorState } from "@/components/ui";
@@ -23,6 +24,7 @@ function Overview() {
   return (
     <div className="space-y-6">
       <div className="flex justify-end gap-2"><DemoBadge show={s.has_demo_data} /><Button variant="outline" onClick={() => download("/payments/statement/?export=1", "income-statement.csv")}>Income statement CSV</Button><Button variant="outline" onClick={() => download("/payments/statement/?export=pdf&format_type=pdf", "income-statement.pdf")}>PDF</Button></div>
+      <SamplesNote s={s.samples} />
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Stat icon={Wallet} label="Revenue (30d)" value={money(s.revenue)} hint={<>Today {money(s.daily_collections)}</>} />
         <Stat icon={TrendingUp} label="MRR" value={money(s.monthly_recurring_revenue)} tone="green" />
@@ -42,7 +44,7 @@ function Overview() {
 export default function Finance() {
   const { can } = useAuth();
   return <TabbedPage title="NetPilot Pay & finance" tabs={[
-    { value: "overview", label: "Overview", render: () => <Overview /> },
+    ...(can("finance.view") ? [{ value: "overview", label: "Overview", render: () => <Overview /> }] : []),
     ...(can("payments.view") ? [{ value: "mpesa-dashboard", label: "M-Pesa", render: () => <MpesaDashboard /> }] : []),
     { value: "payments", label: "Payments", render: () => <ResourcePage title="Payments" endpoint="/payments/payments/" exportPath="/payments/payments/export/"
       filters={[{ name: "status", label: "Status", options: ["pending", "processing", "completed", "failed", "cancelled", "timeout", "refunded", "unmatched"] }, { name: "method", label: "Method", options: ["mpesa_stk", "mpesa_c2b", "wallet", "cash", "bank"] }, { name: "purpose", label: "Purpose", options: ["subscription", "renewal", "hotspot", "installation", "invoice", "marketplace", "academy", "topup"] }]}

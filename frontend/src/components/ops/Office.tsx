@@ -50,11 +50,13 @@ function Period() {
   </div>);
 }
 export function SalesReports() {
+  const { can } = useAuth();
+  const seeMoney = can("finance.view");  // company income: finance staff and the owner only
   const act = useApi<any>("/ops/reports/activations/?days=30");
-  const tx = useApi<any>("/ops/reports/transactions/");
+  const tx = useApi<any>(seeMoney ? "/ops/reports/transactions/" : null);
   const stk = useApi<any>("/ops/reports/stk/");
   return <TabbedPage title="Sales reports" subtitle="Money in, by day, period and service, plus who was activated and how the M-Pesa prompts are doing." tabs={[
-    { value: "daily", label: "Today & graph", render: () => tx.loading || !tx.data ? <Loading /> : (<div className="space-y-4">
+    ...(seeMoney ? [{ value: "daily", label: "Today & graph", render: () => tx.loading || !tx.data ? <Loading /> : (<div className="space-y-4">
       <div className="grid gap-4 sm:grid-cols-3"><Stat label="Today" value={money(tx.data.today)} hint={`${tx.data.today_count} payments`} />
         <Stat label="Yesterday" value={money(tx.data.yesterday)} hint={`${tx.data.yesterday_count} payments`} tone="slate" />
         <Stat label="Change" value={tx.data.change_percent == null ? "—" : `${tx.data.change_percent >= 0 ? "+" : ""}${tx.data.change_percent.toFixed(0)}%`} tone={tx.data.change_percent >= 0 ? "green" : "red"} /></div>
@@ -62,7 +64,7 @@ export function SalesReports() {
       <Card title="Last 30 days"><MoneyChart><AreaSeries data={tx.data.last_30.map((r: any) => ({ d: r.period.slice(5), v: Number(r.income) }))} x="d" y="v" format={(v) => `${(v / 1000).toFixed(1)}k`} /></MoneyChart></Card>
     </div>) },
     { value: "period", label: "By period", render: () => <Period /> },
-    { value: "income", label: "Income overview", render: () => <Income /> },
+    { value: "income", label: "Income overview", render: () => <Income /> }] : []),
     { value: "activations", label: "Activation history", render: () => act.loading ? <Loading /> : <Card><Table rows={(act.data?.results || []).map((r: any, i: number) => ({ id: i, ...r }))} columns={[dateCol("date", "When"), { key: "who", label: "Customer / code" }, { key: "plan", label: "Plan" }, { key: "type", label: "Type" }, { key: "how", label: "How" }, { key: "by", label: "By" }, { key: "price", label: "Price", render: (r: any) => money(r.price) }, dateCol("expires_at", "Ends")]} /></Card> },
     { value: "stk", label: "M-Pesa prompt check", render: () => stk.loading || !stk.data ? <Loading /> : (<div className="space-y-4">
       <Alert tone={stk.data.verdict === "Working" ? "success" : "warning"}>{stk.data.verdict} · {stk.data.environment}</Alert>

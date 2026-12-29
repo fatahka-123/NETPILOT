@@ -574,7 +574,7 @@ class ReconciliationViewSet(NetPilotViewSet):
 
 
 class FinanceSummaryView(views.APIView):
-    permission_classes = [HasCode.of("finance.view", "payments.view", "dashboard.view")]
+    permission_classes = [HasCode.of("finance.view")]  # company income: not for cashiers, support or network staff
 
     def get(self, request):
         return response.Response(financial_summary(to_int(request.query_params.get("days"), 30)))
