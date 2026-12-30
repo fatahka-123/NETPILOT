@@ -23,7 +23,7 @@ function areaOf(href: string) {
 export type NavItem = { href: string; label: string; icon: any; code?: string };
 export type NavGroup = { title?: string; icon?: any; items: NavItem[] };
 
-/** Big side panels (the admin one) fold into sections, like other ISP panels: menu search, favourites and sections
+/** Big side panels (the admin one) fold into sections, like other ISP panels: menu search, Quick Access and sections
  *  that open and close. Small panels stay as plain lists. */
 const COLLAPSE_AT = 25;
 function useStored<T>(key: string, initial: T): [T, (v: T) => void] {
@@ -362,7 +362,7 @@ export default function AppShell({ nav, children, portal, allow, favourites = []
   const matches = (href: string) => path === href || (href.split("/").length > 2 && path.startsWith(href + "/"));
   const activeHref = allVisible.filter((i) => matches(i.href)).sort((a, b) => b.href.length - a.href.length)[0]?.href;
   const isActive = (href: string) => href === activeHref;
-  const favGroup: NavGroup[] = collapsible && favs.length ? [{ title: "Favourites", icon: Star,
+  const favGroup: NavGroup[] = collapsible && favs.length ? [{ title: "Quick Access", icon: Star,
     items: favs.map((h) => allVisible.find((i) => i.href === h)).filter(Boolean) as NavItem[] }].filter((g) => g.items.length) : [];
   const q = menuQ.trim().toLowerCase();
   const shown: NavGroup[] = q
@@ -386,8 +386,8 @@ export default function AppShell({ nav, children, portal, allow, favourites = []
         {shown.map((g, gi) => {
           const key = g.title || `g${gi}`;
           const hasActive = g.items.some((i) => isActive(i.href));
-          // Favourites starts open; every section (Favourites included) folds and unfolds with its arrow.
-          const folded = collapsible && !!g.title && !menuQ && (shut[key] ?? (g.title === "Favourites" ? false : !hasActive));
+          // Quick Access starts open; every section (Quick Access included) folds and unfolds with its arrow.
+          const folded = collapsible && !!g.title && !menuQ && (shut[key] ?? (g.title === "Quick Access" ? false : !hasActive));
           const GIcon = g.icon;
           return (
           <div key={key}>
@@ -417,7 +417,7 @@ export default function AppShell({ nav, children, portal, allow, favourites = []
                   <i.icon className="h-4 w-4 shrink-0" /><span className="flex-1 pr-4">{i.label}</span>
                   {elsewhere && <ExternalLink aria-label="opens in a new tab" className="h-3.5 w-3.5 shrink-0 opacity-60" />}
                 </Link>
-                {collapsible && <button type="button" aria-label={fav ? `Remove ${i.label} from favourites` : `Add ${i.label} to favourites`}
+                {collapsible && <button type="button" aria-label={fav ? `Remove ${i.label} from Quick Access` : `Add ${i.label} to Quick Access`}
                   onClick={() => setFavs(fav ? favs.filter((f) => f !== i.href) : [...favs, i.href])}
                   className={clsx("absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5", fav ? "text-amber-300" : "text-navy-300 opacity-0 group-hover:opacity-100 focus:opacity-100")}>
                   <Star className="h-3 w-3" fill={fav ? "currentColor" : "none"} />
