@@ -187,7 +187,8 @@ def test_custom_fup_slows_to_switch_plan_and_lifts_next_day(seeded):
     r = owner.post(f"{O}/{cid}/fup/", {"mode": "custom", "limit_value": 1, "unit": "MB", "period": "day", "switch_plan": slow.id}, format="json")
     assert r.status_code == 200, r.content
     now = timezone.now()
-    rec = UsageRecord.objects.create(subscription=sub, period_start=now - timedelta(minutes=5), period_end=now, bytes_in=5_000_000, bytes_out=1)
+    # "now", not a few minutes ago: the daily limit counts from midnight, so a record from 23:58 wouldn't count at 00:01
+    rec = UsageRecord.objects.create(subscription=sub, period_start=now, period_end=now, bytes_in=5_000_000, bytes_out=1)
     assert check_fair_usage(sub)
     sub.refresh_from_db()
     acct = PPPoEAccount.objects.get(subscription=sub)
