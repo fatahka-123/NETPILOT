@@ -370,7 +370,9 @@ def voucher_login(code, location, mac="", ip=None, phone=""):
         max_dev = 1  # free guest time can't be shared with other phones
     active = HotspotSession.objects.filter(voucher=v, status="active").exclude(mac_address=mac)
     if active.count() >= max_dev:
-        raise TooManyDevices({"code": f"Device limit reached ({max_dev})."}, v, mac)
+        raise TooManyDevices({"code": f"Device limit reached: this code is already in use on {max_dev} "
+                                      f"{'phone' if max_dev == 1 else 'devices'}. To use it here instead, tap "
+                                      "\u201cMove my plan here\u201d."}, v, mac)
     if not v.first_used_at:
         v.first_used_at = now
         v.expires_at = now + timedelta(minutes=v.product.service_minutes)

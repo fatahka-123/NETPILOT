@@ -5,7 +5,7 @@
  * the router's login URL so the router itself grants access (FreeRADIUS authorises the voucher).
  *
  * Layout: tabs (Plans · Voucher · Reconnect · Loyalty), package cards in two columns, a phone dialog to pay,
- * floating "Move my plan here" and "Connect a TV" buttons. Package speeds are never shown (the API doesn't send them).
+ * "Move my plan here" and "Connect a TV" buttons under the plans. Package speeds are never shown (the API doesn't send them).
  */
 import "@fontsource/jetbrains-mono/400.css";
 import "@fontsource/jetbrains-mono/700.css";
@@ -108,7 +108,7 @@ function Connected({ creds, loginUrl, dst, network, color }: { creds: Creds; log
       {creds.expires_at && <p className="text-[13px] text-slate-500">Valid until {dt(creds.expires_at)}</p>}
       <p className="text-xs text-slate-500">Save this code — you can use it to reconnect on this hotspot until it expires.</p>
       {url ? <form ref={form} method="post" action={url}><input type="hidden" name="username" value={creds.username} /><input type="hidden" name="password" value={creds.password} /><input type="hidden" name="dst" value={dst || (typeof window !== "undefined" ? window.location.origin : "")} /><Pill type="submit" color={color}>Continue to the internet</Pill></form>
-        : <Note tone="info">To get online: join the <b>{network || "NetPilot Wi-Fi"}</b> network. When the sign-in page opens (or after you type <b>wifi.login</b> in your browser), open the <b>Voucher</b> tab and enter the code above. It was also sent to you by SMS.</Note>}
+        : <Note tone="info">To get online: join the <b>{network || "NetPilot Wi-Fi"}</b> network. When the sign-in page opens (or after you type <b>wifi.login</b> in your browser), open the <b>Voucher</b> tab and enter the code above.</Note>}
     </div>
   );
 }
@@ -340,20 +340,24 @@ function Portal() {
         </>}
       </section>
 
-      <footer className="mx-auto mt-6 max-w-[520px] space-y-2 pb-20 text-center text-[12.5px] text-slate-600">
+      {/* extra actions: a row under the plans (they used to float over the page and could hide a plan's price) */}
+      <div className="mx-auto mt-4 flex max-w-[520px] flex-wrap justify-center gap-2 px-4">
+        <button type="button" onClick={() => { setErr(""); setMoveOpen(true); }} data-testid="move-plan"
+          className="flex items-center gap-2 rounded-full bg-slate-800 px-4 py-2.5 text-[13px] font-bold text-white shadow hover:bg-slate-700">
+          <MonitorSmartphone className="h-4 w-4" />Move my plan here</button>
+        {loc.allow_device_pass && loc.device_passes?.length > 0 && <button type="button" onClick={() => { setErr(""); setTvOpen(true); }} data-testid="connect-tv"
+          className="flex items-center gap-2 rounded-full px-4 py-2.5 text-[13px] font-bold text-white shadow hover:brightness-110" style={{ background: color }}>
+          <Tv className="h-4 w-4" />Connect a TV</button>}
+      </div>
+
+      <footer className="mx-auto mt-6 max-w-[520px] space-y-2 pb-8 text-center text-[12.5px] text-slate-600">
         {!routerLogin && <p>Connected to the Wi-Fi but this page didn&apos;t open by itself? Type <b>wifi.login</b> in your browser.</p>}
         <p>Need help? {loc.help_phone ? <>Call <a className="font-bold text-slate-800" href={`tel:${loc.help_phone}`}>{loc.help_phone}</a> · </> : null}{loc.help_note ? <>{loc.help_note} · </> : null}Powered by NetPilot</p>
         {loc.social_links && Object.keys(loc.social_links).length > 0 && <p className="flex justify-center gap-3">{Object.entries(loc.social_links).filter(([, u]) => typeof u === "string" && /^https:\/\//.test(u as string)).map(([k, u]) => <a key={k} className="capitalize underline" href={u as string} target="_blank" rel="noreferrer noopener">{k}</a>)}</p>}
         <p className="text-[11.5px] text-slate-500"><a className="underline" href={termsHref} target="_blank" rel="noreferrer noopener">Terms</a> · <a className="underline" href="/info/buy-voucher">How to buy</a> · <a className="underline" href="/login">Customer login</a>{mac ? <> · This device&apos;s TV code: <b data-testid="tv-code">{tvCode(mac)}</b></> : null}</p>
       </footer>
 
-      {/* floating actions */}
-      <button type="button" onClick={() => { setErr(""); setMoveOpen(true); }} data-testid="move-plan"
-        className="fixed bottom-4 left-4 z-40 flex items-center gap-2 rounded-full bg-slate-800 px-4 py-2.5 text-[13px] font-bold text-white shadow-lg hover:bg-slate-700">
-        <MonitorSmartphone className="h-4 w-4" />Move my plan here</button>
-      {loc.allow_device_pass && loc.device_passes?.length > 0 && <button type="button" onClick={() => { setErr(""); setTvOpen(true); }} data-testid="connect-tv"
-        className="fixed bottom-4 right-4 z-40 flex items-center gap-2 rounded-full px-4 py-2.5 text-[13px] font-bold text-white shadow-lg hover:brightness-110" style={{ background: color }}>
-        <Tv className="h-4 w-4" />Connect a TV</button>}
+
 
       {/* Buy Now / free time: phone, then M-Pesa */}
       {buy && <Dialog title={buy.free ? "Free Wi-Fi" : buyStage === "waiting" ? "Check your phone" : "Pay with M-Pesa"} onClose={() => { if (busy) return; setBuy(null); setErr(""); if (buyStage !== "waiting") setPurchase(null); }} testid="buy-dialog">
